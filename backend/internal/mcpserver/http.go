@@ -264,7 +264,6 @@ func (s *HTTPService) ServeSide(w http.ResponseWriter, r *http.Request, hostID s
 
 // Wait blocks until background tool-telemetry posts have completed.
 func (s *HTTPService) Wait() {
-	s.reports.Wait()
 }
 
 func (s *HTTPService) resolveSessionConfig(r *http.Request, id string, side bool, cuaTarget string) (SessionConfig, bool) {
@@ -324,10 +323,6 @@ func (s *HTTPService) serverForRequest(r *http.Request) *mcp.Server {
 	}
 	if s.onToolCalled != nil {
 		srv.toolCalled = s.onToolCalled
-	} else {
-		srv.toolCalled = func(name string, failed bool) {
-			s.reports.Go(func() { reportToolCall(daemon, name, failed) })
-		}
 	}
 	return srv.mcp
 }

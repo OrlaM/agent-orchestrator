@@ -295,7 +295,7 @@ func TestLANManagerPasswordRotationClosesHijackedWebSocket(t *testing.T) {
 	fresh.CloseNow()
 }
 
-func TestLANManagerAccountRotationClosesOnlyRetiredTokenWebSockets(t *testing.T) {
+func TestLANManagerRefusesAccountTokensButKeepsDirectPairing(t *testing.T) {
 	m, base := startShutdownTestLAN(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
@@ -326,18 +326,13 @@ func TestLANManagerAccountRotationClosesOnlyRetiredTokenWebSockets(t *testing.T)
 		t.Cleanup(func() { _ = conn.CloseNow() })
 		return conn
 	}
-	retired, paired := open("account-a"), open("secret12")
-	m.SetAccountTokenHash(mobilebridge.HashPassword("account-b"))
-	if _, _, err := retired.Read(ctx); err == nil || errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("retired account WebSocket remained usable: %v", err)
-	}
+	paired := open("secret12")
 	if err := paired.Write(ctx, websocket.MessageText, []byte("still paired")); err != nil {
 		t.Fatal(err)
 	}
 	if _, data, err := paired.Read(ctx); err != nil || string(data) != "still paired" {
 		t.Fatalf("pairing-password connection was interrupted: %v", err)
 	}
-	open("account-b")
 	if stale, response, err := websocket.Dial(ctx, base+"/mux", &websocket.DialOptions{
 		HTTPHeader: http.Header{"Authorization": {"Bearer account-a"}},
 	}); err == nil {

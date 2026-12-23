@@ -1,4 +1,3 @@
-import { CloudSuggestionSidebarBanner } from "./cloud-suggestions/CloudSuggestionSidebarBanner";
 import { markNavRowPending, settleNavRowPending } from "../lib/optimistic-nav-row";
 import { useTelemetrySurface } from "../lib/ui-usage-telemetry";
 import { noteAddProjectClosed } from "./onboarding/FirstTaskFunnel";
@@ -167,7 +166,6 @@ import { orchestratorReplyLabel, ReplyBadge } from "./OrchestratorReplyIcon";
 import { Badge } from "./ui/badge";
 import { cn } from "../lib/utils";
 import { sessionPRLine } from "../lib/session-pr-line";
-import { recordManualWorkerOpen } from "../lib/session-management-telemetry";
 import { captureRendererException } from "../lib/telemetry";
 import { FooterDevicesMenu } from "./FooterDevicesMenu";
 import { SidebarToastSlot } from "./SidebarToastSlot";
@@ -1160,7 +1158,6 @@ export const SidebarV2 = memo(function SidebarV2({
 		? sessionUiKey(selection.activeRemoteSessionId, selection.activeRemoteHostId)
 		: selection.activeSessionId;
 	const openListEntry = useLatestCallback((entry: SidebarListEntry) => {
-		recordManualWorkerOpen(entry.key);
 		if (entry.hostId) void remoteNavigate(sessionNavigateTarget(entry.routeProjectId, entry.session.id, entry.hostId));
 		else selection.goSession(entry.routeProjectId, entry.session.id);
 	});
@@ -1598,7 +1595,6 @@ export const SidebarV2 = memo(function SidebarV2({
 					className="sidebar-expanded-chrome relative flex w-full min-w-46.5 flex-col"
 				>
 					<div className={FOOTER_UPDATES_CLASS}>
-						<CloudSuggestionSidebarBanner tabIndex={isCollapsed ? -1 : 0} />
 						<SidebarUpdateRow
 							onRequestInstall={openUpdateInstallPrompt}
 							status={updateStatus}
@@ -1975,7 +1971,6 @@ const ProjectItem = memo(function ProjectItem({
 	// Stable row handlers: selection changes on every session switch, and a new
 	// handler would re-render every row (with its menus, tooltips, and dialogs).
 	const openSession = useLatestCallback((sessionId: string) => {
-		recordManualWorkerOpen(sessionId);
 		selection.goSession(workspace.id, sessionId);
 	});
 	const handleSessionKilled = useLatestCallback((killedSession: WorkspaceSession) => {
@@ -3445,7 +3440,6 @@ function ScratchpadSection({
 		return session?.cloud ? session.workspaceId : STANDALONE_WORKSPACE_ID;
 	};
 	const openSession = useLatestCallback((sessionId: string) => {
-		recordManualWorkerOpen(sessionId);
 		selection.goSession(scratchpadRouteOf(sessionId), sessionId);
 	});
 	const handleSessionKilled = useLatestCallback((killedSession: WorkspaceSession) => {

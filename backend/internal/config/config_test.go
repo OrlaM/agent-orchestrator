@@ -58,12 +58,6 @@ func TestLoadDefaults(t *testing.T) {
 	if wantStateDir := filepath.Join(homeDir, ".ao"); cfg.StateDir != wantStateDir {
 		t.Errorf("StateDir = %q, want %q", cfg.StateDir, wantStateDir)
 	}
-	if cfg.Telemetry.Remote != TelemetryRemoteOff || cfg.Telemetry.PostHogHost != DefaultTelemetryPostHogHost {
-		t.Fatalf("Telemetry defaults = %+v", cfg.Telemetry)
-	}
-	if cfg.Telemetry.EventsExplicit {
-		t.Fatal("Telemetry.EventsExplicit = true for an absent setting")
-	}
 }
 
 func TestLoadAbsolutizesRelativeOverrides(t *testing.T) {
@@ -140,15 +134,6 @@ func TestLoadOverrides(t *testing.T) {
 	if cfg.StateDir != dataDir {
 		t.Errorf("StateDir = %q, want explicit DataDir %q", cfg.StateDir, dataDir)
 	}
-	if !cfg.Telemetry.Events || cfg.Telemetry.Metrics {
-		t.Fatalf("Telemetry toggles = %+v", cfg.Telemetry)
-	}
-	if !cfg.Telemetry.EventsExplicit {
-		t.Fatal("Telemetry.EventsExplicit = false for AO_TELEMETRY_EVENTS=on")
-	}
-	if cfg.Telemetry.Remote != TelemetryRemotePostHog || cfg.Telemetry.PostHogKey != "phc_test" || cfg.Telemetry.PostHogHost != "https://eu.i.posthog.com" {
-		t.Fatalf("Telemetry remote = %+v", cfg.Telemetry)
-	}
 }
 
 func TestLoadInvalid(t *testing.T) {
@@ -168,9 +153,6 @@ func TestLoadInvalid(t *testing.T) {
 		{"zero installer shutdown timeout", map[string]string{"AO_INSTALLER_SHUTDOWN_TIMEOUT": "0s"}},
 		{"null origin", map[string]string{"AO_ALLOWED_ORIGINS": "app://renderer,null"}},
 		{"wildcard origin", map[string]string{"AO_ALLOWED_ORIGINS": "*"}},
-		{"bad telemetry events", map[string]string{"AO_TELEMETRY_EVENTS": "maybe"}},
-		{"bad telemetry metrics", map[string]string{"AO_TELEMETRY_METRICS": "maybe"}},
-		{"bad telemetry remote", map[string]string{"AO_TELEMETRY_REMOTE": "otlp"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -218,153 +200,6 @@ func TestLoadAllowedOrigins(t *testing.T) {
 			}
 		}
 	})
-}
-
-// The kill switch and the supervisor-supplied version are user-visible
-// boundaries: the daemon reads them from the environment the desktop app hands
-// it, so a parsing regression here silently disables the switch.
-func TestLoadTelemetryDisabledEventsAndAppVersion(t *testing.T) {
-	t.Setenv("AO_TELEMETRY_DISABLED_EVENTS", " ao.v2.app.active , ao.renderer.* ,, ")
-	t.Setenv("AO_TELEMETRY_APP_VERSION", "  0.11.2  ")
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	want := []string{"ao.v2.app.active", "ao.renderer.*"}
-	if len(cfg.Telemetry.DisabledEvents) != len(want) {
-		t.Fatalf("DisabledEvents = %#v, want %#v", cfg.Telemetry.DisabledEvents, want)
-	}
-	for i, name := range want {
-		if cfg.Telemetry.DisabledEvents[i] != name {
-			t.Fatalf("DisabledEvents[%d] = %q, want %q", i, cfg.Telemetry.DisabledEvents[i], name)
-		}
-	}
-	if cfg.Telemetry.AppVersion != "0.11.2" {
-		t.Fatalf("AppVersion = %q, want trimmed 0.11.2", cfg.Telemetry.AppVersion)
-	}
-}
-
-// An unparseable or blank list must never stop the daemon booting: the switch
-// has to be usable in a hurry, so a bad entry is inert rather than fatal.
-func TestLoadTelemetryDisabledEventsBlankIsInert(t *testing.T) {
-	t.Setenv("AO_TELEMETRY_DISABLED_EVENTS", " , , ")
-	t.Setenv("AO_TELEMETRY_APP_VERSION", "")
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if len(cfg.Telemetry.DisabledEvents) != 0 {
-		t.Fatalf("DisabledEvents = %#v, want empty", cfg.Telemetry.DisabledEvents)
-	}
-	if cfg.Telemetry.AppVersion != "" {
-		t.Fatalf("AppVersion = %q, want empty", cfg.Telemetry.AppVersion)
-	}
-}
-
-func TestLoadAppVersionOnlyFromEnvironment(t *testing.T) {
-	t.Setenv("AO_TELEMETRY_APP_VERSION", "")
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if cfg.Telemetry.AppVersion != "" {
-		t.Fatalf("AppVersion = %q, want empty without supervisor value", cfg.Telemetry.AppVersion)
-	}
-	t.Setenv("AO_TELEMETRY_APP_VERSION", "0.11.2")
-	if cfg, _ = Load(); cfg.Telemetry.AppVersion != "0.11.2" {
-		t.Fatalf("AppVersion = %q, want supervisor value", cfg.Telemetry.AppVersion)
-	}
-}
-
-func TestLoadOfferingDefaults(t *testing.T) {
-	// Clear the offering vars so we observe pure defaults: no client identity,
-	// cloud on, local on.
-	for _, k := range []string{"AO_CLIENT", "AO_CLOUD_OFFERING", "AO_LOCAL_OFFERING", "AO_CLOUD_CONTROL_PLANE_URL"} {
-		t.Setenv(k, "")
-	}
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if cfg.Client != "" {
-		t.Errorf("Client = %q, want empty", cfg.Client)
-	}
-	if !cfg.CloudOffering {
-		t.Error("CloudOffering = false, want true by default")
-	}
-	if !cfg.LocalOffering {
-		t.Error("LocalOffering = false, want true by default")
-	}
-	if cfg.CloudControlPlaneURL != "https://api.aoagents.dev" {
-		t.Errorf("CloudControlPlaneURL = %q, want the baked default", cfg.CloudControlPlaneURL)
-	}
-}
-
-func TestLoadOfferingOverrides(t *testing.T) {
-	t.Setenv("AO_CLIENT", "  eleven_x  ")
-	t.Setenv("AO_CLOUD_OFFERING", "false")
-	t.Setenv("AO_LOCAL_OFFERING", "false")
-	t.Setenv("AO_CLOUD_CONTROL_PLANE_URL", " https://cp.example.com ")
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if cfg.Client != "eleven_x" {
-		t.Errorf("Client = %q, want trimmed eleven_x", cfg.Client)
-	}
-	if cfg.CloudOffering {
-		t.Error("CloudOffering = true, want explicit false to stick")
-	}
-	if cfg.LocalOffering {
-		t.Error("LocalOffering = true, want explicit false to stick")
-	}
-	if cfg.CloudControlPlaneURL != "https://cp.example.com" {
-		t.Errorf("CloudControlPlaneURL = %q, want trimmed https://cp.example.com", cfg.CloudControlPlaneURL)
-	}
-}
-
-// The offering toggles must accept the numeric spellings the supervisor may
-// hand down: 0 is the only way either offering goes off.
-func TestLoadOfferingNumericToggles(t *testing.T) {
-	t.Setenv("AO_CLOUD_OFFERING", "0")
-	t.Setenv("AO_LOCAL_OFFERING", "0")
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if cfg.CloudOffering {
-		t.Error("CloudOffering = true, want false for AO_CLOUD_OFFERING=0")
-	}
-	if cfg.LocalOffering {
-		t.Error("LocalOffering = true, want false for AO_LOCAL_OFFERING=0")
-	}
-}
-
-func TestLoadOfferingInvalid(t *testing.T) {
-	tests := []struct {
-		name string
-		env  map[string]string
-	}{
-		{"bad cloud offering toggle", map[string]string{"AO_CLOUD_OFFERING": "maybe"}},
-		{"bad local offering toggle", map[string]string{"AO_LOCAL_OFFERING": "maybe"}},
-		{"control plane without scheme", map[string]string{"AO_CLOUD_CONTROL_PLANE_URL": "cp.example.com"}},
-		{"control plane non-http scheme", map[string]string{"AO_CLOUD_CONTROL_PLANE_URL": "ftp://cp.example.com"}},
-		{"control plane without host", map[string]string{"AO_CLOUD_CONTROL_PLANE_URL": "https://"}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			for k, v := range tc.env {
-				t.Setenv(k, v)
-			}
-			if _, err := Load(); err == nil {
-				t.Fatal("Load() = nil error, want error")
-			}
-		})
-	}
 }
 
 func TestLoadGitLabDefaults(t *testing.T) {
@@ -768,15 +603,8 @@ func TestScrubTelemetryEnvKeepsLoadedConfigAndClearsProcessEnv(t *testing.T) {
 	// Desktop-only, documented opt-out the daemon never reads: must survive.
 	t.Setenv("AO_TELEMETRY_RENDERER", "off")
 
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
 	ScrubTelemetryEnv()
 
-	if cfg.Telemetry.Remote != TelemetryRemotePostHog || cfg.Telemetry.AppVersion != "0.13.7" || cfg.Telemetry.PostHogKey != "phc_test" || cfg.Telemetry.SentryDSN == "" {
-		t.Fatalf("loaded config lost telemetry settings: %+v", cfg.Telemetry)
-	}
 	for _, key := range telemetryEnvKeys {
 		if _, present := os.LookupEnv(key); present {
 			t.Fatalf("%s still set in process env after scrub", key)
@@ -819,36 +647,6 @@ func isScrubbedTelemetryEntry(entry string) bool {
 		}
 	}
 	return false
-}
-
-func TestLoadTelemetryRetention(t *testing.T) {
-	for _, tc := range []struct {
-		raw     string
-		want    time.Duration
-		invalid bool
-	}{
-		{"", 0, false}, {"7", 7 * 24 * time.Hour, false}, {"720h", 30 * 24 * time.Hour, false},
-		{"24h", 24 * time.Hour, false}, {"0", 0, true}, {"-1", 0, true},
-		{"23h", 0, true}, {"one day", 0, true}, {"106752", 0, true},
-		{"213504", 0, true}, {"9223372036854775807", 0, true},
-	} {
-		t.Run(tc.raw, func(t *testing.T) {
-			t.Setenv("AO_TELEMETRY_RETENTION", tc.raw)
-			cfg, err := Load()
-			if tc.invalid {
-				if err == nil {
-					t.Fatal("expected invalid retention error")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if cfg.Telemetry.LocalRetention != tc.want {
-				t.Fatalf("retention = %v, want %v", cfg.Telemetry.LocalRetention, tc.want)
-			}
-		})
-	}
 }
 
 func TestLoadTerminateOnPRMerge(t *testing.T) {

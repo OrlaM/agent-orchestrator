@@ -122,95 +122,11 @@ async function mount() {
 	await act(async () => { renderer = create(<OnboardingScreen />); });
 	await settle();
 }
-const signInButton = () => renderer!.root.findAll((node) => (node.type as unknown) === "Button" && /Sign in|signing in/.test(String(node.props.title)))[0]!;
-
-it("stays put while signed out", async () => {
+it("offers direct pairing without an account", async () => {
 	await mount();
+	const buttons = renderer!.root.findAllByType("Button" as never);
+	expect(buttons.map((button) => button.props.title)).toEqual(["Connect"]);
+	buttons[0].props.onPress();
+	expect(fixtures.push).toHaveBeenCalledWith("/pair?from=onboarding");
 	expect(fixtures.loadAccount).not.toHaveBeenCalled();
-	expect(fixtures.complete).not.toHaveBeenCalled();
-});
-
-// An Android sign-in finished from its browser callback, or any other way
-// than this screen's button: the board, without a second tap.
-it("goes on to the board when an account signs in while it is up", async () => {
-	await mount();
-	fixtures.hosts = [{ id: "h_b" }];
-	await setAccount({ kind: "signed-in", account: B });
-	expect(fixtures.signIn).not.toHaveBeenCalled();
-	expect(fixtures.sync).toHaveBeenCalledWith(B);
-	expect(fixtures.reloadConfig).toHaveBeenCalledOnce();
-	expect(fixtures.complete).toHaveBeenCalledOnce();
-});
-
-it("offers notifications before the board to a phone that hasn't answered the OS prompt", async () => {
-	fixtures.offerPush = true;
-	fixtures.hosts = [{ id: "h_b" }];
-	await mount();
-	await setAccount({ kind: "signed-in", account: B });
-	expect(fixtures.replace).toHaveBeenCalledExactlyOnceWith("/allow-notifications");
-	expect(fixtures.complete).not.toHaveBeenCalled();
-});
-
-it("goes on to the board for an account with Cloud and no machine", async () => {
-	fixtures.cloud = true;
-	await mount();
-	await setAccount({ kind: "signed-in", account: B });
-	expect(fixtures.complete).toHaveBeenCalledOnce();
-	expect(fixtures.alert).not.toHaveBeenCalled();
-});
-
-it("asks for a machine once per account, not again on a token refresh", async () => {
-	await mount();
-	await setAccount({ kind: "signed-in", account: B });
-	await setAccount({ kind: "refreshing", account: B });
-	await setAccount({ kind: "signed-in", account: B });
-	expect(fixtures.complete).not.toHaveBeenCalled();
-	expect(fixtures.alert).toHaveBeenCalledOnce();
-	expect(fixtures.alert.mock.calls[0]![0]).toBe("No machines yet");
-});
-
-it("brings in its own button's sign-in once", async () => {
-	fixtures.hosts = [{ id: "h_b" }];
-	let finish!: (account: Account) => void;
-	fixtures.signIn.mockImplementation(() => new Promise<Account>((resolve) => { finish = resolve; }));
-	await mount();
-	await act(async () => { signInButton().props.onPress(); });
-	await settle();
-	expect(fixtures.signIn).toHaveBeenCalledOnce();
-	// The account lands (and says so) before the button's sign-in resolves.
-	await setAccount({ kind: "signed-in", account: B });
-	await act(async () => { finish(B); });
-	await settle();
-	expect(fixtures.sync).toHaveBeenCalledOnce();
-	expect(fixtures.complete).toHaveBeenCalledOnce();
-});
-
-// Under the scanner or the manual form, going on to the board would close the
-// pairing under way: it waits for this screen to be in front again.
-it("waits for the pairing screen above it to close", async () => {
-	fixtures.hosts = [{ id: "h_b" }];
-	await mount();
-	await setFocused(false);
-	await setAccount({ kind: "signed-in", account: B });
-	expect(fixtures.sync).not.toHaveBeenCalled();
-	expect(fixtures.complete).not.toHaveBeenCalled();
-	await setFocused(true);
-	expect(fixtures.sync).toHaveBeenCalledWith(B);
-	expect(fixtures.complete).toHaveBeenCalledOnce();
-});
-
-it("doesn't cut short a pairing started while the account's machines come in", async () => {
-	let synced!: () => void;
-	fixtures.sync.mockImplementationOnce(() => new Promise<void>((resolve) => { synced = resolve; }));
-	await mount();
-	await setAccount({ kind: "signed-in", account: B });
-	expect(fixtures.sync).toHaveBeenCalledOnce();
-	await setFocused(false);
-	await act(async () => { synced(); });
-	await settle();
-	expect(fixtures.complete).not.toHaveBeenCalled();
-	expect(fixtures.alert).not.toHaveBeenCalled();
-	fixtures.cloud = true;
-	await setFocused(true);
-	expect(fixtures.complete).toHaveBeenCalledOnce();
 });

@@ -8769,8 +8769,8 @@ func (m *Manager) artifactPrompt(id domain.SessionID, chat bool) string {
 		"Write deliverables outside a pull request to `" + dir + "`, never into the git workspace. " +
 		"Put working material (drafts, logs, caches, build output, generator scripts, internal review visuals) in the system temp directory.\n\n" +
 		"Run `ao artifact add <path>` once per finished deliverable, registering only the entry file (revisions overwrite the existing file). " +
-		"Saving or attaching a file does not authorize publishing it: run `ao artifact share <path>` only when the user asks for a link or project rules require one (it makes a private link; only the user makes a link public). " +
-		"Read the `commands/artifact.md` guide before creating, revising, or sharing artifacts."
+		"Saving or attaching a file does not authorize publishing it. " +
+		"Read the `commands/artifact.md` guide before creating or revising artifacts."
 }
 
 // artifactOutputPrompt is added for a session spawned with the artifact output

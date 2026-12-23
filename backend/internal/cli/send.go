@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -252,9 +251,6 @@ func (c *commandContext) sender(ctx context.Context) (name, session string) {
 			name = string(match.Harness)
 		}
 	}
-	if c.host != "" {
-		name += " on " + c.machineName(ctx)
-	}
 	name = strings.Map(func(r rune) rune {
 		if r == ']' || r == '#' || r == '\n' {
 			return -1
@@ -265,20 +261,6 @@ func (c *commandContext) sender(ctx context.Context) (name, session string) {
 		name = string(runes[:60])
 	}
 	return name, ""
-}
-
-func (c *commandContext) machineName(ctx context.Context) string {
-	var status remoteHostStatus
-	local := &commandContext{deps: c.deps}
-	if login, err := readCLILogin(); err == nil && login != nil && local.doJSON(ctx, http.MethodGet, "mobile/status", nil, &status) == nil {
-		for _, host := range login.Hosts {
-			if host.HostID == status.HostID && host.Label != "" {
-				return host.Label
-			}
-		}
-	}
-	name, _ := os.Hostname()
-	return fitHostLabel(name)
 }
 
 func (c *commandContext) steerMessage(

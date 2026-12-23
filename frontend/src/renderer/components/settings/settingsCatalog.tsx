@@ -23,7 +23,6 @@ import { MobileDevicesSection } from "./MobileDevicesSection";
 import { UseTailscaleSection } from "./UseTailscaleSection";
 import { NotificationsSection } from "./NotificationsSection";
 import { ReportProblemContent } from "./ReportProblemContent";
-import { RemoteHostsSettings } from "./RemoteHostsSettings";
 import { PersonalSecretsSection } from "./PersonalSecretsSection";
 import { SettingsSection } from "./SettingsSection";
 import { teamsUnavailable } from "../../hooks/useTeams";
@@ -204,12 +203,6 @@ const globalSettingsCatalog: SettingsCatalogItem[] = [
 		visible: ({ cloudEnabled, byoCompute }) => cloudEnabled && byoCompute === true,
 		// Its section heading (Connections) is not the page title, so it shows on its own page too.
 		render: (_t, titleHidden) => <ComputeSettingsSection titleHidden={titleHidden} />,
-	},
-	{
-		id: "remoteHosts",
-		icon: Server,
-		label: (t) => t("settings.remoteHosts"),
-		render: (_t, titleHidden) => <RemoteHostsSettings titleHidden={titleHidden} />,
 	},
 	{
 		id: "mobile",

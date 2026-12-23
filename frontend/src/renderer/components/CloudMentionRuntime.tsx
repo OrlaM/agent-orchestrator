@@ -18,7 +18,6 @@ import { isNotificationAllowed } from "../lib/notification-preferences";
 import { useNotificationPreferencesStore } from "../stores/notification-preferences-store";
 import { invalidateCommentThreads, openAside, openThreadInView } from "../lib/cloud-asides";
 import { useNavigateToSession } from "../lib/navigate-to-session";
-import { recordManualWorkerOpen } from "../lib/session-management-telemetry";
 import { captureRendererEvent } from "../lib/telemetry";
 
 const CLOUD_MENTION_ALERT_PREFIX = "cloud-mention:";
@@ -64,7 +63,6 @@ export function useOpenMention(): (target: MentionOpenTarget, projectId?: string
 		// Opened before the session is drawn, so the pane is there in its first frame.
 		if (target.asideId) openAside(target.sessionId, target.asideId);
 		requestMentionFocus(target);
-		recordManualWorkerOpen(target.sessionId);
 		void captureRendererEvent("ao.notifications.opened", { target: "session" });
 		navigateToSession(project, target.sessionId);
 		return true;
@@ -102,7 +100,6 @@ export function useOpenThreadInSession(): (target: ThreadSessionTarget) => void 
 			asideId: target.asideId,
 			createdAt: new Date().toISOString(),
 		});
-		recordManualWorkerOpen(target.sessionId);
 		navigateToSession(target.projectId, target.sessionId);
 	}, [navigateToSession]);
 }

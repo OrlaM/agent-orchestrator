@@ -169,7 +169,6 @@ func TestEmbeddedSetupGuidanceStartsOrchestratorAndHandsOffInApp(t *testing.T) {
 		"ao session resume-agent <id>",
 		"give them an `ao` command only when `command -v ao` finds one",
 		"run `ao skills install`",
-		"Run `ao login`",
 		"ao://sessions/{project-id}/{session-id}",
 	} {
 		if !strings.Contains(text, required) {
@@ -448,7 +447,7 @@ func TestEmbeddedOrchestratorV2CatalogIsScoped(t *testing.T) {
 			t.Errorf("orchestrator-v2.md links missing guide %s", link[1])
 		}
 	}
-	for _, want := range []string{"`spawn`", "`subagent`", "`send`", "`session`", "`follow-up`", "commands/routine.md", "commands/cloud.md", "`add`", "use\nroutines for anything recurring"} {
+	for _, want := range []string{"`spawn`", "`subagent`", "`send`", "`session`", "`follow-up`", "commands/routine.md", "`add`", "use\nroutines for anything recurring"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("orchestrator-v2.md is missing %q", want)
 		}

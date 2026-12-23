@@ -6,9 +6,9 @@ import { LOCAL_FILE_SCHEME } from "./src/shared/local-file";
 import { contentSecurityPolicy, inlineScriptHashes } from "./vite.renderer.config";
 
 describe("packaged renderer CSP", () => {
-	it.each(["build", "serve"] as const)("allows media from the app, loopback preview and control-plane origins in %s", (mode) => {
+	it.each(["build", "serve"] as const)("allows media from the app and loopback preview in %s", (mode) => {
 		expect(contentSecurityPolicy(mode).split("; ").filter((directive) => directive.startsWith("media-src")))
-			.toEqual([`media-src 'self' blob: http://127.0.0.1:* http://*.localhost:* ${LOCAL_FILE_SCHEME}: https://staging-api.aoagents.dev https://api.aoagents.dev https://*.orchestratorusercontent-staging.com https://*.orchestratorusercontent.com`]);
+			.toEqual([`media-src 'self' blob: http://127.0.0.1:* http://*.localhost:* ${LOCAL_FILE_SCHEME}:`]);
 	});
 
 	// A just-sent attachment's tile draws from the composer's object URL. Without
@@ -40,21 +40,21 @@ describe("packaged renderer CSP", () => {
 		}
 	});
 
-	it("frames agent renders from the loopback daemon and cloud artifacts from the control planes", () => {
+	it("frames agent renders from the loopback daemon", () => {
 		const frameSrc = contentSecurityPolicy("build")
 			.split("; ")
 			.filter((directive) => directive.startsWith("frame-src"));
 		expect(frameSrc).toEqual([
-			"frame-src 'self' http://127.0.0.1:* http://*.localhost:* https://staging-api.aoagents.dev https://api.aoagents.dev https://*.orchestratorusercontent-staging.com https://*.orchestratorusercontent.com",
+			"frame-src 'self' http://127.0.0.1:* http://*.localhost:*",
 		]);
 	});
 
-	it("keeps the control-plane websocket origins", () => {
+	it("excludes hosted WebSockets and analytics endpoints", () => {
 		const connectSrc = contentSecurityPolicy("build")
 			.split("; ")
 			.find((directive) => directive.startsWith("connect-src"));
-		expect(connectSrc).toContain("wss://staging-api.aoagents.dev");
-		expect(connectSrc).toContain("wss://api.aoagents.dev");
+		expect(connectSrc).toContain("ws://127.0.0.1:*");
+		expect(connectSrc).not.toMatch(/wss:|https:|posthog|sentry/);
 	});
 
 	it("lets chat image copy and save fetch data: images", () => {

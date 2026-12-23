@@ -103,37 +103,6 @@ ID       NAME       GRANT    PROJECTS   EXPIRES           LAST USED
 tok_...  notes-bot  operate  notes-app  2026-12-12 04:58  2026-12-05 04:58
 ```
 
-### Orchestrator Cloud API keys
-
-`ao token create|ls|revoke --host cloud` makes, lists and revokes your API
-keys for Orchestrator Cloud, in the organization `--org` names (default: the
-desktop app's). A key lets a script, CI job or bot run `--host cloud` commands
-without `ao login`: set `AO_API_KEY` to it.
-
-```console
-$ ao token create ci-deploy --host cloud
-Made API key ci-deploy (...): operate on Orchestrator Cloud, expires 2027-01-05 02:30.
-
-  AO_API_KEY=aok_...
-
-This is the only time the secret is shown. Use it with --host cloud. Revoke it with `ao token revoke <id> --host cloud --org <org>`.
-
-$ AO_API_KEY=aok_... ao session ls --host cloud
-```
-
-- `--level` defaults to `operate` on Cloud. The levels mean what they mean
-  locally, and the key never does more than you may.
-- `--expires` takes `1d` to `365d`, or `never`. It defaults to `30d`.
-- `--project` is refused: a key works in its whole organization.
-- A key stops working when it is revoked, when it expires, and when you leave
-  the organization.
-- An `AO_API_KEY` that is set but empty is refused (exit `2`); it never falls
-  back to your `ao login`.
-- A call the key's level does not allow exits `5` with `SERVICE_KEY_FORBIDDEN`,
-  and `ao task` commands also print it as a failed task.
-- What a key sends is marked `[via <key name>]`.
-- With Developer mode on, Settings › API keys in the desktop app does the same.
-
 ### Pass the token
 
 Set `AO_TOKEN` in the caller's environment. The CLI sends it to the daemon on
@@ -401,32 +370,6 @@ subagent: the daemon drops those fields from its calls. Without a token, `ao sen
 labels the message `[via ao send]`, or with the name of the agent CLI it runs
 in. A message sent from inside a session is labelled `[from <session-id>]`.
 
-### Other machines
-
-| Command | What it does |
-| --- | --- |
-| `ao login` | Sign this CLI in to your Orchestrator account. It prints a link and a QR code (`--no-qr` for the link only); open it on any device, check that it shows the same code, and sign in. |
-| `ao logout` | Forget the sign-in. A machine on your account stays there. |
-| `ao hosts` | List your account's machines: name, id, `online` or `offline`, and address. |
-| `--host NAME` | Run a command on one of those machines, by name or id. Works on `task`, `session`, `subagent`, `project`, `send`, `orchestrator`, `pr`, `review`, `automation` and `search`. |
-| `ao remote` | Show whether other devices can reach this machine. `ao remote on` turns remote access on and adds this machine to your account, signing in first when needed. `ao remote off` turns it off. See [remote access](#remote-access). |
-
-```console
-$ ao hosts
-not signed in; run `ao login`
-```
-
-`ao login` keeps the sign-in in `cli-login.json` in the data directory, readable
-only by you. It does not add this machine to the account; `ao remote on` does.
-To move a machine to another account, sign in to that account with `ao login`,
-then run `ao remote on`. An agent without a terminal runs these in the
-background and reads their output; see
-[Set up a VM as an agent](../self-hosted-remote.md#set-up-a-vm-as-an-agent).
-
-A `--host` call goes with your account sign-in, not with `AO_TOKEN`. The other
-machine takes it as you, with no limit. To hold a caller to a grant on another
-machine, make the token on that machine and call it there.
-
 ### Agents started outside the app
 
 `ao mcp` gives an agent Orchestrator's tools over stdio MCP. The agent's MCP
@@ -591,7 +534,7 @@ hand exit `3` to the person.
 
 ## Current commands
 
-Product commands use daemon HTTP routes. The offline `ao triage` and `ao import` commands, and commands run with `--host cloud`, are the exceptions. Run `ao <command>
+Product commands use daemon HTTP routes. The offline `ao triage` and `ao import` commands are the exceptions. Run `ao <command>
 --help` for the authoritative flag shape.
 
 ### Daemon control
@@ -609,59 +552,13 @@ Product commands use daemon HTTP routes. The offline `ao triage` and `ao import`
 | `ao completion <shell>`       | Generate completions for `bash`, `zsh`, `fish`, or `powershell`.                                                                  |
 | `ao version` / `ao --version` | Print build metadata.                                                                                                             |
 | `ao daemon`                   | Run the daemon in the foreground (normally supervised by the desktop app or an OS service manager).                               |
-| `ao login` / `ao logout` | Sign in to your Orchestrator account from this machine, or forget that sign-in. |
-| `ao hosts` | List your account's machines and whether each is online; `--host NAME` runs `task`, `session`, `subagent`, `project`, `send`, `orchestrator`, `pr`, `review`, `automation`, `search` or `artifact` on one of them. `--host cloud` runs some of them on Orchestrator Cloud (see below). |
 | `ao remote`, `ao remote on\|off` | Show, turn on, or turn off this machine's authenticated remote access through the local daemon. |
 | `ao mcp` | Serve Orchestrator's tools over stdio MCP to an agent you start outside the app. The agent's MCP client starts it. |
 | `ao skills install` | Install the `using-ao` skill, the guide to these commands, for an agent you start outside the app. |
 
 ### Remote access
 
-For a self-hosted machine, use the [host setup command](../self-hosted-remote.md)
-to install the daemon with its Claude Chat runtime and start the OS user
-service. With `cloudflared` installed, setup `--tunnel` turns on tunnel-only
-access: its authenticated listener binds only to loopback. At a terminal it
-then runs `ao remote on`; otherwise, or when the sign-in does not finish, it
-prints the host ID, address, and a one-time pairing code for
-**Settings → Remote hosts** on another desktop. Until the machine is linked to
-an account, it uses a quick tunnel whose address changes on restart.
-
-`ao remote on` serves this machine through a Cloudflare tunnel and adds it to
-your account, signing in first when needed. Once linked, it moves to a fixed
-address, and every device signed in to the account lists it within about 30
-seconds. `--lan` keeps the LAN listener too; `--lan-only` serves only the LAN
-and needs no account. `--label` sets the name devices show (default: the name
-the account already has for the machine, else the hostname). Running it again
-prints the current details and a new pairing code without rotating the
-password. `ao remote pair` prints another code, and `ao remote devices` lists
-and revokes paired devices. The LAN listener uses plain HTTP; do not publish
-its port directly to the internet. Cloudflare terminates tunnel TLS and can see
-its traffic.
-
-`ao login`, `ao logout`, `ao hosts` and `--host` are described in
-[Other machines](#other-machines).
-
-`--host cloud` runs a command on Orchestrator Cloud with the account `ao
-login` signed in to, in the organization the desktop app opens, or with the
-API key in `AO_API_KEY` (see [Orchestrator Cloud API keys](#orchestrator-cloud-api-keys)). It covers
-`ao session ls|get|history|wait|interrupt|answer|kill` (and `get --transcript`), `ao send` (not
-`--steer`), `ao subagent start|ls|wait` (`start` needs `--session`), `ao task
-start|status|wait`, `ao project ls|get`, and `ao artifact
-ls|get|share|unshare|shares`; any other command says it is not available on Orchestrator Cloud yet.
-`share`, `unshare` and `shares` need `ao login` (an API key is refused) and
-Orchestrator running on this machine, which keeps the record of each link.
-`--org <id, slug or name>` picks another of your organizations; with no match
-it lists the ones you can use.
-`ao task start --host cloud` needs `--project` (a Cloud project ID from `ao
-project ls --host cloud`), does not take `--base`, and skips the agent sign-in
-check. Sessions it starts open in Chat, and its messages are recorded as the
-signed-in user. `--dry-run` is not available with `--host cloud`. A machine
-named `cloud` is reached by its ID.
-
-Releases before these commands name them `ao remote-host status`, `enable`,
-`disable`, `link`, `pair`, `devices` and `require-device-credentials`, and have
-no `ao login` or `ao hosts`. Newer releases still accept `ao remote-host` for
-now and print the new name.
+Use `ao remote on --lan-only` on a trusted network. Use `ao remote on` for a managed Cloudflare tunnel. Cloudflare terminates TLS and can see traffic through the tunnel. Use `ao remote pair` to create a one-time pairing code, `ao remote devices` to inspect or revoke devices and `ao remote off` to stop remote access.
 
 ### Report a problem
 
@@ -737,13 +634,8 @@ the report. Re-running skips rows that already exist.
 | `ao artifact add <path>...`         | `POST /api/v1/sessions/{id}/artifact-registrations` |
 | `ao artifact ls <session>`          | `GET /api/v1/sessions/{id}`; lists its `artifactFiles` |
 | `ao artifact get <session> <path>`  | `GET /api/v1/sessions/{id}/artifact-files/{path}?source=1`; saves the file under its own name in the current folder (refused if that file exists), `-o FILE` elsewhere, `-o -` to standard output. Up to 64 MiB. |
-| `ao artifact share [<session>] <path>` | `POST /api/v1/sessions/{id}/artifact-snapshots` (copy, part hashes, uploads), then Orchestrator Cloud's `/me/artifact-shares` upload and finalize routes with the `ao login` sign-in, always with access `restricted` and `privateOnly`, then `POST .../artifact-snapshots/{snapshotId}/share-record`. With `--host cloud`, `POST /orgs/{org}/sessions/{id}/artifacts/share` and `PUT /api/v1/share-links` on this machine. Refused (exit `5`) when the file's link is public or shared with someone. Inside a session, only that session. |
-| `ao artifact unshare [<session>] <path>` | `DELETE /me/artifact-shares/{shareId}` on Orchestrator Cloud, then `DELETE /api/v1/share-links/{shareId}` |
-| `ao artifact shares [<session>]`    | `GET /api/v1/share-links`, then Orchestrator Cloud's `GET /me/artifact-shares` and each link's grants |
 | `ao render <file.html>`             | `POST /api/v1/sessions/{id}/renders` (`/renders/check` validates first) |
 | `ao pane ls/split/run/read/send/close/interrupt/remove/ungroup/focus` | `/api/v1/sessions/{id}/panes`, `/panes/input`, `/panes/output` |
-| `ao cloud advise [--workers N]`     | `GET /api/v1/desktop/cloud-suggestions/sessions/{id}/advice`; needs the session capability |
-| `ao cloud suggest --reason ...`     | `POST /api/v1/desktop/cloud-suggestions/sessions/{id}/requests`; the desktop app applies its gates and caps |
 | `ao device setup/status`            | `POST /api/v1/devices/setup`, `GET /api/v1/devices` |
 | `ao device open/install/launch/close` | `/api/v1/sessions/{id}/device` and `/device/{action}`; Developer mode only |
 | `ao search [query]`                 | `GET /api/v1/search/sessions`; `--index-status` and `--reindex` use `/search/index-status` and `/search/reindex` |

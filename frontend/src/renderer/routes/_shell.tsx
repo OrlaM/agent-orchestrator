@@ -23,7 +23,6 @@ import { NotificationRuntime } from "../components/NotificationCenter";
 import { HarnessUpdateNotice } from "../components/HarnessUpdateNotice";
 import { TrayRuntime } from "../components/TrayRuntime";
 import { SharedWithYouNotifier } from "../components/teams/SharedWithYouNotifier";
-import { CloudModelCatalogWarmer } from "../components/CloudModelCatalogWarmer";
 import { NewTaskNavigator } from "../components/NewTaskNavigator";
 import { FirstRunOnboarding } from "../components/onboarding/FirstRunOnboarding";
 import { ProjectClickOrchestratorNotice } from "../components/ProjectClickOrchestratorNotice";
@@ -48,7 +47,6 @@ import { RestartToUpdateDialog } from "../components/RestartToUpdateDialog";
 import { SessionImportDialog } from "../components/SessionImportDialog";
 import { MoveSessionDialog } from "../components/MoveSessionDialog";
 import { NewOrchestratorDialog } from "../components/projectbots/NewOrchestratorOnboarding";
-import { CloudSuggestionsHost } from "../components/cloud-suggestions/CloudSuggestionsHost";
 import { LeaveShareDialog } from "../components/LeaveShareDialog";
 import { useFinishUnfinishedMoves } from "../lib/move-finish";
 import { Sidebar } from "../components/Sidebar";
@@ -82,7 +80,6 @@ import { CloudCpError } from "../lib/cloud-cp/errors";
 import { apiClient, apiErrorCode, apiErrorDetails, apiErrorMessage, apiErrorRequestId, getApiDaemonStatus, hasTrustedApiBaseUrl } from "../lib/api-client";
 import { getEventsConnectionState } from "../lib/events-connection";
 import { cachedCloudBillingMode } from "../lib/cloud-offering";
-import { useReturnToUpgradeAfterSignIn } from "../lib/cloud-upgrade";
 import { resolveCssColorToHex } from "../lib/css-color";
 import { refreshDaemonStatus } from "../lib/daemon-status";
 import { usesPreviewWorkspaceData } from "../lib/preview-mode";
@@ -115,12 +112,9 @@ import type { components } from "../../api/schema";
 import { parseArtifactLink, parseSessionLink, resolveSessionLink } from "../lib/session-links";
 import { parseAppLink } from "../lib/app-links";
 import { LinkNoAccessDialog, type LinkNoAccess } from "../components/LinkNoAccessDialog";
-import { useAgentInventoryTelemetry, useSetupCheckedTelemetry } from "../hooks/useAgentInventoryTelemetry";
 import { useSessionSwitchSnap } from "../hooks/useSessionSwitchSnap";
 import { useHeldSession } from "../hooks/useHeldSession";
 import { useSwitchHistoryRead } from "../hooks/useSwitchHistoryRead";
-import { useLinkThisComputerOnSignIn } from "../hooks/useLinkThisComputerOnSignIn";
-import { useSyncPersonalSkillsToCloud } from "../hooks/useSyncPersonalSkillsToCloud";
 import { useOrchestratorModeHostSync } from "../hooks/useOrchestratorModeHostSync";
 import { remoteWorkspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { clientForHost } from "../lib/host-clients";
@@ -138,9 +132,6 @@ import { buildSidebarSessionOrder, orderedSidebarProjects, sessionWantsAttention
 import { useSidebarOrderStore } from "../stores/sidebar-order-store";
 import { useAppMenuAvailable } from "../hooks/useAppMenuCommand";
 import { onDedicatedShortcut, useAppShortcut } from "../hooks/useAppShortcut";
-import { recordManualWorkerOpen, recordSessionSurface } from "../lib/session-management-telemetry";
-import { markLaunchUsable } from "../lib/launch-telemetry";
-import { useSessionOpenTiming } from "../lib/performance-telemetry";
 import { uiUsage } from "../lib/ui-usage-telemetry";
 
 const SHELL_LOADER_STALE_MS = 2_000;
@@ -297,7 +288,6 @@ function LocalSessionHost() {
 	const liveProjectId = projectSession?.projectId;
 	const historyPending = useSwitchHistoryRead(liveSessionId);
 	const { sessionId, projectId } = useHeldSession(liveSessionId, liveProjectId, historyPending);
-	useSessionOpenTiming(liveSessionId, sessionId);
 	const view = useMemo(
 		() => (sessionId ? <SessionView cloudOrgId={cloudOrgId} projectId={projectId} sessionId={sessionId} /> : null),
 		[cloudOrgId, projectId, sessionId],
@@ -418,12 +408,7 @@ function shellRouteKind(pathname: string): "home" | "new" | "settings" | "" {
 
 function ShellLayout() {
 	// Reports how many agents this install has available, once per launch.
-	useAgentInventoryTelemetry();
-	useSetupCheckedTelemetry();
 	useSessionSwitchSnap();
-	useLinkThisComputerOnSignIn();
-	useSyncPersonalSkillsToCloud();
-	useReturnToUpgradeAfterSignIn();
 	const { t } = useTranslation();
 	const navigate = useNavigate();
 	const router = useRouter();
@@ -727,13 +712,6 @@ function ShellLayout() {
 			.flatMap((workspace) => workspace.sessions)
 			.find((session) => session.id === routeParams.sessionId)
 		: undefined;
-	useEffect(() => {
-		recordSessionSurface(
-			scopedSession?.kind === "orchestrator" || scopedSession?.kind === "worker"
-				? { kind: scopedSession.kind, sessionId: sessionUiKey(scopedSession.id, routeParams.hostId) }
-				: null,
-		);
-	}, [routeParams.hostId, scopedSession?.id, scopedSession?.kind]);
 	// Counts a switch to another session and where it started (sidebar, tab, Cmd+K…).
 	useEffect(() => {
 		if (scopedSession?.id) uiUsage.sessionViewed(sessionUiKey(scopedSession.id, routeParams.hostId));
@@ -822,7 +800,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 		if (!workspaceShown) return;
 		let frame = requestAnimationFrame(() => {
 			frame = requestAnimationFrame(() => {
-				markLaunchUsable();
 				aoBridge.app.reportSessionsShown();
 			});
 		});
@@ -843,7 +820,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 	}, []);
 	const openNavSession = useCallback(
 		(entry: SidebarNavSession) => {
-			if (entry.session.kind === "worker") recordManualWorkerOpen(sessionUiKey(entry.sessionId, entry.hostId));
 			void navigate(sessionNavigateTarget(entry.projectId, entry.sessionId, entry.hostId));
 		},
 		[navigate],
@@ -1882,7 +1858,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 				<TrayRuntime />
 				<SharedWithYouNotifier />
 				{/* Logged-in Cloud harnesses' model lists, ready before any picker or the Models tab asks. */}
-				<CloudModelCatalogWarmer />
 				{isDragActive ? (
 					<div
 						aria-hidden="true"
@@ -1922,7 +1897,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 				<SessionImportDialog />
 				<MoveSessionDialog />
 				<NewOrchestratorDialog />
-				<CloudSuggestionsHost />
 				<LeaveShareDialog />
 				<UnfinishedMoves />
 				{quitConfirmDialog}

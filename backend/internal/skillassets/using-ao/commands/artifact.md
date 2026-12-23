@@ -10,9 +10,6 @@ share links.
 ao artifact add <path>...
 ao artifact ls <session> [--json]
 ao artifact get <session> <path> [-o FILE | -o -]
-ao artifact share <path> [--json]
-ao artifact unshare <path> [--json]
-ao artifact shares [--json]
 ```
 
 A path is absolute, or relative to the artifact directory. Run from a folder
@@ -31,7 +28,7 @@ listed as one artifact.
   relative links between them intact. Register and attach only the entry file
   unless the user also asked for a supporting file as a separate deliverable.
 
-For local and cloud HTML, embed small assets and use relative links for large
+For HTML, embed small assets and use relative links for large
 media. Download saves only the selected file. For offline use, provide a
 self-contained file or a single archive with the page and its dependencies
 in the same relative layout.
@@ -94,49 +91,8 @@ specific file in `artifacts`. A path alone does not establish registration.
 such as `.app` cannot be downloaded. It saves the file under its own name in the
 current folder, and stops if a file with that name is already there. `-o FILE`
 saves it to FILE and replaces FILE if it exists; `-o -` writes it to standard
-output. Both work for another machine's session with `--host NAME`, and for an
-Orchestrator Cloud session with `--host cloud`. `ao artifact add` runs only on
-this machine.
+output.
 
 `ao report --artifact` does not register a file. Neither does keeping a render
 with `ao render --artifact` or `artifact: true` in `html_render`: run
 `ao artifact add` on the path it returns.
-
-## Share links
-
-Saving or attaching a file does not authorize publishing it. Publish an
-artifact only when the user asks for a link, or the project's rules require one
-(for example a proof page on every fix PR).
-
-```bash
-ao artifact share proof/index.html
-```
-
-- `share` publishes a file in this session's artifacts as a private link and
-  prints it. Only the user can open it: they review it and make it public, or
-  share it with people, from the Share menu in the desktop app. You never make a
-  link public or share it with anyone. An HTML page goes with the images and
-  other files it uses from its own folder; the command names any it left out.
-  Write each image's path in the markup, or as one whole string in a script
-  (`"icons/logo.png"`). A path a script builds from parts
-  (`` `icons/${name}` ``) goes only when the file names in the script complete
-  it. The command lists a path it could not complete as `script_path`: fix the
-  page and share it again.
-- Sharing the file again updates the same link while it is still private, so
-  run it after each change you want the link to show. Once the user has made
-  the link public or shared it with someone, `share` refuses (exit 5): only the
-  user can change that link, from the app. Tell them the file changed.
-- `unshare` unpublishes the link: it stops opening at once.
-- `shares` lists this session's links: path, link, who it opens for, and who it
-  is shared with.
-
-The links belong to the person signed in with `ao login` on this machine, and
-show in the desktop app's Share menu and in `ao session get` (not with `--host
-cloud`; there, list them with `ao artifact shares <session> --host cloud`). Without `ao login`
-these commands fail; then ask the user to publish with the desktop app's Share
-button. With `--host cloud`, Orchestrator must also be running on this machine. These commands act
-only on the links of this session's own artifacts. `--host NAME` shares another
-machine's session and `--host cloud` an Orchestrator Cloud session; name the
-session before the path, as in `ao artifact share <session> <path> --host
-cloud`. `--dry-run` checks that you may share without publishing, except with
-`--host cloud`.

@@ -531,10 +531,8 @@ func (c *SettingsController) response(snapshot settingssvc.Snapshot) SettingsRes
 			Routines: snapshot.OrchestratorNotifications.Routines,
 		},
 		SessionRetentionDays: snapshot.SessionRetentionDays,
-		CloudEnabled:         offering.CloudEnabled(),
 		AccountHandoff:       snapshot.AccountHandoff,
 		ArchiveOnMerge:       snapshot.ArchiveOnMerge,
-		CloudControlPlaneURL: offering.CloudControlPlaneURL,
 		TrackerIntakeEnabled: offering.TrackerIntakeEnabled,
 	}
 }

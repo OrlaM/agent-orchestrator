@@ -84,7 +84,7 @@ The daemon also exposes pull-request merge and comment-resolution actions plus r
 
 The primary daemon listener binds `127.0.0.1` (port `3001` unless `AO_PORT` sets another) and is unauthenticated. It serves the desktop app and CLI and is never configurable to a public bind. A caller that presents an agent token (`AO_TOKEN`) is held to that token's grant; a caller without one is not limited.
 
-Connect mobile starts a second listener only when you enable it. Every request needs a bearer credential: a paired device's own token, the linked account's token, or the connection password. The listener serves the mobile app API and terminal connection. It does not serve shutdown, telemetry, mobile-control, browser-control, or desktop computer-use routes.
+Connect mobile starts a second listener only when you enable it. Authenticated routes accept a paired device’s own token or the connection password when password access is enabled. The listener serves the mobile app API and terminal connection. It does not serve shutdown, mobile-control, browser-control, or desktop computer-use routes.
 
 Direct connections use plain HTTP and are intended for trusted networks. A managed connector can provide an HTTPS endpoint to this authenticated listener for remote access. Current Tailscale pairing has additional limits described in the access guide. Only two routes skip the credential check: `GET /api/v1/identity`, which the phone uses to verify the computer and app version before sending a credential, and `POST /hooks/<key>`, which starts a **When called** automation and is checked by that automation's own key and optional signature. See [Connect mobile](/configuration/remote-access).
 
@@ -95,8 +95,6 @@ Direct connections use plain HTTP and are intended for trusted networks. A manag
 Browser automation uses a local connection between the daemon and Electron. The daemon authorizes and matches commands to results. Electron displays each session's browser in an isolated `WebContentsView`. The mobile listener cannot control the browser.
 
 The temporary browser profile is isolated per session. Named profiles save cookies and storage and can be reused across sessions. Sessions using the same named profile share its browser state. Orchestrator copies imported browser data into Orchestrator-owned storage and does not change the source profile.
-
-The architecture above describes local sessions. Cloud execution is a separate gated integration requiring build enablement, account access, and a reachable control plane. Standalone local workers are projectless; they are not Cloud sessions.
 
 ## Load-bearing rules
 

@@ -11,8 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
-	"strings"
-	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -25,7 +23,6 @@ import (
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
 	"github.com/aoagents/agent-orchestrator/backend/internal/processalive"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite"
-	"github.com/aoagents/agent-orchestrator/backend/internal/telemetrymeta"
 )
 
 // Execute runs the ao CLI with process stdio.
@@ -59,10 +56,6 @@ func executeWithDeps(deps Deps, args []string) (err error) {
 	cmd, err = root.ExecuteC()
 	if hint, fromDaemon := findHint(err); fromDaemon {
 		err = hintedError{err, cmdCtx.onHost(hint)}
-	}
-	var ue usageError
-	if err != nil && errors.As(err, &ue) {
-		(&commandContext{deps: deps}).emitCLIUsageError(context.Background(), args, err)
 	}
 	var dry dryRunResult
 	if errors.As(err, &dry) {
@@ -342,25 +335,7 @@ func newRootCommand(deps Deps) (*cobra.Command, *commandContext) {
 					*target = true
 				}
 			}
-			if shouldEmitCLIInvocation(cmd) {
-				ctx.emitCLIInvoked(cmd.Context(), cmd)
-			}
 			ctx.fromSession = callerSession()
-			if cmd.Flags().Changed("host") && strings.TrimSpace(ctx.host) == "" {
-				return usageError{errors.New("--host is empty; pass a machine name or ID from `ao hosts`, or cloud")}
-			}
-			if ctx.host != "" && os.Getenv(agentTokenEnv) != "" {
-				return exitError{code: exitRefused, err: errors.New("--host is refused while " + agentTokenEnv + " is set: it would run as your signed-in account, not as the token")}
-			}
-			if ctx.dryRun && ctx.onCloud() {
-				return usageError{errors.New("--dry-run is not available on Orchestrator Cloud")}
-			}
-			if cmd.Flags().Changed("org") && !ctx.onCloud() {
-				return usageError{errors.New("--org applies only with --host cloud")}
-			}
-			if ctx.host != "" {
-				return os.Unsetenv("AO_SESSION_ID")
-			}
 			return nil
 		},
 	}
@@ -383,9 +358,6 @@ func newRootCommand(deps Deps) (*cobra.Command, *commandContext) {
 	root.AddCommand(newServiceCommand(ctx))
 	root.AddCommand(newUpdateCommand(ctx))
 	root.AddCommand(newSetupCommand(ctx))
-	root.AddCommand(newLoginCommand(ctx))
-	root.AddCommand(newLogoutCommand(ctx))
-	root.AddCommand(newHostsCommand(ctx))
 	root.AddCommand(newRemoteCommand(ctx))
 	root.AddCommand(newRemoteHostAliasCommand(ctx))
 	root.AddCommand(newDoctorCommand(ctx))
@@ -401,7 +373,6 @@ func newRootCommand(deps Deps) (*cobra.Command, *commandContext) {
 	root.AddCommand(newArtifactCommand(ctx))
 	root.AddCommand(newPreviewCommand(ctx))
 	root.AddCommand(newPaneCommand(ctx))
-	root.AddCommand(newCloudCommand(ctx))
 	root.AddCommand(newRenderCommand(ctx))
 	root.AddCommand(newMediaCommand(ctx))
 	root.AddCommand(newMCPCommand(ctx))
@@ -440,9 +411,7 @@ func newRootCommand(deps Deps) (*cobra.Command, *commandContext) {
 
 	for _, cmd := range root.Commands() {
 		if hostCommands[cmd.Name()] {
-			cmd.PersistentFlags().StringVar(&ctx.host, "host", "", "Run on one of your account's machines, by `NAME` or ID from ao hosts, or on Orchestrator Cloud with cloud")
 			cmd.PersistentFlags().BoolVar(&ctx.dryRun, "dry-run", false, "Say whether this caller may run the command, without running it")
-			cmd.PersistentFlags().StringVar(&ctx.org, "org", "", "With --host cloud, the Orchestrator Cloud organization to use, by ID, slug or name (default: the desktop's active organization)")
 		}
 	}
 
@@ -453,12 +422,8 @@ type commandContext struct {
 	deps Deps
 	// host is --host: the account machine this command's daemon calls go to.
 	host        string
-	hostMu      sync.Mutex
-	hostID      string
 	dryRun      bool
 	dry         *dryRunResult
-	cloud       *cloudAccount
-	org         string
 	fromSession string
 	json        bool
 	jsonTargets []*bool
@@ -467,85 +432,6 @@ type commandContext struct {
 	browserResultObserver func(action string, result map[string]any)
 	local                 *localDaemon
 	noTaskRoute           bool
-}
-
-func shouldEmitCLIInvocation(cmd *cobra.Command) bool {
-	commandPath := telemetrymeta.NormalizeCommandPath(cmd.CommandPath())
-	if telemetrymeta.IsRoutineInternalCLICommand(commandPath) {
-		return false
-	}
-	switch commandPath {
-	// "ao daemon"/"ao start"/"ao serve" are supervisor-driven bootstrapping, and
-	// "ao completion"/"ao help" are shell setup and self-documentation.
-	// "ao pty-host", "ao browser-host", "ao agent-process", and "ao mcp" are internal runtime
-	// processes. None reflect user activity.
-	case "ao triage", "ao daemon", "ao start", "ao serve", "ao completion", "ao help", "ao pty-host", "ao chat-host", "ao browser-host", "ao unreal-provider", "ao chat-bridge", "ao codex-login", "ao claude-login", "ao opencode-v2-auth", "ao agent-process", "ao agent-process supervise", "ao mcp":
-		return false
-	default:
-		return true
-	}
-}
-
-func (c *commandContext) emitCLIInvoked(ctx context.Context, cmd *cobra.Command) {
-	reqCtx, cancel := context.WithTimeout(ctx, probeTimeout)
-	defer cancel()
-	_ = c.postLoopbackJSON(reqCtx, "/internal/telemetry/cli-invoked", map[string]string{
-		"command":     cmd.Name(),
-		"commandPath": cmd.CommandPath(),
-		"actorType":   cliInvocationActorType(cmd),
-	})
-}
-
-func cliInvocationActorType(cmd *cobra.Command) string {
-	if strings.TrimSpace(cmd.CommandPath()) == "ao hooks" {
-		return "agent"
-	}
-	if sessionIDPattern.MatchString(strings.TrimSpace(os.Getenv("AO_SESSION_ID"))) {
-		return "agent"
-	}
-	return "user"
-}
-
-func (c *commandContext) emitCLIUsageError(ctx context.Context, args []string, err error) {
-	command, commandPath := usageErrorCommand(args)
-	reqCtx, cancel := context.WithTimeout(ctx, probeTimeout)
-	defer cancel()
-	_ = c.postLoopbackJSON(reqCtx, "/internal/telemetry/cli-usage-error", map[string]string{
-		"command":     command,
-		"commandPath": commandPath,
-		"error":       err.Error(),
-	})
-}
-
-func usageErrorCommand(args []string) (string, string) {
-	// Only tokens that match registered subcommands may enter the reported
-	// path: anything past the deepest match is user data (session names,
-	// prompts, orchestrator names) and must never ride into telemetry.
-	current := NewRootCommand(Deps{})
-	tokens := []string{"ao"}
-	for _, arg := range args {
-		if strings.HasPrefix(arg, "-") {
-			break
-		}
-		var next *cobra.Command
-		for _, sub := range current.Commands() {
-			if sub.Name() == arg || sub.HasAlias(arg) {
-				next = sub
-				break
-			}
-		}
-		if next == nil {
-			break
-		}
-		tokens = append(tokens, arg)
-		current = next
-	}
-	commandPath := strings.Join(tokens, " ")
-	command := "ao"
-	if len(tokens) > 1 {
-		command = tokens[len(tokens)-1]
-	}
-	return command, commandPath
 }
 
 func usageArgs(validate cobra.PositionalArgs) cobra.PositionalArgs {

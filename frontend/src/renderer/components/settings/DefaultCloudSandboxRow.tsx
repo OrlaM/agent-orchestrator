@@ -13,7 +13,6 @@ import { cn } from "../../lib/utils";
 import { SettingsOptionMenu, type SettingsOption } from "./SettingsOptionMenu";
 import { SettingsRow } from "./SettingsRow";
 import { SettingsSection } from "./SettingsSection";
-import { CloudSuggestionsSettingRow } from "../cloud-suggestions/CloudSuggestionsSettingRow";
 import { NudgeTipsSettingRow } from "../nudges/Nudges";
 import { CloudSkillsRows } from "./CloudSkillsSettings";
 
@@ -73,7 +72,6 @@ function DefaultCloudSandboxSectionInner() {
 	return (
 		<SettingsSection title={t("settings.cloud")} sectionId="cloudSandbox" grouped>
 			{sandboxChoice ? <DefaultCloudSandboxRowInner /> : null}
-			<CloudSuggestionsSettingRow />
 			<NudgeTipsSettingRow />
 			<CloudSkillsRows />
 		</SettingsSection>

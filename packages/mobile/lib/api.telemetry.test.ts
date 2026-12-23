@@ -8,7 +8,7 @@ const requestTimed = vi.hoisted(() => vi.fn());
 vi.mock("./telemetry/uiUsageRegistry", async (importOriginal) => ({ ...(await importOriginal<object>()), reportRequestTimed: requestTimed }));
 vi.mock("./sentry", () => ({ captureMobileApiError: capture, httpCategory: (status: number) => (status >= 500 ? "http_5xx" : "http_4xx") }));
 
-import { apiRequest, getTelemetryIdentity, killSession } from "./api";
+import { apiRequest, getAgents, killSession } from "./api";
 import { noteBackgrounded, requestStartedIn } from "./telemetry/uiUsageRegistry";
 import type { ServerConfig } from "./config";
 
@@ -24,21 +24,6 @@ function respond(status: number, body: unknown) {
 	vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status })));
 }
 
-describe("getTelemetryIdentity", () => {
-	it("reads the sign-in state, lifetime sessions and daemon version", async () => {
-		respond(200, { distinctId: "ins_1", isSignedIn: false, lifetimeSessions: 7, daemonVersion: "1.9.0", optedOut: false });
-		expect(await getTelemetryIdentity(cfg)).toMatchObject({ isSignedIn: false, lifetimeSessions: 7, daemonVersion: "1.9.0" });
-	});
-
-	it("leaves out what an older daemon does not send", async () => {
-		respond(200, { distinctId: "ins_1", optedOut: false });
-		const identity = await getTelemetryIdentity(cfg);
-		expect(identity).not.toHaveProperty("isSignedIn");
-		expect(identity).not.toHaveProperty("lifetimeSessions");
-		expect(identity.daemonVersion).toBeUndefined();
-	});
-});
-
 describe("API failure capture", () => {
 	it("names the failed request by method and route, never by session", async () => {
 		respond(500, { code: "INTERNAL_ERROR", message: "boom", requestId: "req_1" });
@@ -52,8 +37,8 @@ describe("API failure capture", () => {
 
 describe("request timing", () => {
 	it("reports each answer's time by the connection kind it went over", async () => {
-		respond(200, { distinctId: "ins_1", optedOut: false });
-		await getTelemetryIdentity({ ...cfg, endpointKind: "tailscale" });
+		respond(200, { supported: [] });
+		await getAgents({ ...cfg, endpointKind: "tailscale" });
 		const [ms, transport, ok] = requestTimed.mock.calls[0];
 		expect(typeof ms).toBe("number");
 		expect([transport, ok]).toEqual(["tailscale", true]);

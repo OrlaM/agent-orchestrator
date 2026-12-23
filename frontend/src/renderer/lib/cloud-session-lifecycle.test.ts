@@ -1,10 +1,6 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-	CLOUD_RECOVERY_ENDPOINTS,
-	CLOUD_STARTUP_ERROR_CODES,
 	cloudCheckoutOnOpen,
 	cloudStartFailed,
 	cloudDelivery,
@@ -21,51 +17,6 @@ import { cloudStartupProblem as desktopStartupProblem } from "./cloud-lifecycle"
 
 const desktopProblem = (fields: Pick<WorkspaceSession, "runtimeConnected" | "cloud">) =>
 	desktopStartupProblem({ id: "s", workspaceId: "p", workspaceName: "p", title: "t", provider: "codex", kind: "worker", mode: "chat", status: "working", updatedAt: "", prs: [], ...fields } as WorkspaceSession);
-
-// The shared Cloud session model is read from contracts/cloud/openapi.yaml:
-// every startup error code the contract lists is classified, the codes the
-// contract says the worker reports after checking in are exactly the ones a
-// workspace checkout recovers, and every recovery calls a documented endpoint.
-const contract = readFileSync(path.join(process.cwd(), "../contracts/cloud/openapi.yaml"), "utf8");
-
-/** A schema's block: its lines up to the next schema at the same indent. */
-function schemaBlock(name: string): string {
-	const start = contract.indexOf(`\n    ${name}:\n`);
-	if (start < 0) throw new Error(`schema ${name} missing from the contract`);
-	const rest = contract.slice(start + 1);
-	const next = rest.slice(1).search(/\n {4}[A-Za-z]+:\n/);
-	return next < 0 ? rest : rest.slice(0, next + 1);
-}
-
-const unfold = (text: string) => text.replace(/\s+/g, " ");
-const codesIn = (text: string) => [...new Set(text.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? [])];
-
-const startupError = schemaBlock("SessionStartupError");
-const codeDescription = unfold(startupError.slice(startupError.indexOf("code:"), startupError.indexOf("message:")));
-const contractCodes = codesIn(codeDescription.slice(codeDescription.indexOf("Stable reason code:")));
-const schemaDescription = unfold(startupError.slice(0, startupError.indexOf("properties:")));
-const workerCodes = codesIn(schemaDescription.slice(schemaDescription.indexOf("The worker-reported codes"), schemaDescription.indexOf("are the exception")));
-const contractPaths = new Set([...contract.matchAll(/^ {2}(\/api\/cloud\/v1\/[^:\s]+):$/gm)].map((match) => match[1]));
-
-describe("the shared Cloud session model against the contract", () => {
-	it("reads the contract's code lists", () => {
-		expect(contractCodes).toContain("repository_checkout_failed");
-		expect(workerCodes).toContain("repository_checkout_failed");
-	});
-
-	it("classifies every startup error code the contract lists, and only those", () => {
-		expect(Object.keys(CLOUD_STARTUP_ERROR_CODES).sort()).toEqual([...contractCodes].sort());
-	});
-
-	it("recovers exactly the worker-reported codes with a workspace checkout", () => {
-		const workspace = Object.entries(CLOUD_STARTUP_ERROR_CODES).filter(([, known]) => known.reported === "worker").map(([code]) => code);
-		expect(workspace.sort()).toEqual([...workerCodes].sort());
-	});
-
-	it("calls only endpoints the contract documents", () => {
-		for (const endpoint of Object.values(CLOUD_RECOVERY_ENDPOINTS)) expect(contractPaths).toContain(`/api/cloud/v1${endpoint}`);
-	});
-});
 
 const checkoutFailed = { code: "repository_checkout_failed", message: "Repository checkout failed. Check this project's GitHub access, then reopen this session to retry.", at: "2026-11-22T10:00:00Z" };
 const paused: CloudSessionFacts = { desiredState: "paused", observedState: "stopped", runtimeConnected: false, startupError: checkoutFailed };

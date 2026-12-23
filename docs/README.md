@@ -28,7 +28,6 @@ Coding agents start at [AGENTS.md](../AGENTS.md): repo map, checks and hard rule
 | [adr/](adr/)                                           | Decision records: why a boundary exists. |
 | [harness-version-refresh.md](harness-version-refresh.md) | Moving idle terminals to a newly installed agent CLI version, and which adapters support it. |
 | [performance/file-viewer.md](performance/file-viewer.md) | File viewer performance contract. |
-| [cloud-project-settings.md](cloud-project-settings.md) | Cloud project settings in the desktop app. |
 | [stay-awake-physical-tests.md](stay-awake-physical-tests.md) | Manual acceptance tests for Stay Awake on real Macs. |
 | [onboarding-recovery-testing.md](onboarding-recovery-testing.md) | How to test clone onboarding recovery. |
 | [../frontend/docs/desktop-release.md](../frontend/docs/desktop-release.md) | Desktop build, signing and release. |
@@ -47,8 +46,7 @@ Coding agents start at [AGENTS.md](../AGENTS.md): repo map, checks and hard rule
 | [harnesses/model-catalogs.md](harnesses/model-catalogs.md) | How each harness's model list is discovered, refreshed, and shared across pickers.                            |
 | [STATUS.md](STATUS.md)                                 | What is shipped on `main` today and what is still in flight.                                                          |
 | [stack.md](stack.md)                                   | Accepted library/runtime choices, pending stack decisions, and dependencies explicitly avoided for V1.                |
-| [telemetry.md](telemetry.md)                           | User-facing overview of product telemetry, privacy safeguards, and opt-out controls.                                    |
-| [posthog-cost-controls.md](posthog-cost-controls.md)   | PostHog event-name migration, ingestion drop rules, and dashboard queries for reducing telemetry spend.              |
+| [telemetry.md](telemetry.md)                           | Background connections, optional integrations and data sent outside this machine.                                    |
 
 ## Mental model
 

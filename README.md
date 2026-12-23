@@ -157,21 +157,9 @@ Control the agents running on your desktop from your phone. Install the app for 
 
 <img src="docs/assets/readme/site/mobile.jpg" alt="The mobile app showing an agent asking which mail provider to use and the reply sent from the phone" width="100%" />
 
-### Cloud Agents
-
-Run workers in hosted workspaces instead of on your machine. Choose **New cloud project** and pick a GitHub repository to start.
-
-- **Keep running.** Tasks keep going with your laptop closed.
-- **Follow along.** Open the chat, files, and terminal from the desktop app.
-- **Nothing on your machine.** The code, worktrees, and agents all live in the cloud.
-
-See the [Cloud guide](https://docs.orchestrator.inc/guides/cloud) for setup.
-
-### Remote hosts
-
-Run Orchestrator on your own Linux VM and use it from the desktop and mobile apps. Install it on the VM with one command and sign in to the same account; the host then shows up on your devices. Sessions stay on the machine that started them. Manage and update hosts in **Settings → Remote hosts**. Setup is in [docs/self-hosted-remote.md](docs/self-hosted-remote.md). This is experimental.
-
 ## Install
+
+The downloads and installation commands below are upstream releases. To run this fork, [build from source](docs/development.md).
 
 Download from [orchestrator.inc/download](https://orchestrator.inc/download/) or [GitHub Releases](https://github.com/OrchestratorInc/agent-orchestrator/releases/latest). The app updates itself.
 
@@ -241,9 +229,11 @@ Join [Discord](https://discord.com/invite/UZv7JjxbwG) for help and contributor d
   </picture>
 </a>
 
-## Product telemetry
+## Privacy and network access
 
-Orchestrator.inc collects limited usage and reliability telemetry, never your code, prompts, agent conversations, or credentials. It includes an installation ID and your GitHub username; if you sign in to AO Cloud it also includes your AO Cloud user ID and the email address of that account, set once as a PostHog person property (never read from git config). Turn it all off in Settings > General > Privacy > Share usage analytics, which covers the desktop, the daemon, and a paired phone. [Learn exactly what we collect and how to opt out](docs/telemetry.md).
+This fork runs projects on your computer. It does not require an Orchestrator account. Use the phone pairing code for direct device access. WorkOS sign-in, hosted workspaces, account-based sharing, product analytics and crash reporting are unavailable.
+
+Agent providers, source-control hosts, updates, pricing downloads, link previews and integrations can still use the network. [Review the outbound connections](docs/telemetry.md) before using sensitive data.
 
 ## License
 

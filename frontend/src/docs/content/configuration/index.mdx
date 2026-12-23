@@ -78,7 +78,6 @@ The primary daemon listener is always loopback-only and unauthenticated. Its bin
 | `AO_LOG_LEVEL` | `debug` | Daemon log level: `trace`, `debug`, `info`, `warn`, or `error` |
 | `AO_ALLOW_NEWER_SCHEMA` | `off` | Developer escape hatch. By default the daemon and `ao import` refuse a database that a newer Orchestrator already migrated; `on` opens it anyway, and the daemon logs a warning on every start. Leave it off against real data |
 
-Telemetry variables (`AO_TELEMETRY_*`) are described in [telemetry](https://github.com/OrchestratorInc/agent-orchestrator/blob/main/docs/telemetry.md).
 
 Do not set `HOST=0.0.0.0` or proxy the primary daemon to a network. For phone access, use the separate authenticated listener created by **Connect mobile**. See [Remote access](/configuration/remote-access).
 

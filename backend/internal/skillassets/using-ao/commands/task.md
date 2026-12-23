@@ -68,7 +68,7 @@ finished, run `ao task wait <task-id> --until done` (default `--timeout`
 `30m`). It returns `done` with the orchestrator's final reply (`reply` in
 `--json`), or `failed` or `needs_input` as soon as one appears; a timeout
 exits `4`. It needs a Chat session on this computer or a remote host: it
-exits `2` on Orchestrator Cloud or for a terminal (TUI) task, and `1` on a host
+exits `2` for a terminal (TUI) task, and `1` on a host
 too old to record which turn a worker report was delivered into (update the
 host).
 

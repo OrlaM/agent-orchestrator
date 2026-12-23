@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Fails if this public repository depends on the private AO Cloud control
-# plane (OrchestratorInc/ao-control-plane). Everything a user installs must
-# build from the code in this repository alone; the control plane is reached
-# only through the public contract (contracts/cloud/openapi.yaml).
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"

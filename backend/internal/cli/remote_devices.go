@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"text/tabwriter"
 	"time"
@@ -81,8 +80,6 @@ func listRemoteHostDevices(ctx *commandContext, cmd *cobra.Command) ([]remoteHos
 
 func remoteHostDeviceName(device remoteHostDevice) string {
 	switch {
-	case device.Kind == "account":
-		return "Account devices"
 	case device.DeviceName != "":
 		return device.DeviceName
 	default:
@@ -109,7 +106,6 @@ func newRemoteDevicesCommand(ctx *commandContext) *cobra.Command {
 			access := map[string]string{
 				"device":   "own token",
 				"password": "pairing password",
-				"account":  "account token (shared)",
 			}
 			writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
 			if _, err := fmt.Fprintln(writer, "ID\tNAME\tACCESS\tLAST SEEN"); err != nil {
@@ -144,20 +140,7 @@ func newRemoteDevicesCommand(ctx *commandContext) *cobra.Command {
 				if err := ctx.doJSON(cmd.Context(), http.MethodPost, "mobile/regenerate", nil, &status); err != nil {
 					return remoteHostDaemonError(err)
 				}
-				out := ctx.humanOut(cmd)
-				if status.Enabled && !status.NoPublicTunnel {
-					account, err := ctx.savedAccount(cmd.Context())
-					if err == nil && slices.ContainsFunc(account.directory.Hosts, func(h accountHost) bool { return h.HostID == status.HostID }) {
-						if _, err := fmt.Fprintln(out, "Revoked every device. Pair again with `ao remote pair`."); err != nil {
-							return err
-						}
-						if _, err := ctx.linkThisMachine(cmd.Context(), out, account, ""); err != nil || !ctx.json {
-							return err
-						}
-						return writeJSON(cmd.OutOrStdout(), map[string]any{"revoked": "all", "accountLinked": true})
-					}
-				}
-				return ctx.printResult(cmd.OutOrStdout(), map[string]any{"revoked": "all", "accountLinked": false}, "Revoked every device and unlinked the account. Pair again with `ao remote pair`, or run `ao remote on` for the account.")
+				return ctx.printResult(cmd.OutOrStdout(), map[string]any{"revoked": "all"}, "Revoked every device. Pair again with `ao remote pair`.")
 			}
 			devices, err := listRemoteHostDevices(ctx, cmd)
 			if err != nil {
@@ -176,10 +159,7 @@ func newRemoteDevicesCommand(ctx *commandContext) *cobra.Command {
 				return remoteHostDaemonError(err)
 			}
 			message := fmt.Sprintf("Revoked %s.", remoteHostDeviceName(*target))
-			switch target.Kind {
-			case "account":
-				message = "Unlinked the account: its devices can no longer reach this machine. Run `ao remote on` to link it again."
-			case "password":
+			if target.Kind == "password" {
 				message = fmt.Sprintf("Removed %s from notifications. It still holds the pairing password. To shut it out, run `ao remote devices revoke --all`; every device then pairs again.", remoteHostDeviceName(*target))
 			}
 			return ctx.printResult(cmd.OutOrStdout(), map[string]any{"revoked": target.ID, "kind": target.Kind, "accessRevoked": target.Kind != "password", "message": message}, message)
@@ -205,7 +185,7 @@ func newRemoteHostRequireCredentialsCommand(ctx *commandContext) *cobra.Command 
 			}
 			message := "The pairing password is accepted again."
 			if status.RequireDeviceCredentials {
-				message = "The pairing password is no longer accepted. A device needs its own token or the linked account's. Pair a device with `ao remote pair`."
+				message = "The pairing password is no longer accepted. A device needs its own token. Pair a device with `ao remote pair`."
 			}
 			return ctx.printResult(cmd.OutOrStdout(), map[string]bool{"requireDeviceCredentials": status.RequireDeviceCredentials}, message)
 		},

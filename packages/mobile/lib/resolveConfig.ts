@@ -1,7 +1,7 @@
 import type { ConnectResult } from "./connect";
 import { loadConfig, type ServerConfig } from "./config";
 import type { Host } from "./hosts";
-import { activeHost, migrateLegacyConfig, persistResolvedConfig } from "./hosts";
+import { activeHost, hasSavedHosts, migrateLegacyConfig, persistResolvedConfig } from "./hosts";
 import { connectToHost, type ConnectOptions } from "./connectRuntime";
 import { IncompatibleHostVersionError } from "./race";
 
@@ -10,7 +10,7 @@ export type ResolveDeps = {
 	/** The machine to talk to: an explicit selection, else the most recent. */
 	activeHost: () => Promise<Host | null>;
 	connect: (hostId: string) => Promise<ConnectResult>;
-	loadLegacyConfig: () => Promise<ServerConfig>;
+	loadLegacyConfig: () => Promise<ServerConfig | null>;
 	/** Writes the winning endpoint back to storage. */
 	persist: (config: ServerConfig) => Promise<boolean | void>;
 };
@@ -73,7 +73,7 @@ export function runtimeResolveDeps(options?: ConnectOptions): ResolveDeps {
 		migrate: migrateLegacyConfig,
 		activeHost,
 		connect: (hostId) => connectToHost(hostId, options),
-		loadLegacyConfig: loadConfig,
+		loadLegacyConfig: async () => await hasSavedHosts() ? null : loadConfig(),
 		persist: persistResolvedConfig,
 	};
 }

@@ -51,12 +51,6 @@ var faultCodes = map[string]struct{}{
 	"COMPUTER_USE_DAEMON_START_FAILED":            {},
 }
 
-func init() {
-	for code := range faultCodes {
-		safeErrorCodes[code] = struct{}{}
-	}
-}
-
 // ErrCallerInput marks a refusal of the caller's own input that shares a fault
 // code with a daemon fault, so it is not sent to Sentry.
 var ErrCallerInput = errors.New("refused caller input")

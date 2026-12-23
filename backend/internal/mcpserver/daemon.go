@@ -307,13 +307,3 @@ func agentMessage(message, code string) string {
 	}
 	return message
 }
-
-func reportToolCall(d Daemon, name string, failed bool) {
-	outcome := "ok"
-	if failed {
-		outcome = "error"
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = d.PostJSON(ctx, "/internal/telemetry/mcp-tool-called", map[string]string{"tool": name, "outcome": outcome}, nil)
-}

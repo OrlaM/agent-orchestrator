@@ -362,15 +362,8 @@ vi.mock("../hooks/useAgentReadinessQuery", () => ({
 	useProjectAgentDefaults: () => async () => ({ workerAgent: "claude-code", orchestratorAgent: "claude-code", reviewerAgent: "claude-code" }),
 }));
 
-// ao.setup.checked reads the startup checks' react-query cache; these
-// shortcut tests render the shell without a QueryClient.
-vi.mock("../hooks/useAgentInventoryTelemetry", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../hooks/useAgentInventoryTelemetry")>()),
-	useSetupCheckedTelemetry: () => undefined,
-}));
 
 vi.mock("../components/NotificationCenter", () => ({ NotificationRuntime: () => null, NotificationCenter: () => <button type="button" aria-label="Notifications" /> }));
-vi.mock("../components/cloud-suggestions/CloudSuggestionsHost", () => ({ CloudSuggestionsHost: () => null }));
 vi.mock("../components/HarnessUpdateNotice", () => ({
 	HarnessUpdateNotice: ({ enabled }: { enabled: boolean }) => {
 		shellMocks.state.harnessNoticeEnabled.push(enabled);
@@ -2291,18 +2284,11 @@ describe("shell session deep links", () => {
 		expect(useUiStore.getState().globalToast).toBeNull();
 	});
 
-	it("asks someone signed out of Cloud to sign in before a plain link can open", async () => {
-		shellMocks.state.cloudEnabled = true;
-		shellMocks.state.cloudSessionStatus = "unauthenticated";
+	it("does not prompt for a hosted account on an unknown project link", async () => {
 		await renderShellWithReadyDaemon();
 		emitSessionDeepLink("ao-app://projects/proj-private");
-		const dialog = await screen.findByRole("dialog", { name: "Sign in to open this project" });
-		await userEvent.click(within(dialog).getByRole("button", { name: "Sign in" }));
-		expect(shellMocks.cloudSignIn).toHaveBeenCalled();
-		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-		emitSessionDeepLink("ao-app://sessions/proj-cloud/sess-gone");
-		expect(await screen.findByRole("dialog", { name: "Sign in to open this session" })).toBeInTheDocument();
-		expect(shellMocks.navigate).not.toHaveBeenCalled();
+		expect(screen.queryByRole("dialog", { name: "Sign in to open this project" })).toBeNull();
+		expect(shellMocks.cloudSignIn).not.toHaveBeenCalled();
 	});
 
 	it("says a missing session in a project on this computer is gone, even signed out of Cloud", async () => {

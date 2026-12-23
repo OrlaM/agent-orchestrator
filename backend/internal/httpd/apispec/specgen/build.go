@@ -189,7 +189,6 @@ var schemaNames = map[string]string{ //nolint:gosec // Public OpenAPI type names
 	"ControllersBackgroundTasksResponse":                   "BackgroundTasksResponse",
 	"ControllersBackgroundTaskOutputResponse":              "BackgroundTaskOutputResponse",
 	"ControllersListBackgroundTasksResponse":               "ListBackgroundTasksResponse",
-	"ControllersTelemetryIdentityResponse":                 "TelemetryIdentityResponse",
 	"ControllersAgentAccountIDParam":                       "AgentAccountIDParam",
 	"ControllersAgentLoginActionRequest":                   "AgentLoginActionRequest",
 	"ControllersAgentAccountLoginIDParam":                  "AgentAccountLoginIDParam",
@@ -231,16 +230,6 @@ var schemaNames = map[string]string{ //nolint:gosec // Public OpenAPI type names
 	"ControllersSettingsResponse":                          "SettingsResponse",
 	"ControllersDesktopWorkspaceLocationResponse":          "DesktopWorkspaceLocationResponse",
 	"ControllersDesktopArtifactLocationResponse":           "DesktopArtifactLocationResponse",
-	"ControllersCloudSuggestionSignals":                    "CloudSuggestionSignals",
-	"ControllersCloudSuggestionConfig":                     "CloudSuggestionConfig",
-	"ControllersCloudSuggestionSessionState":               "CloudSuggestionSessionState",
-	"ControllersCloudSuggestionStateRequest":               "CloudSuggestionStateRequest",
-	"ControllersCloudSuggestionRequest":                    "CloudSuggestionRequest",
-	"ControllersCloudSuggestionRequestView":                "CloudSuggestionRequestView",
-	"ControllersCloudSuggestionSubmitResponse":             "CloudSuggestionSubmitResponse",
-	"ControllersCloudAdviceResponse":                       "CloudAdviceResponse",
-	"ControllersCloudSuggestionRequestsResponse":           "CloudSuggestionRequestsResponse",
-	"ControllersCloudSuggestionOutcomeRequest":             "CloudSuggestionOutcomeRequest",
 	"ControllersUpdateSessionInterfaceRequest":             "UpdateSessionInterfaceRequest",
 	"ControllersUpdateChatHibernationRequest":              "UpdateChatHibernationRequest",
 	"ControllersUpdateVersionRefreshRequest":               "UpdateVersionRefreshRequest",
@@ -1159,7 +1148,6 @@ func operations() []operation {
 	ops = append(ops, browserOperations()...)
 	ops = append(ops, deviceOperations()...)
 	ops = append(ops, paneOperations()...)
-	ops = append(ops, cloudSuggestionOperations()...)
 	ops = append(ops, shellTerminalOperations()...)
 	ops = append(ops, repoSetupOperations()...)
 	ops = append(ops, connectorOperations()...)
@@ -1170,7 +1158,6 @@ func operations() []operation {
 	ops = append(ops, identityOperations()...)
 	ops = append(ops, endpointsOperations()...)
 	ops = append(ops, hostUpdateOperations()...)
-	ops = append(ops, telemetryIdentityOperations()...)
 	ops = append(ops, linkPreviewOperations()...)
 	ops = append(ops, prPreviewOperations()...)
 	ops = append(ops, sessionSearchOperations()...)
@@ -1337,21 +1324,6 @@ func hostUpdateOperations() []operation {
 			resps: []respUnit{
 				{http.StatusOK, controllers.RemoteHostUpdateCheckResponse{}},
 				{http.StatusConflict, envelope.APIError{}},
-				{http.StatusNotImplemented, envelope.APIError{}},
-			},
-		},
-	}
-}
-
-// telemetryIdentityOperations declares the phone's telemetry identity sync.
-// Authenticated and outside /api/v1/mobile for the same reason as endpoints.
-func telemetryIdentityOperations() []operation {
-	return []operation{
-		{
-			method: http.MethodGet, path: "/api/v1/telemetry/identity", id: "getTelemetryIdentity", tag: "identity",
-			summary: "Report the desktop telemetry identity and opt-out so a paired phone can adopt it",
-			resps: []respUnit{
-				{http.StatusOK, controllers.TelemetryIdentityResponse{}},
 				{http.StatusNotImplemented, envelope.APIError{}},
 			},
 		},
@@ -1783,65 +1755,6 @@ func paneOperations() []operation {
 				{http.StatusNotImplemented, envelope.APIError{}},
 				{http.StatusServiceUnavailable, envelope.APIError{}},
 				{http.StatusGatewayTimeout, envelope.APIError{}},
-			},
-		},
-	}
-}
-
-// cloudSuggestionOperations serve `ao cloud advise` and `ao cloud suggest`
-// to agents and the matching state and request routes to the desktop app.
-// They sit under /api/v1/desktop, which the mobile LAN listener never serves.
-func cloudSuggestionOperations() []operation {
-	agentErrors := []respUnit{
-		{http.StatusBadRequest, envelope.APIError{}},
-		{http.StatusForbidden, envelope.APIError{}},
-		{http.StatusNotFound, envelope.APIError{}},
-		{http.StatusConflict, envelope.APIError{}},
-		{http.StatusInternalServerError, envelope.APIError{}},
-		{http.StatusNotImplemented, envelope.APIError{}},
-	}
-	return []operation{
-		{
-			method: http.MethodGet, path: "/api/v1/desktop/cloud-suggestions/sessions/{sessionId}/advice", id: "getCloudSuggestionAdvice", tag: "sessions",
-			summary:    "Whether moving this session's work to Orchestrator Cloud would help, from the desktop app's latest view of this computer",
-			pathParams: []any{controllers.SessionIDParam{}, controllers.CloudAdviceQuery{}, controllers.BrowserCapabilityHeader{}},
-			resps:      append([]respUnit{{http.StatusOK, controllers.CloudAdviceResponse{}}}, agentErrors...),
-		},
-		{
-			method: http.MethodPost, path: "/api/v1/desktop/cloud-suggestions/sessions/{sessionId}/requests", id: "requestCloudSuggestion", tag: "sessions",
-			summary:    "Ask the desktop app to suggest Orchestrator Cloud; it still applies every gate and cap",
-			pathParams: []any{controllers.SessionIDParam{}, controllers.BrowserCapabilityHeader{}},
-			reqBody:    controllers.CloudSuggestionRequest{},
-			resps:      append([]respUnit{{http.StatusAccepted, controllers.CloudSuggestionSubmitResponse{}}}, agentErrors...),
-		},
-		{
-			method: http.MethodPut, path: "/api/v1/desktop/cloud-suggestions/state", id: "reportCloudSuggestionState", tag: "sessions",
-			summary: "Report the desktop app's view of this computer and its suggestion verdicts",
-			reqBody: controllers.CloudSuggestionStateRequest{},
-			resps: []respUnit{
-				{http.StatusNoContent, nil},
-				{http.StatusBadRequest, envelope.APIError{}},
-				{http.StatusNotImplemented, envelope.APIError{}},
-			},
-		},
-		{
-			method: http.MethodGet, path: "/api/v1/desktop/cloud-suggestions/requests", id: "listCloudSuggestionRequests", tag: "sessions",
-			summary: "List the cloud suggestion requests waiting for the desktop app",
-			resps: []respUnit{
-				{http.StatusOK, controllers.CloudSuggestionRequestsResponse{}},
-				{http.StatusNotImplemented, envelope.APIError{}},
-			},
-		},
-		{
-			method: http.MethodPost, path: "/api/v1/desktop/cloud-suggestions/requests/{requestId}/outcome", id: "resolveCloudSuggestionRequest", tag: "sessions",
-			summary:    "Record what became of a cloud suggestion request",
-			pathParams: []any{controllers.CloudSuggestionRequestIDParam{}},
-			reqBody:    controllers.CloudSuggestionOutcomeRequest{},
-			resps: []respUnit{
-				{http.StatusOK, controllers.CloudSuggestionRequestView{}},
-				{http.StatusBadRequest, envelope.APIError{}},
-				{http.StatusNotFound, envelope.APIError{}},
-				{http.StatusNotImplemented, envelope.APIError{}},
 			},
 		},
 	}
@@ -3901,14 +3814,6 @@ func agentOperations() []operation {
 // 1:1 with the routes mountMobile registers (enforced by the parity test).
 func mobileOperations() []operation {
 	return []operation{
-		{
-			method: http.MethodPost, path: "/api/v1/remote-host/account-token", id: "issueRemoteHostAccountToken", tag: "mobile",
-			summary: "Issue a host-scoped account credential using the pairing password or a device token",
-			resps: []respUnit{
-				{http.StatusOK, controllers.RemoteHostAccountTokenResponse{}},
-				{http.StatusForbidden, envelope.APIError{}},
-			},
-		},
 		{
 			method: http.MethodPost, path: "/api/v1/remote-host/devices", id: "pairRemoteHostDevice", tag: "mobile",
 			summary:         "Exchange a one-time pairing code, or the pairing password, for this device's own token",

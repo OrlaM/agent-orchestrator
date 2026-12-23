@@ -1,5 +1,4 @@
-import { desktopPostHogEnabled } from "./main/posthog-policy";
-import { AoError, safeSentryCode } from "../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../packages/shared/telemetry/ao-error";
 import { parseSharedArtifactLink } from "../../packages/shared/artifacts/shared-artifact-link";
 import { openSharedArtifact, SHARED_ARTIFACT_VIEWER_ORIGINS } from "./main/shared-artifact-window";
 import { installDevRendererFraming } from "./main/dev-frame-ancestors";
@@ -62,11 +61,7 @@ import {
 } from "./main/auto-updater";
 import { REMOTE_APP_UPDATE_ACTION, runRemoteAppUpdate } from "./main/remote-app-update";
 import { listFeatureBuilds, getActiveFeatureBuild } from "./main/feature-builds";
-import { clearMainSentryCache, initMainSentry, sanitizeRendererCapture, setMainSentryPlan } from "./main/sentry-main";
-import { cloudPlan } from "./shared/cloud-plan";
-import { TelemetryPolicyAuthority, resolveDesktopDataDir } from "./main/telemetry-policy-file";
-import { DesktopTelemetryController } from "./main/desktop-telemetry-controller";
-import { TelemetryIdentityController } from "./main/telemetry-identity";
+import { resolveDesktopDataDir } from "./main/data-dir";
 import { readUpdateSettings, type UpdateSettings, type UpdateStatus } from "./main/update-settings";
 import { readKeybindingOverrides, writeKeybindingOverrides } from "./main/keybinding-settings";
 import { readEditorSettings, writeEditorPreference } from "./main/editor-settings";
@@ -81,8 +76,7 @@ import { cliShadowEnabled } from "./shared/cli-shadow";
 import { registerDictationIpc } from "./main/dictation";
 import { launchCommand } from "./main/launch-command";
 import { createLaunchTiming } from "./main/launch-timing";
-import { createResourceSampler } from "./main/resource-sampler";
-import type { LaunchSteps, LaunchTimingStart, ResourceSummary } from "./shared/performance-telemetry";
+import type { LaunchTimingStart } from "./shared/performance-telemetry";
 import { readNativeAppIcon } from "./main/native-app-icon";
 import { blocksRenderFrameNavigation, cloudArtifactPrefix, createCloudArtifactFrameRegistry } from "./main/render-frame-guard";
 import { agentPageRequestAllowed, nearestAgentPage } from "./main/render-frame-network";
@@ -156,7 +150,6 @@ import { requestDesktopShutdown } from "./main/desktop-shutdown";
 import { createDesktopAttention, type DesktopAttention } from "./main/desktop-attention";
 import { createQuitConfirmController } from "./main/quit-confirm";
 import { notificationHeldOut, type NotificationShowResult } from "./shared/notification-holdout";
-import { buildQuitEvent, createQuitTelemetry, DAEMON_FLUSH_WAIT_MS, QUIT_EVENT_HOLD_MS, type QuitMethod, type QuitProperties } from "./main/quit-telemetry";
 import {
 	TRAY_RENDERER_READY_CHANNEL,
 	TRAY_SET_ATTENTION_STATE_CHANNEL,
@@ -202,57 +195,14 @@ import {
 } from "./shared/shell-env";
 import { DEFAULT_TERMINAL_SHELL, type TerminalShellPreference } from "./shared/ui-locale";
 import { bundledTmuxBinaryPath, stableBundledTmuxBinaryPath } from "./shared/bundled-tmux";
-import {
-	completeCloudSignInFromPaste,
-	handleCloudDeepLink,
-	getCloudAccessToken,
-	getCloudSession,
-	getCloudSessionCached,
-	installCloudIPC,
-	registerCloudProtocol,
-	resolveCloudAuthDir,
-	showCloudSignInFailure,
-	protectedStorageAvailable,
-	isSavedSignInHidden,
-	readAuthStore,
-	recheckSavedSignIn,
-	setCloudSignInStateListener,
-} from "./main/cloud-auth";
-import { createPendingCloudSignIn } from "./main/pending-cloud-sign-in";
+import { protectedStorageAvailable, registerAppProtocol } from "./main/app-protocol";
 import { ensureLinuxUrlHandler, nodeLinuxUrlHandlerDeps, runningAppImagePath } from "./main/linux-url-handler";
-import type { CloudSignInLinkResult } from "./shared/cloud-sign-in";
-import { installCloudLocalAuthIPC } from "./main/cloud-auth-local";
 import {
 	classifySessionDeepLink,
 	findSessionDeepLinkArg,
 	registerSessionProtocol,
 } from "./main/session-deep-link";
-import { clearShareSnapshots } from "./main/cloud-share";
-import { registerCloudShareIpc } from "./main/cloud-share-ipc";
-import { DaemonShareLinkRecords } from "./main/cloud-share-links";
-import { registerSessionShareUrlsIpc, SessionShareUrls } from "./main/session-share-urls";
-import { createCloudAgentProxy } from "./main/cloud-agent-proxy";
-import { createCloudDesktopProxy, rendererOriginOf } from "./main/cloud-desktop-proxy";
-import { installCloudCpProxy } from "./main/cloud-cp-proxy";
-import { clearFolderImports, isChosenFolder, registerCloudFolderPushIpc, rememberChosenFolder } from "./main/cloud-folder-push";
-import { registerCloudSigninsIpc } from "./main/cloud-browser-signins";
-import { createControlPlaneUrlResolver } from "./main/cloud-control-plane-url";
-import { DEFAULT_POSTHOG_HOST, DEFAULT_POSTHOG_PROJECT_KEY } from "./shared/posthog-config";
-import { EXIT_FEEDBACK_EVENT_CHANNEL, EXIT_FEEDBACK_REQUEST_CHANNEL, EXIT_FEEDBACK_SECOND_CLOSE_CHANNEL, EXIT_FEEDBACK_STATE_CHANNEL, type ExitFeedbackRequest } from "./shared/exit-feedback";
-import { EXIT_FEEDBACK_MARKER, createExitFeedbackFacts, createExitFeedbackGate, createExitFeedbackSender, decideExitFeedback, parseExitFeedbackOverride } from "./main/exit-feedback";
-import { daemonSentryDsn, isPublishedSentryBuild } from "./shared/sentry-config";
-import { claimWebDownload, webDownloadBuild, type WebDownloadMatch } from "./shared/web-download-match";
-import { attachMachineIdHash, boundCloudUserId, buildTelemetryBootstrap, claimFirstOpen, loadOrAssignExperimentCohort, readTelemetryInstallContext, rendererTelemetryEnabled, type TelemetryBootstrap } from "./shared/telemetry";
-import { detectCiEnvironment, detectInstallSource } from "./shared/install-environment";
-import { readMachineIdHash } from "./main/machine-id";
-import {
-	TELEMETRY_CLEAR_RENDERER_QUEUES_CHANNEL,
-	TELEMETRY_POLICY_CHANGED_CHANNEL,
-	TELEMETRY_RENDERER_QUEUES_CLEARED_CHANNEL,
-	telemetryPolicyRetryable,
-	type RendererTelemetryCapture,
-	type TelemetryPolicyView,
-} from "./shared/telemetry-policy";
+import { detectInstallSource } from "./shared/install-environment";
 import {
 	createBrowserViewHost,
 	shouldHandleAppShortcutInBrowserContext,
@@ -275,7 +225,6 @@ import { ARTIFACT_SNAPSHOT_SCHEME } from "./shared/artifact-snapshot";
 import { createLocalFileService, registerLocalFileProtocol } from "./main/local-file";
 import { LOCAL_FILE_SCHEME } from "./shared/local-file";
 import { createArtifactSnapshotRenderer } from "./main/artifact-snapshot-window";
-import { pruneCloudArtifactFolders, registerCloudArtifactIpc } from "./main/cloud-artifact-ipc";
 import { BrowserProfileImportService } from "./main/browser-profile-import";
 import {
 	registerBrowserProfileIpc,
@@ -347,7 +296,7 @@ import { createLocalHostIdentity } from "./main/remote-request";
 import { RemoteRegistry } from "./main/remote-registry";
 import { startRemoteProxy } from "./main/remote-proxy";
 import { createLoopbackTunnels } from "./main/loopback-tunnel";
-import { captureMainError, reportDaemonFailure, ExpectedIpcError, installIpcErrorCapture, setMainErrorSink } from "./main/main-error-capture";
+import { captureMainError, reportDaemonFailure, ExpectedIpcError, installIpcErrorCapture, } from "./main/main-error-capture";
 
 // Every ipcMain.handle registered from here on reports unexpected throws.
 installIpcErrorCapture(ipcMain);
@@ -452,20 +401,6 @@ const browserVaultStore = new VaultStore({
 // Fills are approved in the daemon's approval gate before they reach here.
 const browserCredentialFiller = createCredentialFiller({ store: browserVaultStore });
 initializeDesktopLog(desktopDataDir);
-let telemetryPolicyController: DesktopTelemetryController | null = null;
-let telemetryPolicyReady: Promise<void> = Promise.resolve();
-// PostHog identity: the user-facing analytics opt-out (marker file shared with the
-// daemon) and the loopback hand-off of the signed-in AO Cloud user ID.
-const ANALYTICS_OPT_OUT_CHANGED_CHANNEL = "telemetry:analyticsOptOutChanged";
-const telemetryIdentity = new TelemetryIdentityController(
-	desktopDataDir,
-	() => (daemonStatus.state === "ready" && daemonStatus.port ? `http://127.0.0.1:${daemonStatus.port}` : null),
-	// Electron net.fetch adds browser metadata without Origin, which the daemon rejects.
-	(url, init) => fetch(url, init),
-	(optedOut) => {
-		for (const shellContents of trustedShellWebContents.values()) if (!shellContents.isDestroyed()) shellContents.send(ANALYTICS_OPT_OUT_CHANGED_CHANNEL, optedOut);
-	},
-);
 const trustedShellWebContents = new Map<number, WebContents>();
 // Launch start per shell page for ao.launches.timed, handed out once so a reload
 // does not report a launch. The first shell window is a cold launch; later
@@ -473,49 +408,6 @@ const trustedShellWebContents = new Map<number, WebContents>();
 const shellLaunchStarts = new Map<number, LaunchTimingStart>();
 let shellWindowsCreated = 0;
 let windowRequestedAt = 0;
-const resourceSampler = createResourceSampler(
-	() => app.getAppMetrics(),
-	() => {
-		const contents = getShellWebContents();
-		return contents && !contents.isDestroyed() ? contents.getOSProcessId() : undefined;
-	},
-);
-const pendingRendererQueuePurges = new Map<string, {
-	senderId: number;
-	contents: WebContents;
-	resolve: () => void;
-	reject: (error: Error) => void;
-	timeout: ReturnType<typeof setTimeout>;
-	onDestroyed: () => void;
-}>();
-
-function finishRendererQueuePurge(requestId: string, error?: Error): void {
-	const pending = pendingRendererQueuePurges.get(requestId);
-	if (!pending) return;
-	pendingRendererQueuePurges.delete(requestId);
-	clearTimeout(pending.timeout);
-	pending.contents.removeListener("destroyed", pending.onDestroyed);
-	if (error) pending.reject(error);
-	else pending.resolve();
-}
-
-function requestRendererQueuePurge(contents: WebContents): Promise<void> {
-	return new Promise((resolve, reject) => {
-		const requestId = randomUUID();
-		const onDestroyed = () => finishRendererQueuePurge(requestId, new Error("renderer destroyed before telemetry queue purge"));
-		const timeout = setTimeout(() => finishRendererQueuePurge(requestId, new Error("renderer telemetry queue purge timed out")), 5_000);
-		pendingRendererQueuePurges.set(requestId, { senderId: contents.id, contents, resolve, reject, timeout, onDestroyed });
-		contents.once("destroyed", onDestroyed);
-		try { contents.send(TELEMETRY_CLEAR_RENDERER_QUEUES_CHANNEL, { requestId }); }
-		catch (error) { finishRendererQueuePurge(requestId, error instanceof Error ? error : new Error("renderer telemetry queue purge failed")); }
-	});
-}
-
-async function clearRendererTelemetryQueues(): Promise<void> {
-	const liveShells = [...trustedShellWebContents.values()].filter((contents) => !contents.isDestroyed());
-	await Promise.all(liveShells.map(requestRendererQueuePurge));
-}
-
 let mainWindow: BaseWindow | null = null;
 let trayController: TrayController | null = null;
 const trayLifecycle = createTrayLifecycle({
@@ -592,21 +484,15 @@ const desktopQuit = createDesktopQuitController({
 	},
 	hideDock: () => app.dock?.hide(),
 	quit: () => app.quit(),
-	hidden: () => void quitTelemetry.finish("hidden_to_tray"),
-	hideCanceled: () => void quitTelemetry.finish("cancelled"),
 });
 // macOS app menu Quit. ⌘Q asks the shell to confirm; with no visible window
 // there is nowhere to show the dialog, so the shortcut quits directly.
 const quitConfirm = createQuitConfirmController({
 	canConfirm: () => {
-		// The exit feedback dialog replaces "Quit AO?" for this quit, including a
-		// second ⌘Q while it is open.
-		if (exitFeedbackWouldShow()) return false;
 		const shell = getShellWebContents();
 		return Boolean(mainWindow?.isVisible() && !mainWindow.isMinimized() && shell && !shell.isDestroyed());
 	},
 	requestConfirm: () => {
-		quitTelemetry.confirmShown();
 		const shell = getShellWebContents();
 		shell?.focus();
 		// Mirrors desktopQuit.handleBeforeQuit: with the tray up, quitting only
@@ -618,87 +504,7 @@ const quitConfirm = createQuitConfirmController({
 	},
 	quit: () => app.quit(),
 });
-// First-day exit feedback (docs/telemetry.md, "Exit feedback prompt"). The
-// facts are kept ready while the app runs; a quit only reads memory.
-const exitFeedbackLaunchedAtMs = Date.now();
-const exitFeedbackOverride = parseExitFeedbackOverride(process.env.AO_EXIT_FEEDBACK_FORCE);
-// Set when the OS is shutting down or logging out; such a quit is never held.
 let systemSessionEnding = false;
-const exitFeedbackFacts = createExitFeedbackFacts({
-	readInstallCreatedMs: async () => {
-		const mtime = (await stat(path.join(desktopDataDir, "telemetry_install_id"))).mtimeMs;
-		return mtime > 0 ? mtime : undefined;
-	},
-	markerExists: async () => existsSync(path.join(desktopDataDir, EXIT_FEEDBACK_MARKER)),
-	readDaemon: readExitFeedbackDaemonFacts,
-	now: () => Date.now(),
-	override: exitFeedbackOverride,
-	setInterval: (fn, ms) => setInterval(fn, ms),
-	clearInterval: (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
-});
-const exitFeedbackSender = createExitFeedbackSender({
-	host: import.meta.env.VITE_AO_POSTHOG_HOST?.trim() || DEFAULT_POSTHOG_HOST,
-	projectKey: import.meta.env.VITE_AO_POSTHOG_KEY?.trim() || DEFAULT_POSTHOG_PROJECT_KEY,
-	fetch: (url, init) => fetch(url, init),
-	log: (message, error) => console.warn(`AO: ${message}`, error ?? ""),
-});
-// ao.app.quit_requested (docs/telemetry.md): main builds and posts it, since
-// the window may already be gone, and asks the daemon for its quit snapshot.
-const quitTelemetry = createQuitTelemetry({
-	launchedAtMs: exitFeedbackLaunchedAtMs,
-	now: () => Date.now(),
-	send: sendQuitEvent,
-	flushDaemon: flushDaemonSessionStates,
-});
-/** The app menu's Quit: ⌘Q (shortcut) or a mouse click. */
-function menuQuitWithTelemetry(fromShortcut: boolean): void {
-	// A second ⌘Q while "Quit AO?" is open quits.
-	if (fromShortcut) quitTelemetry.confirmAnswer("second_cmd_q");
-	quitTelemetry.begin(fromShortcut ? "cmd_q" : "app_menu_quit");
-	quitConfirm.menuQuit(fromShortcut);
-}
-/** Usage analytics on for the renderer: the same conditions that hand out its PostHog bootstrap. */
-function exitFeedbackAnalyticsOn(): boolean {
-	return telemetryPolicyController !== null && !telemetryIdentity.isOptedOut() && desktopPostHogEnabled(process.env, app.isPackaged, import.meta.env.VITE_AO_POSTHOG_KEY?.trim() || DEFAULT_POSTHOG_PROJECT_KEY, existsSync);
-}
-function decideExitFeedbackNow() {
-	if (systemSessionEnding || isUpdateRestartRequested() || browserQuitRequested) return null;
-	// Cached facts count only while the daemon that reported them is still up.
-	if (daemonStatus.state !== "ready") return null;
-	// Never pop a window up just to ask.
-	const shell = getShellWebContents();
-	if (!mainWindow || !mainWindow.isVisible() || mainWindow.isMinimized() || !shell || shell.isDestroyed() || shell.isCrashed()) return null;
-	return decideExitFeedback(exitFeedbackFacts.get(), { nowMs: Date.now(), launchedAtMs: exitFeedbackLaunchedAtMs, analyticsOn: exitFeedbackAnalyticsOn(), override: exitFeedbackOverride });
-}
-/** Whether a quit now belongs to the exit feedback gate: it is about to show, or already holds a quit. */
-function exitFeedbackWouldShow(): boolean {
-	try {
-		const phase = exitFeedbackGate.phase();
-		// A second ⌘Q while the dialog is up must reach the gate as second_close.
-		if (phase === "pending" || phase === "open" || phase === "closing") return true;
-		return phase === "idle" && decideExitFeedbackNow() !== null;
-	} catch {
-		return false;
-	}
-}
-const exitFeedbackGate = createExitFeedbackGate({
-	decide: decideExitFeedbackNow,
-	request: (version) => {
-		const shell = getShellWebContents();
-		if (!shell || shell.isDestroyed()) return false;
-		shell.send(EXIT_FEEDBACK_REQUEST_CHANNEL, { version } satisfies ExitFeedbackRequest);
-		return true;
-	},
-	markShown: () => {
-		exitFeedbackFacts.markShown();
-		writeFileSync(path.join(desktopDataDir, EXIT_FEEDBACK_MARKER), "", { mode: 0o600 });
-	},
-	notifySecondClose: () => getShellWebContents()?.send(EXIT_FEEDBACK_SECOND_CLOSE_CHANNEL),
-	flush: (capMs) => exitFeedbackSender.flush(capMs),
-	setTimeout: (fn, ms) => setTimeout(fn, ms),
-	clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-	log: (message, error) => console.warn(`AO: ${message}`, error ?? ""),
-});
 let browserRuntimeLink: BrowserRuntimeLinkHandle | null = null;
 let browserRuntimeLinkIdentity: BrowserRuntimeIdentity | null = null;
 // One adopted-daemon replacement per launch; see handleBrowserRuntimeRejection.
@@ -907,11 +713,11 @@ protocol.registerSchemesAsPrivileged([
 // Only the app's single instance claims (or, for a loopback dev build,
 // releases) the ao-app:// deep-link protocol used by WorkOS auth callbacks and
 // billing returns: a second launch that is about to exit must not change it.
-// See registerCloudProtocol. Must run before app.whenReady().
+// See registerAppProtocol. Must run before app.whenReady().
 if (!app.requestSingleInstanceLock()) {
 	app.exit(0);
 } else {
-	registerCloudProtocol();
+	registerAppProtocol();
 	registerSessionProtocol();
 	installLifecycleLog();
 	registerLinuxUrlHandler();
@@ -1190,8 +996,6 @@ function setDaemonStatus(nextStatus: DaemonStatus): void {
 	}
 	daemonStatus = nextStatus;
 	if (nextStatus.state === "ready") launchTiming.mark("daemonReady");
-	if (nextStatus.state === "ready") void telemetryIdentity.flush();
-	else telemetryIdentity.invalidate();
 	getShellWebContents()?.send("daemon:status", daemonStatus);
 	if (becameReady) onDaemonReady?.();
 	if (nextStatus.state === "ready") {
@@ -1268,7 +1072,7 @@ function installMacAppMenu(): void {
 		Menu.buildFromTemplate(
 			buildMacAppMenuTemplate(() => {
 				void toggleAppDevTools(browserViewHost, getShellWebContents, isDev);
-			}, { appName: app.name, onQuit: menuQuitWithTelemetry }, { ...appMenuOptions(), commands: appMenuCommands }),
+			}, { appName: app.name, onQuit: (fromShortcut) => quitConfirm.menuQuit(fromShortcut) }, { ...appMenuOptions(), commands: appMenuCommands }),
 		),
 	);
 }
@@ -1619,7 +1423,6 @@ async function createWindowInternal(): Promise<void> {
 		// Doing nothing honors the renderer's request to stay, so a quit's close
 		// did not happen and AO keeps its Dock icon.
 		desktopQuit.windowCloseCanceled();
-		void quitTelemetry.finish("cancelled");
 	});
 
 	mainWindow.on("close", (event) => {
@@ -1629,9 +1432,6 @@ async function createWindowInternal(): Promise<void> {
 			browserQuitRequested,
 		};
 		const quitTeardownActive = isChatDraftQuitTeardownActive(quitTeardownState);
-		// A close leaves the app on Linux; on macOS and Windows it only hides
-		// to the tray when the tray is up.
-		if (!quitTeardownActive && (process.platform !== "darwin" || trayController)) quitTelemetry.begin("window_close");
 		if (
 			!shouldBypassChatDraftWindowCloseGate({
 				...quitTeardownState,
@@ -1654,17 +1454,10 @@ async function createWindowInternal(): Promise<void> {
 		);
 		if (preventClose) {
 			desktopQuit.windowCloseCanceled();
-			void quitTelemetry.finish("cancelled");
 			event.preventDefault();
 			return;
 		}
 		if (chatDraftRisks.length > 0 && !quitTeardownActive) chatDraftWindowCloseConfirmed = true;
-		// Without the tray, closing the last visible window quits, so it can ask
-		// for exit feedback first; hidden helper windows do not count. With the tray only a real quit asks (before-quit).
-		if (!quitTeardownActive && process.platform !== "darwin" && !trayController && BaseWindow.getAllWindows().every((other) => other === mainWindow || !other.isVisible()) && exitFeedbackGate.intercept(() => mainWindow?.close())) {
-			event.preventDefault();
-			return;
-		}
 		if (mainWindow && !mainWindow.isDestroyed()) {
 			writeWindowState(app.getPath("userData"), captureWindowState(mainWindow));
 		}
@@ -1672,9 +1465,7 @@ async function createWindowInternal(): Promise<void> {
 	// Windows shutdown or log off: never hold it.
 	mainWindow.on("query-session-end", () => {
 		systemSessionEnding = true;
-		quitTelemetry.begin("os_shutdown");
 		chatDraftFlushGate.abort();
-		exitFeedbackGate.bypass();
 	});
 
 	// Application shortcuts are handled here so they fire no matter which web
@@ -1714,7 +1505,7 @@ async function createWindowInternal(): Promise<void> {
 		onTabCloseFailure: createBrowserCloseDiagnostics(browserProfileStateDir(), app.getVersion()),
 		// Agent tabs: only a connected host's or a cloud session's own
 		// agent-browser viewer may report the remote page a Browser tab shows.
-		isAgentBrowserUrl: (url) => remoteRegistry.isAgentBrowserUrl(url) || cloudAgentProxy.isAgentBrowserUrl(url),
+		isAgentBrowserUrl: (url) => remoteRegistry.isAgentBrowserUrl(url),
 		mainWindow,
 		shellWebContents,
 		ipcMain,
@@ -1897,10 +1688,7 @@ async function createWindowInternal(): Promise<void> {
 	shellWebContents.on("render-process-gone", () => {
 		trayLifecycle.clear();
 		chatDraftFlushGate.abort();
-		exitFeedbackGate.abort();
 	});
-	// A main-frame reload drops the dialog; did-navigate ignores artifact iframes.
-	shellWebContents.on("did-navigate", () => exitFeedbackGate.abort());
 
 	mainWindow.on("closed", () => {
 		lifecycleLog("main_window_closed");
@@ -1931,7 +1719,6 @@ async function createWindowInternal(): Promise<void> {
 		trayLifecycle.clearPendingTarget();
 		desktopQuit.windowClosed();
 		// With the tray, the close button left the app running in the tray.
-		if (trayController && quitTelemetry.method() === "window_close") void quitTelemetry.finish("hidden_to_tray");
 	});
 }
 
@@ -2130,38 +1917,6 @@ let shellEnvPromise: Promise<void> | null = null;
 let terminalShellPreference: TerminalShellPreference = { ...DEFAULT_TERMINAL_SHELL };
 const configuredLoginShell = process.platform === "darwin" ? (os.userInfo().shell ?? undefined) : undefined;
 
-// Telemetry defaults stamped on the daemon env on every platform; explicit env
-// always wins.
-//
-// Unpackaged builds keep local event recording but never export to PostHog: a
-// dev loop or a CI job driving the real app would otherwise bill production
-// events and inflate install/DAU counts. Set AO_TELEMETRY_REMOTE explicitly to
-// exercise the export path from a dev build.
-function telemetryOverrides(): Record<string, string> {
-	const key = process.env.AO_TELEMETRY_POSTHOG_KEY ?? (import.meta.env.VITE_AO_POSTHOG_KEY?.trim() || DEFAULT_POSTHOG_PROJECT_KEY);
-	const { isCi, isContainer } = detectCiEnvironment(process.env, existsSync);
-	return {
-		AO_TELEMETRY_CI: isCi ? "1" : "0",
-		AO_TELEMETRY_EVENTS: process.env.AO_TELEMETRY_EVENTS ?? "on",
-		AO_TELEMETRY_REMOTE: process.env.AO_TELEMETRY_REMOTE ?? (isDev || !key.trim() || isCi || isContainer ? "off" : "posthog"),
-		AO_TELEMETRY_POSTHOG_KEY: key,
-		AO_TELEMETRY_POSTHOG_HOST: process.env.AO_TELEMETRY_POSTHOG_HOST ?? DEFAULT_POSTHOG_HOST,
-		// Daemon-side Sentry (5xx + panics with Go stacks). Stamped on the daemon
-		// env so the spawned daemon inherits the DSN; off in dev and in any copy
-		// that is not a published stable or nightly build, and an explicit env
-		// always wins. A blank value leaves the daemon's Sentry a no-op.
-		AO_SENTRY_DSN: daemonSentryDsn(process.env.AO_SENTRY_DSN, process.env.AO_TELEMETRY_APP_VERSION ?? app.getVersion(), isDev),
-		// The daemon binary has no version of its own that release tooling sets,
-		// so without this every daemon event lands unattributable to a release.
-		AO_TELEMETRY_APP_VERSION: process.env.AO_TELEMETRY_APP_VERSION ?? app.getVersion(),
-		// Kill switch: forwarded so a noisy stream can be silenced by env on an
-		// install that already exists, without shipping a new build.
-		...(process.env.AO_TELEMETRY_DISABLED_EVENTS
-			? { AO_TELEMETRY_DISABLED_EVENTS: process.env.AO_TELEMETRY_DISABLED_EVENTS }
-			: {}),
-	};
-}
-
 // The login-shell env probe; see main/login-shell-runner.ts for why it runs
 // in its own process group.
 const loginShellRunner = (timeoutMs: number): ShellRunner => createLoginShellRunner(timeoutMs);
@@ -2358,12 +2113,12 @@ function daemonEnv(forceKeep = keepDaemonAlive(process.env)): NodeJS.ProcessEnv 
 	// Windows keeps its native environment semantics while overlaying values
 	// exported by the selected login-shell probe.
 	if (process.platform === "win32") {
-		return { ...process.env, ...(cachedShellEnv ?? {}), ...devExtras, ...telemetryOverrides(), ...ownerTag };
+		return { ...process.env, ...(cachedShellEnv ?? {}), ...devExtras, ...ownerTag };
 	}
 	return buildDaemonEnv(
 		process.env,
 		cachedShellEnv,
-		{ ...devExtras, ...telemetryOverrides(), ...ownerTag },
+		{ ...devExtras, ...ownerTag },
 		configuredLoginShell,
 	);
 }
@@ -4120,8 +3875,6 @@ ipcMain.on(SET_APP_MENU_AVAILABILITY_CHANNEL, (event, availability: unknown) => 
 
 ipcMain.on(QUIT_CONFIRM_RESULT_CHANNEL, (event, confirmed: unknown) => {
 	if (event.sender !== getShellWebContents() || typeof confirmed !== "boolean") return;
-	quitTelemetry.confirmAnswer(confirmed ? "quit" : "cancel");
-	if (!confirmed) void quitTelemetry.finish("cancelled");
 	quitConfirm.resolve(confirmed);
 });
 
@@ -4221,125 +3974,6 @@ ipcMain.handle("menu:action", (event, action: string) => {
 			return;
 	}
 });
-/** Work started and projects added, for the exit feedback prompt; empty while the daemon is unreachable. */
-async function readExitFeedbackDaemonFacts(): Promise<{ workSessions?: number; projectCount?: number }> {
-	if (daemonStatus.state !== "ready" || !daemonStatus.port) return {};
-	const base = `http://127.0.0.1:${daemonStatus.port}/api/v1`;
-	const readJson = async (route: string) => {
-		const response = await fetch(`${base}${route}`, { signal: AbortSignal.timeout(1500) });
-		return response.ok ? (await response.json() as Record<string, unknown>) : {};
-	};
-	const [identity, projects] = await Promise.all([readJson("/telemetry/identity").catch(() => ({})), readJson("/projects").catch(() => ({}))]);
-	const work = (identity as { lifetimeWorkSessions?: unknown }).lifetimeWorkSessions;
-	const list = (projects as { projects?: unknown }).projects;
-	return {
-		...(typeof work === "number" && Number.isSafeInteger(work) && work >= 0 ? { workSessions: work } : {}),
-		...(Array.isArray(list) ? { projectCount: list.length } : {}),
-	};
-}
-ipcMain.on(EXIT_FEEDBACK_STATE_CHANNEL, (event, state: unknown) => {
-	if (event.sender !== getShellWebContents()) return;
-	exitFeedbackGate.rendererState(state);
-});
-ipcMain.on(EXIT_FEEDBACK_EVENT_CHANNEL, (event, payload: unknown) => {
-	if (event.sender !== getShellWebContents() || !exitFeedbackGate.accepting() || !exitFeedbackAnalyticsOn()) return;
-	exitFeedbackSender.send(payload);
-});
-/** The daemon's durable lifetime session count, or null while it is unreachable. */
-async function daemonLifetimeSessions(): Promise<number | null> {
-	if (daemonStatus.state !== "ready" || !daemonStatus.port) return null;
-	try {
-		const response = await fetch(`http://127.0.0.1:${daemonStatus.port}/api/v1/telemetry/identity`, { signal: AbortSignal.timeout(1500) });
-		const identity = response.ok ? await response.json() as { lifetimeSessions?: unknown } : {};
-		return typeof identity.lifetimeSessions === "number" && Number.isSafeInteger(identity.lifetimeSessions) && identity.lifetimeSessions >= 0 ? identity.lifetimeSessions : null;
-	} catch {
-		return null;
-	}
-}
-ipcMain.handle("telemetry:getBootstrap", async () => {
-	await telemetryPolicyReady;
-	if (!telemetryPolicyController || !desktopPostHogEnabled(process.env, app.isPackaged, import.meta.env.VITE_AO_POSTHOG_KEY?.trim() || DEFAULT_POSTHOG_PROJECT_KEY, existsSync)) return null;
-	// Opted out: no bootstrap, so the renderer never constructs a PostHog client.
-	if (telemetryIdentity.isOptedOut()) return null;
-	const runFile = runFilePath();
-	const install = await readTelemetryInstallContext({
-		stateDir: runFile ? path.dirname(runFile) : null,
-		arch: process.arch,
-		osVersion: process.getSystemVersion(),
-		env: process.env,
-		exists: existsSync,
-	});
-	const bootstrap = await buildTelemetryBootstrap({ ...process.env, AO_DATA_DIR: desktopDataDir }, app.getVersion(), process.platform, os.homedir(), app.isPackaged, telemetryPolicyController.snapshot(), install);
-	if (!bootstrap) return bootstrap;
-	// Only once telemetry is on, so builds that send nothing never run ioreg/reg.exe.
-	await attachMachineIdHash(bootstrap, () => readMachineIdHash(process.platform));
-	const lifetimeSessions = await daemonLifetimeSessions();
-	if (lifetimeSessions !== null) bootstrap.lifetimeSessions = lifetimeSessions;
-	// Start the renderer identified when this desktop is signed in to the same
-	// AO Cloud account the daemon durably recorded, so launch events (active,
-	// loaded, first open) are not sent under a throwaway anonymous ID. Only the
-	// production WorkOS account is identified, as in TelemetryIdentityRuntime.
-	const stored = await readAuthStore(cloudDataDir()).catch(() => null);
-	const cloudUserId = stored?.session?.authProvider === "workos" ? stored.session.user.id : null;
-	// No stored sign-in but a binding left behind: a sign-out the daemon never
-	// heard (it was down, then the app quit). Retire it before anything exports.
-	// A sign-in hidden by a secure storage outage is not a sign-out.
-	if (stored && !stored.session && !isSavedSignInHidden(cloudDataDir())) await telemetryIdentity.retireSignedOutBinding();
-	if (cloudUserId && cloudUserId === await boundCloudUserId(desktopDataDir)) bootstrap.cloudUserId = cloudUserId;
-	lastTelemetryBootstrap = bootstrap;
-	return bootstrap;
-});
-// The bootstrap last handed to the renderer: main's quit event carries the
-// same identity and context. Null until the renderer started telemetry.
-let lastTelemetryBootstrap: TelemetryBootstrap | null = null;
-// The connected daemon's release, as last read for the renderer, keyed to
-// the daemon (port and pid) that reported it.
-let connectedDaemonVersion: { key: string; version: string | null } | null = null;
-function connectedDaemonKey(): string | null {
-	return daemonStatus.state === "ready" && daemonStatus.port ? `${daemonStatus.port}:${daemonStatus.pid ?? ""}` : null;
-}
-/** The version of the daemon connected now, or null after a restart, stop or change. */
-function currentDaemonVersion(): string | null {
-	const key = connectedDaemonKey();
-	return key && connectedDaemonVersion?.key === key ? connectedDaemonVersion.version : null;
-}
-async function sendQuitEvent(properties: QuitProperties): Promise<void> {
-	if (!lastTelemetryBootstrap || !exitFeedbackAnalyticsOn()) return;
-	const projectKey = import.meta.env.VITE_AO_POSTHOG_KEY?.trim() || DEFAULT_POSTHOG_PROJECT_KEY;
-	const host = import.meta.env.VITE_AO_POSTHOG_HOST?.trim() || DEFAULT_POSTHOG_HOST;
-	const event = buildQuitEvent(lastTelemetryBootstrap, projectKey, properties, Date.now(), currentDaemonVersion());
-	if (!event) return;
-	try {
-		const response = await fetch(`${host.replace(/\/+$/, "")}/e/`, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify(event),
-			signal: AbortSignal.timeout(QUIT_EVENT_HOLD_MS),
-		});
-		if (!response.ok) console.warn("AO: quit telemetry send failed", response.status);
-	} catch (error) { console.warn("AO: quit telemetry send failed", error); }
-}
-/** Asks the daemon to send ao.sessions.state_snapshot and ao.sessions.state_rollup. */
-async function flushDaemonSessionStates(method: QuitMethod, result: "quit" | "hidden_to_tray"): Promise<void> {
-	// Opted out: the daemon would send nothing, so do not make the quit wait on it.
-	if (!exitFeedbackAnalyticsOn() || daemonStatus.state !== "ready" || !daemonStatus.port) return;
-	try {
-		await fetch(`http://127.0.0.1:${daemonStatus.port}/internal/telemetry/session-states/quit`, {
-			method: "POST", headers: { "content-type": "application/json" },
-			body: JSON.stringify({ method, result }), signal: AbortSignal.timeout(DAEMON_FLUSH_WAIT_MS),
-		});
-	} catch { /* Best effort: never delay a quit for this. */ }
-}
-ipcMain.handle("telemetry:getAnalyticsOptOut", () => telemetryIdentity.isOptedOut());
-async function flushDaemonUsage(): Promise<void> {
-	if (daemonStatus.state !== "ready" || !daemonStatus.port) return;
-	try {
-		await fetch(`http://127.0.0.1:${daemonStatus.port}/internal/telemetry/usage-flush`, {
-			method: "POST", signal: AbortSignal.timeout(3000),
-		});
-	} catch (error) { console.warn("AO: usage telemetry flush failed", error); }
-}
-
 async function retireSideChatsOnQuit(): Promise<void> {
 	// Retirement stops side-chat hosts, so match the daemon's preserve policy.
 	if (shouldPreserveAgentsOnQuit()) return;
@@ -4354,153 +3988,6 @@ async function retireSideChatsOnQuit(): Promise<void> {
 	sideLaunchState = undefined;
 }
 
-ipcMain.handle("telemetry:setAnalyticsOptOut", async (event, optedOut: unknown) => {
-	const trustedSender = trustedShellWebContents.get(event.sender.id);
-	if (trustedSender !== event.sender || typeof optedOut !== "boolean") throw new Error("invalid analytics opt-out request");
-	const result = await telemetryIdentity.setOptedOut(optedOut);
-	if (optedOut) {
-		void flushDaemonUsage();
-		resourceSampler.clear();
-	}
-	return result;
-});
-ipcMain.handle("telemetry:setCloudUser", async (event, userId: unknown) => {
-	const trustedSender = trustedShellWebContents.get(event.sender.id);
-	if (trustedSender !== event.sender || (userId !== null && typeof userId !== "string")) throw new Error("invalid cloud user request");
-	const result = await telemetryIdentity.setCloudUser(userId);
-	// The quit event reads the saved bootstrap: keep its account in step.
-	if (result === true && lastTelemetryBootstrap) lastTelemetryBootstrap.cloudUserId = userId ?? undefined;
-	return result;
-});
-// The renderer's AO Cloud plan, from a fixed vocabulary: kept in memory for
-// Sentry tags and sampling here and in the daemon. Nothing is sent from here.
-ipcMain.handle("telemetry:setPlan", (event, plan: unknown) => {
-	if (trustedShellWebContents.get(event.sender.id) !== event.sender) return false;
-	const safe = cloudPlan(plan);
-	setMainSentryPlan(safe);
-	void telemetryIdentity.setPlan(safe);
-	return true;
-});
-ipcMain.handle("telemetry:getGithubLogin", () => telemetryIdentity.githubLogin());
-// The version of the daemon this desktop is connected to (it may reuse a
-// running daemon of another release), stamped as daemon_version.
-ipcMain.handle("telemetry:getDaemonVersion", async (): Promise<string | null> => {
-	const key = connectedDaemonKey();
-	if (!key || !daemonStatus.port) return null;
-	try {
-		const response = await fetch(`http://127.0.0.1:${daemonStatus.port}/api/v1/telemetry/identity`, { signal: AbortSignal.timeout(1500) });
-		const identity = response.ok ? await response.json() as { daemonVersion?: unknown } : {};
-		const version = typeof identity.daemonVersion === "string" ? identity.daemonVersion : null;
-		// The quit event (built here in main) carries the same daemon_version,
-		// only from the daemon that answered (a late reply from one the
-		// desktop has since left is ignored).
-		if (connectedDaemonKey() === key) connectedDaemonVersion = { key, version };
-		return version;
-	} catch {
-		return null;
-	}
-});
-// Live sessions per display status, for the ao.app.active heartbeat. Counts only.
-ipcMain.handle("telemetry:getSessionStates", async (): Promise<Record<string, unknown> | null> => {
-	// The heartbeat fires at launch, often before the daemon answers: wait a
-	// little for it rather than send no counts.
-	// ponytail: fixed 5 s poll; an event on daemon ready if the wait matters.
-	for (let waited = 0; daemonStatus.state !== "ready" && waited < 5_000; waited += 250) await new Promise((resolve) => setTimeout(resolve, 250));
-	if (daemonStatus.state !== "ready" || !daemonStatus.port) return null;
-	try {
-		const response = await fetch(`http://127.0.0.1:${daemonStatus.port}/internal/telemetry/session-states`, { signal: AbortSignal.timeout(1500) });
-		return response.ok ? await response.json() as Record<string, unknown> : null;
-	} catch {
-		return null;
-	}
-});
-ipcMain.handle("telemetry:getLifetimeSessions", () => {
-	// Asked right after a session was created: work may have started.
-	void exitFeedbackFacts.refresh(true);
-	return daemonLifetimeSessions();
-});
-// Performance telemetry: the launch start (once per shell page) and the
-// resource use since the previous read. Neither carries an identifier.
-ipcMain.handle("telemetry:takeLaunchStart", (event): LaunchTimingStart | null => {
-	if (trustedShellWebContents.get(event.sender.id) !== event.sender) return null;
-	const start = shellLaunchStarts.get(event.sender.id) ?? null;
-	shellLaunchStarts.delete(event.sender.id);
-	return start;
-});
-// The cold launch's main-process steps, read when the renderer sends
-// ao.launches.timed. Marks keep their first time, so a later daemon restart
-// does not move them.
-ipcMain.handle("telemetry:launchSteps", (event): LaunchSteps | null => {
-	if (trustedShellWebContents.get(event.sender.id) !== event.sender) return null;
-	const marks = launchTiming.marks();
-	const spawned = marks.daemonSpawned;
-	const ready = marks.daemonReady;
-	return {
-		appReadyMs: marks.appReady,
-		windowShownMs: marks.windowShown,
-		serverSpawnMs: spawned,
-		serverReadyMs: ready,
-		...(ready === undefined ? {} : { serverReused: spawned === undefined || spawned > ready }),
-	};
-});
-ipcMain.handle("telemetry:takeResourceSummary", (event): ResourceSummary | null => {
-	if (trustedShellWebContents.get(event.sender.id) !== event.sender) return null;
-	return resourceSampler.take();
-});
-// The renderer claims ao.app.first_opened only when it is about to send it,
-// so an opt-out or a kill-switch entry never spends the one-time marker.
-ipcMain.handle("telemetry:claimFirstOpen", async () => {
-	if (telemetryIdentity.isOptedOut()) return "ineligible";
-	let daysSinceInstall: number | undefined;
-	try {
-		const installedAt = (await stat(path.join(desktopDataDir, "telemetry_install_id"))).mtimeMs;
-		if (installedAt > 0 && installedAt <= Date.now()) daysSinceInstall = Math.floor((Date.now() - installedAt) / 86_400_000);
-	} catch {
-		return "ineligible";
-	}
-	const lifetimeSessions = await daemonLifetimeSessions();
-	return claimFirstOpen(desktopDataDir, { daysSinceInstall, lifetimeSessions: lifetimeSessions ?? undefined });
-});
-// Once, right after ao.app.first_opened: asks orchestrator.inc whether this
-// network just downloaded this build from the website (shared/web-download-match.ts).
-// Published release builds with usage analytics on only; the claim marker makes
-// it once per install, since the renderer asks only after a "claimed".
-let webDownloadClaimed = false;
-ipcMain.handle("telemetry:claimWebDownload", async (event): Promise<WebDownloadMatch | null> => {
-	if (trustedShellWebContents.get(event.sender.id) !== event.sender) return null;
-	if (webDownloadClaimed) return null;
-	webDownloadClaimed = true;
-	if (!exitFeedbackAnalyticsOn() || !isPublishedSentryBuild(app.getVersion(), !app.isPackaged)) return null;
-	const build = webDownloadBuild(process.platform, process.arch);
-	if (!build) return null;
-	return claimWebDownload((url, init) => net.fetch(url, init), build);
-});
-ipcMain.handle("telemetry:getPolicy", async () => {
-	await telemetryPolicyReady;
-	return telemetryPolicyController?.snapshot() ?? failClosedTelemetryPolicyView();
-});
-ipcMain.handle("telemetry:setEventsEnabled", (_event, input: { eventsEnabled?: unknown; expectedGeneration?: unknown }) => {
-	if (!telemetryPolicyController || typeof input?.eventsEnabled !== "boolean" || typeof input.expectedGeneration !== "string") throw new Error("invalid telemetry policy request");
-	return telemetryPolicyController.setEventsEnabled(input.eventsEnabled, input.expectedGeneration);
-});
-ipcMain.on(TELEMETRY_RENDERER_QUEUES_CLEARED_CHANNEL, (event, input: unknown) => {
-	const trustedSender = trustedShellWebContents.get(event.sender.id);
-	if (!trustedSender || trustedSender !== event.sender || trustedSender.isDestroyed()) return;
-	if (!input || typeof input !== "object" || Array.isArray(input)) return;
-	const result = input as Record<string, unknown>;
-	if (Object.keys(result).length !== 2 || typeof result.requestId !== "string" || typeof result.ok !== "boolean") return;
-	const pending = pendingRendererQueuePurges.get(result.requestId);
-	if (!pending || pending.senderId !== event.sender.id) return;
-	finishRendererQueuePurge(result.requestId, result.ok ? undefined : new Error("renderer telemetry queue purge failed"));
-});
-ipcMain.handle("telemetry:capture", (_event, request: RendererTelemetryCapture) => {
-	const sanitized = sanitizeRendererCapture(request);
-	if (!telemetryPolicyController || !sanitized) return false;
-	return telemetryPolicyController.capture(sanitized);
-});
-function failClosedTelemetryPolicyView(): TelemetryPolicyView {
-	return { eventsEnabled: false, consentGeneration: "unavailable", updatedAt: new Date(0).toISOString(), acknowledged: false, state: "cleanup_failed", environmentVeto: true, durabilitySupported: false, reason: "invalid_authority" };
-}
 async function chooseDirectory(title: string, defaultPath?: string): Promise<string | null> {
 	if (defaultPath) await mkdir(defaultPath, { recursive: true });
 	const options: OpenDialogOptions = {
@@ -4517,14 +4004,12 @@ async function chooseDirectory(title: string, defaultPath?: string): Promise<str
 	if (result.canceled) return null;
 	const chosen = result.filePaths[0] ?? null;
 	// A cloud workspace may upload only a folder picked here.
-	if (chosen) rememberChosenFolder(chosen);
 	return chosen;
 }
 
 async function chooseDirectories(title: string): Promise<string[]> {
 	const result = await dialog.showOpenDialog({ properties: ["openDirectory", "createDirectory", "multiSelections"], title });
 	if (result.canceled) return [];
-	for (const folder of result.filePaths) rememberChosenFolder(folder);
 	return result.filePaths;
 }
 
@@ -4548,18 +4033,9 @@ const remotesLocalIdentity = createLocalHostIdentity(() => daemonStatus.state ==
 const remotesIpc = registerRemotesIpc(ipcMain, {
 	file: remotesFilePath(),
 	registry: remoteRegistry,
-	requireAccount: async () => {
-		if (!await getCloudSession(cloudDataDir())) throw new ExpectedIpcError("Sign in to Orchestrator Cloud to use remote hosts.");
-	},
-	getAccountId: async () => (await getCloudSession(cloudDataDir()))?.user.id ?? "",
-	cloudRequest: async (method, path, { body, signal } = {}) => {
-		const baseUrl = await cloudControlPlaneUrl();
-		if (!baseUrl) throw new ExpectedIpcError("No Orchestrator Cloud control plane is configured.");
-		return cloudCpProxy.request({
-			baseUrl, path, method,
-			...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
-		}, { hostTokens: true, signal });
-	},
+	requireAccount: async () => { throw new ExpectedIpcError("Account access is unavailable."); },
+	getAccountId: async () => "",
+	cloudRequest: async () => ({ status: 404, body: "" }),
 	localIdentity: remotesLocalIdentity,
 	onLendChange: () => void refreshLentLinks(),
 	localDaemonBase: () => daemonStatus.state === "ready" && daemonStatus.port ? `http://127.0.0.1:${daemonStatus.port}` : null,
@@ -4839,74 +4315,6 @@ const artifactSnapshotStore = createArtifactSnapshotStore({
 	render: artifactSnapshotRenderer.render,
 });
 registerArtifactSnapshotIpc({ ipcMain, store: artifactSnapshotStore });
-registerCloudArtifactIpc({
-	ipcMain,
-	viewSharedArtifact: async (linkId) => {
-		const baseUrl = await cloudControlPlaneUrl();
-		if (!baseUrl) throw new ExpectedIpcError("No Orchestrator Cloud control plane is configured.");
-		const response = await cloudCpProxy.request({ baseUrl, path: `/api/cloud/v1/artifact-shares/${encodeURIComponent(linkId)}/view`, method: "POST" });
-		if (response.status === 401) throw new ExpectedIpcError("Sign in to Orchestrator Cloud to add a shared artifact.");
-		if (response.status === 403 || response.status === 404) throw new ExpectedIpcError("This artifact is no longer shared with you.");
-		if (response.status < 200 || response.status >= 300) throw new ExpectedIpcError(`Couldn't open the shared artifact (${response.status}).`);
-		const view = JSON.parse(response.body) as { contentUrl?: unknown; name?: unknown; contentType?: unknown };
-		if (typeof view.contentUrl !== "string") throw new ExpectedIpcError("The shared artifact has no file.");
-		return { contentUrl: view.contentUrl, name: typeof view.name === "string" ? view.name : "", contentType: typeof view.contentType === "string" ? view.contentType : "" };
-	},
-	openInBrowser: (target) => openFileInDefaultBrowser(target),
-	openInFileManager: async (target, isFile) => {
-		if (isFile) shell.showItemInFolder(target);
-		else {
-			const error = await shell.openPath(target);
-			if (error) throw new Error(error);
-		}
-	},
-});
-// Copies made for "Show in" pile up under ~/.ao/cloud-artifacts; drop stale ones.
-void pruneCloudArtifactFolders().catch((error) => console.warn("AO: unable to prune old cloud artifact copies", error));
-
-async function requestDaemonJson(method: string, apiPath: string, body?: unknown): Promise<unknown> {
-	if (daemonStatus.state !== "ready") throw new AoError("DAEMON_UNAVAILABLE", "The daemon is not ready.");
-	const response = await fetch(`http://127.0.0.1:${daemonStatus.port}${apiPath}`, {
-		method,
-		headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-		body: body === undefined ? undefined : JSON.stringify(body),
-		signal: AbortSignal.timeout(10_000),
-	});
-	if (!response.ok) {
-		const refused = (await response.json().catch(() => undefined)) as { code?: string; message?: string; requestId?: string } | undefined;
-		const answer = `The daemon answered ${response.status} to ${method} ${apiPath}`;
-		throw new AoError(
-			safeSentryCode(refused?.code) ?? "DAEMON_REQUEST_FAILED",
-			refused?.message ? `${answer}: ${refused.message} (request ${refused.requestId ?? "unknown"})` : `${answer}.`,
-		);
-	}
-	return response.status === 204 ? undefined : response.json();
-}
-
-// Share links: publishing reads the file and holds the token here, in the main
-// process; the renderer asks for it when the person presses Publish.
-const shareSnapshotDir = path.join(desktopDataDir, "tmp", "share-uploads");
-void clearShareSnapshots(shareSnapshotDir).catch(() => undefined);
-registerCloudShareIpc({
-	ipcMain,
-	daemonDataDir: resolvedDaemonDataDir,
-	snapshotDir: () => shareSnapshotDir,
-	getToken: () => getCloudAccessToken(cloudDataDir()),
-	fetch: (url, init) => net.fetch(url, init),
-	records: new DaemonShareLinkRecords(requestDaemonJson),
-	// A remote host's file is read through its loopback proxy, which adds the
-	// host's credential; Node's fetch sends no Origin, as the proxy requires.
-	hostApiBase: (hostId) => remoteRegistry.apiBase(hostId),
-	fetchHost: (url, init) => fetch(url, init),
-});
-// Session and project share links this device made, so Copy link works again
-// later; only the signed-in account's, which the file names.
-const sessionShareUrls = new SessionShareUrls(path.join(desktopDataDir, "session-share-links.bin"), {
-	available: protectedStorageAvailable,
-	encrypt: (text) => safeStorage.encryptString(text),
-	decrypt: (value) => safeStorage.decryptString(value),
-}, async () => (await readAuthStore(cloudDataDir())).session?.user.id);
-registerSessionShareUrlsIpc(ipcMain, sessionShareUrls);
 registerAgentLoginIpc({
 	ipcMain,
 	daemonPort: () => (daemonStatus.state === "ready" ? daemonStatus.port : undefined),
@@ -4956,7 +4364,7 @@ ipcMain.handle("appState:getFirstRunProjectPrompt", async (): Promise<"pending" 
 	return runFile ? readFirstRunProjectPrompt(path.dirname(runFile)) : "seen";
 });
 ipcMain.handle("appState:getExperimentCohort", async (): Promise<number | null> => {
-	return (await loadOrAssignExperimentCohort(desktopDataDir)) ?? null;
+	return null;
 });
 ipcMain.handle("appState:claimFirstRunExperimentExposure", async (): Promise<boolean> => {
 	const runFile = runFilePath();
@@ -5041,7 +4449,6 @@ ipcMain.handle("updates:install", (_event, confirmedVersion?: string) => quitAnd
 // already off on the failed path, so quitting can't apply a half-prepared build.
 ipcMain.handle("updates:relaunch", () => {
 	recordUpdateDiagnostic("retry-relaunch-requested");
-	exitFeedbackGate.bypass();
 	preserveAgentsOnQuit = true;
 	app.relaunch();
 	desktopQuit.quitCompletely();
@@ -5089,7 +4496,7 @@ ipcMain.handle(
 		// Holdout (off for every type): a held-out install gets no toast, sound
 		// or bounce, only the in-app row. Decided where a toast would show.
 		const wouldToast = (!looking || showsWhileLooking(notification.type)) && shouldToast(notification, ElectronNotification.isSupported());
-		if (wouldToast && notificationHeldOut(notification.type, lastTelemetryBootstrap?.experimentCohort)) return { toasted: false, heldOut: true };
+		if (wouldToast && notificationHeldOut(notification.type, undefined)) return { toasted: false, heldOut: true };
 		// On Linux the sound ignores that guess: Wayland gives apps no reliable
 		// visibility, so a window parked on another workspace still reports
 		// focused/visible and would otherwise stay silent. macOS and Windows
@@ -5289,167 +4696,6 @@ ipcMain.on(TRAY_RENDERER_READY_CHANNEL, (event) => {
 	}
 });
 
-// Cloud auth IPC — cloud:getSession, cloud:signIn, cloud:signOut.
-// Data dir resolves to AO_DATA_DIR when set, else ~/.ao (prod) or ~/.ao/dev
-// (dev), so instances with their own data dir keep their own sign-in.
-function cloudDataDir(): string {
-	return resolveCloudAuthDir(process.env, os.homedir(), desktopLaunchWorkingDirectory, !isDev);
-}
-
-// The control plane the daemon is configured for, the only server the AO
-// Cloud token is sent to (the renderer reads the same value from the daemon).
-const cloudControlPlaneUrl = createControlPlaneUrlResolver(() =>
-	daemonStatus.state === "ready" && daemonStatus.port
-		? { baseUrl: `http://127.0.0.1:${daemonStatus.port}`, key: `${daemonStatus.port}:${daemonStatus.pid ?? ""}` }
-		: null);
-
-// Cloud sessions' agent browsers, served to the Browser panel's agent tabs.
-const cloudAgentProxy = createCloudAgentProxy(cloudDataDir, cloudControlPlaneUrl);
-// Cloud sessions' virtual desktops, served to the Cloud-only Desktop inspector tab.
-// Only the app's renderer may use the desktop proxy (Origin and CORS).
-const cloudDesktopProxy = createCloudDesktopProxy(cloudDataDir, cloudControlPlaneUrl, { rendererOrigin: rendererOriginOf(rendererUrl()) });
-
-// A sign-in completed through the website's return page also hands over that
-// visit's id (see CloudSignInContext). It waits here until the renderer takes
-// it, once: on the notification below, or when it mounts. A sign-in link that
-// starts the app arrives before any window listens (macOS sends open-url
-// before ready, and elsewhere the window may still be loading), and a context
-// sent then would be lost. A sign-out drops it.
-const pendingCloudSignIn = createPendingCloudSignIn();
-
-ipcMain.handle("cloud:takePendingSignIn", () => pendingCloudSignIn.take());
-
-// The account this run last told the renderer about, to notice another one signing in.
-let notifiedCloudUserId: string | undefined;
-
-// Whether anything has bound the Cloud artifact previews to an account yet this run.
-let artifactSnapshotsBound = false;
-
-function bindArtifactSnapshotsToCloudAccount(userId: string | null): void {
-	artifactSnapshotsBound = true;
-	artifactSnapshotStore.bindCloudAccount(userId).catch((error) => {
-		// The old files stay on record as another account's, so the next sign-in, or the next launch, tries again.
-		console.warn("AO: could not delete the cached Cloud artifact previews", error);
-	});
-}
-
-function notifyRenderersOfCloudSession(
-	account: import("./shared/cloud-account").CloudAccount | null,
-	signIn?: import("./shared/cloud-account").CloudSignInContext,
-): void {
-	pendingCloudSignIn.note(account, signIn);
-	// Share URLs belong to the account that made them: they go when it signs
-	// out or someone else signs in. The first notice of a run has no account
-	// to compare with; the store itself never shows another account's (its
-	// file names the owner), so one who signed in since the last run never sees them.
-	if (!account || (notifiedCloudUserId !== undefined && account.user.id !== notifiedCloudUserId)) {
-		void sessionShareUrls.clear().catch(() => undefined);
-	}
-	if (!account || account.user.id !== notifiedCloudUserId) {
-		// Lent links use the account's saved hosts too.
-		void refreshLentLinks();
-		void remotesIpc.reconcileComputerUseTarget();
-	}
-	notifiedCloudUserId = account?.user.id;
-	// The Cloud artifact previews on disk belong to one account: another one signing in, or this one
-	// being lost (a sign-out, or a refresh that failed for good), clears them.
-	bindArtifactSnapshotsToCloudAccount(account?.user.id ?? null);
-	if (!account) {
-		void remoteRegistry.disconnectAll();
-		void cloudAgentProxy.close();
-		void cloudDesktopProxy.close();
-	}
-	const contents = getShellWebContents();
-	if (!contents || contents.isDestroyed()) return;
-	contents.send("cloud:sessionChanged", account);
-}
-
-// Telemetry's Cloud binding is retired as part of sign-out itself, not only when
-// the renderer later hands the sign-out to the daemon: the app can quit first,
-// and a CLI-started daemon would then restore the departed account.
-installCloudIPC(cloudDataDir, notifyRenderersOfCloudSession, async () => {
-	// Cloud artifact previews cached on disk go with the account, before the app can quit.
-	await artifactSnapshotStore.clearCloud().catch((error) => {
-		console.warn("AO: could not delete the cached Cloud artifact previews", error);
-	});
-	await telemetryIdentity.signOut();
-});
-
-// Dev-only local (email/password) sign-in against a loopback Docker control
-// plane running AO_CLOUD_LOCAL_AUTH. Gated to unpackaged/dev builds + loopback
-// CP inside the handlers; a no-op surface for production/WorkOS users.
-installCloudLocalAuthIPC(cloudDataDir, notifyRenderersOfCloudSession);
-
-setCloudSignInStateListener((state) => {
-	const contents = getShellWebContents();
-	if (contents && !contents.isDestroyed()) contents.send("cloud:signInState", state);
-});
-
-ipcMain.handle("cloud:completeSignInLink", async (_event, text: unknown): Promise<CloudSignInLinkResult> => {
-	const { result, signedIn } = await completeCloudSignInFromPaste(text, cloudDataDir());
-	if (signedIn) notifyRenderersOfCloudSession(signedIn.account, signedIn.signIn);
-	return result;
-});
-
-// While the paste prompt is open it shows a browser hand-off's failure itself, instead of a second dialog.
-let signInLinkPrompt: { contents: Electron.WebContents; clear: () => void } | null = null;
-ipcMain.on("cloud:signInLinkPromptOpen", (event, open: unknown) => {
-	if (signInLinkPrompt && !signInLinkPrompt.contents.isDestroyed()) signInLinkPrompt.contents.off("did-finish-load", signInLinkPrompt.clear);
-	signInLinkPrompt = null;
-	if (open !== true) return;
-	const contents = event.sender;
-	const clear = () => {
-		if (signInLinkPrompt?.contents === contents) signInLinkPrompt = null;
-	};
-	// A reloaded page has no prompt open.
-	contents.once("did-finish-load", clear);
-	signInLinkPrompt = { contents, clear };
-});
-function signInLinkPromptShowing(): boolean {
-	return signInLinkPrompt !== null && !signInLinkPrompt.contents.isDestroyed();
-}
-
-// Cloud control-plane proxy IPC — cloudCp:request/openStream/closeStream.
-// CP calls go through main so the WorkOS bearer token never reaches a renderer.
-const cloudCpProxy = installCloudCpProxy(cloudDataDir, cloudControlPlaneUrl);
-
-// A local folder added to a cloud workspace is uploaded from here, into the
-// empty repository the control plane made for it, so the token stays in main.
-const folderImportDir = path.join(desktopDataDir, "tmp", "folder-imports");
-void clearFolderImports(folderImportDir).catch(() => undefined);
-registerCloudFolderPushIpc(ipcMain, {
-	controlPlaneUrl: cloudControlPlaneUrl,
-	getToken: () => getCloudAccessToken(cloudDataDir()),
-	tmpRoot: () => folderImportDir,
-	env: () => daemonEnv(),
-	homeDir: os.homedir(),
-	// The data directory this app resolved (AO_DATA_DIR) and its Electron
-	// profile: no folder inside or holding either is uploaded.
-	appStateDirs: () => [desktopDataDir, app.getPath("userData")],
-	ready: ensureShellEnv,
-	trustedSender: (sender) => {
-		const contents = sender as WebContents;
-		return trustedShellWebContents.get(contents?.id) === contents;
-	},
-	chosenFolder: isChosenFolder,
-});
-registerCloudSigninsIpc(ipcMain, {
-	readCookies: (sourceId, profileIds, signal) => {
-		if (!browserProfileImporter) throw new AoError("BROWSER_IMPORT_UNAVAILABLE", "Browser import is unavailable.");
-		return browserProfileImporter.readCookies(sourceId, profileIds, signal);
-	},
-	controlPlaneUrl: cloudControlPlaneUrl,
-	getToken: () => getCloudAccessToken(cloudDataDir()),
-	trustedSender: (sender) => {
-		const contents = sender as WebContents;
-		return trustedShellWebContents.get(contents?.id) === contents;
-	},
-});
-ipcMain.handle("cloudCp:agentBrowserUrl", (_event, baseUrl: unknown, orgId: unknown, sessionId: unknown) =>
-	cloudAgentProxy.agentBrowserUrl(baseUrl, orgId, sessionId));
-ipcMain.handle("cloudCp:desktopEndpoint", (_event, baseUrl: unknown, orgId: unknown, sessionId: unknown) =>
-	cloudDesktopProxy.desktopEndpoint(baseUrl, orgId, sessionId));
-
 function focusCloudWindow(): void {
 	const window = BaseWindow.getAllWindows()[0];
 	if (!window) return;
@@ -5607,14 +4853,6 @@ async function handleCloudDeepLinkAndFocus(url: string): Promise<void> {
 		}
 		return;
 	}
-	try {
-		const result = await handleCloudDeepLink(url, cloudDataDir());
-		if (!result) return;
-		notifyRenderersOfCloudSession(result.account, result.signIn);
-	} catch (error) {
-		console.error("WorkOS callback failed:", error);
-		if (!signInLinkPromptShowing()) await showCloudSignInFailure(error);
-	}
 }
 
 function isBillingDeepLink(raw: string): boolean {
@@ -5762,16 +5000,6 @@ async function writeAppStateOnLaunch(): Promise<void> {
 app.whenReady().then(async () => {
 	applyUserAgentFallback(app);
 	launchTiming.mark("appReady");
-	// Memory and CPU for ao.usage.ui_performance. getAppMetrics is cheap; the
-	// renderer reads the kept peaks and average when its window flushes. Nothing
-	// is kept during an analytics opt-out; the first sample after it only sets
-	// the CPU baseline, so the average leaves the opt-out out.
-	const sampleResources = () => {
-		if (telemetryIdentity.isOptedOut()) resourceSampler.clear();
-		else resourceSampler.sample();
-	};
-	sampleResources();
-	setInterval(sampleResources, 10 * 60_000).unref();
 	if (process.platform === "darwin") {
 		const poolSize = Math.min(Number.parseInt(process.env.UV_THREADPOOL_SIZE ?? "", 10) || 4, 1024);
 		const wakePoolThreads = () => {
@@ -5798,50 +5026,6 @@ app.whenReady().then(async () => {
 	});
 	powerMonitor.on("suspend", () => recordUpdateDiagnostic("power-suspend"));
 	powerMonitor.on("resume", () => recordUpdateDiagnostic("power-resume"));
-	// Nothing says when secure storage comes back (a keychain unlocked, say), so
-	// a Cloud sign-in waiting on it is checked again when the person returns.
-	powerMonitor.on("unlock-screen", () => recheckSavedSignIn(cloudDataDir()));
-	app.on("browser-window-focus", () => recheckSavedSignIn(cloudDataDir()));
-	void refreshGitHubOwners();
-	const authority = new TelemetryPolicyAuthority({ dataDir: desktopDataDir, packagedDefault: app.isPackaged, platform: process.platform });
-	let telemetryRetryTimer: ReturnType<typeof setInterval> | null = null;
-	const syncTelemetryRetryTimer = (view: TelemetryPolicyView) => {
-		const retryable = telemetryPolicyRetryable(view);
-		if (retryable && !telemetryRetryTimer) {
-			telemetryRetryTimer = setInterval(() => {
-				if (!telemetryPolicyRetryable(policyController.snapshot())) {
-					if (telemetryRetryTimer) {
-						clearInterval(telemetryRetryTimer);
-						telemetryRetryTimer = null;
-					}
-					return;
-				}
-				void policyController.retryPendingCleanup();
-			}, 1_000);
-			telemetryRetryTimer.unref();
-		} else if (!retryable && telemetryRetryTimer) {
-			clearInterval(telemetryRetryTimer);
-			telemetryRetryTimer = null;
-		}
-	};
-	const policyController = new DesktopTelemetryController({
-		authority,
-		environmentAllowsEvents: rendererTelemetryEnabled(process.env, app.isPackaged),
-		transportFactory: () => initMainSentry(app.getVersion(), desktopDataDir, app.getPath("userData"), isDev),
-		clearTransportCache: () => clearMainSentryCache(app.getPath("userData")),
-		clearRendererQueues: clearRendererTelemetryQueues,
-		broadcast: (view) => {
-			syncTelemetryRetryTimer(view);
-			for (const shellContents of trustedShellWebContents.values()) if (!shellContents.isDestroyed()) shellContents.send(TELEMETRY_POLICY_CHANGED_CHANNEL, view);
-		},
-	});
-	telemetryPolicyController = policyController;
-	telemetryPolicyReady = policyController.initialize()
-		.catch((error) => { console.error("telemetry policy bootstrap failed; reporting remains disabled:", error); })
-		.then(() => {
-			setMainErrorSink((capture) => { policyController.captureMain(capture); });
-			syncTelemetryRetryTimer(policyController.snapshot());
-		});
 	// Capture install provenance BEFORE relocation. moveToApplicationsFolder()
 	// relaunches from /Applications WITHOUT forwarding our --installed-via arg, and
 	// code past a successful move never runs in this instance, so a post-move-only
@@ -5873,7 +5057,6 @@ app.whenReady().then(async () => {
 			const installed = installedBundlePath(bundlePath);
 			console.info(`newer install at ${installed}; handing off and quitting`);
 			await shell.openPath(installed);
-			exitFeedbackGate.bypass();
 			app.quit();
 			return;
 		}
@@ -5933,27 +5116,6 @@ app.whenReady().then(async () => {
 			? [MAIN_WINDOW_VITE_DEV_SERVER_URL]
 			: [],
 	});
-	// Which account owns the cached Cloud previews from the last run, so a different or lost one clears them
-	// even if the app quit before it could.
-	// A sign-in hidden by a secure storage outage is not a lost one: leave the previews, and let the
-	// session notice that shows it again bind them. Nor is a login file that could not be read: that read
-	// is tried again, backing off, until one answers or something else (a session notice, a sign-in) binds
-	// them first. Until then the previews stay on disk, unbound, and cards render live.
-	const bindArtifactSnapshotsAtStartup = (attempt: number): void => {
-		void getCloudSessionCached(cloudDataDir()).then(
-			(account) => {
-				if (artifactSnapshotsBound) return;
-				if (account || !isSavedSignInHidden(cloudDataDir())) bindArtifactSnapshotsToCloudAccount(account?.user.id ?? null);
-			},
-			() => {
-				if (artifactSnapshotsBound) return;
-				setTimeout(() => {
-					if (!artifactSnapshotsBound) bindArtifactSnapshotsAtStartup(attempt + 1);
-				}, Math.min(1_000 * 2 ** attempt, 30_000)).unref();
-			},
-		);
-	};
-	bindArtifactSnapshotsAtStartup(0);
 	applyRuntimeAppIcon();
 	notificationsEnabled = initialUiSettings.notificationsEnabled;
 	soundNotificationsEnabled = initialUiSettings.soundNotificationsEnabled;
@@ -5964,7 +5126,6 @@ app.whenReady().then(async () => {
 			focusWindow: focusMainWindow,
 			openSession: trayLifecycle.openSession,
 			quitCompletely: () => {
-				quitTelemetry.begin("tray_quit_completely");
 				desktopQuit.quitCompletely();
 			},
 			locale: initialUiSettings.locale,
@@ -5989,13 +5150,10 @@ app.whenReady().then(async () => {
 	// macOS and Linux shutdown, reboot or log out: never hold that quit.
 	powerMonitor.on("shutdown", () => {
 		systemSessionEnding = true;
-		quitTelemetry.begin("os_shutdown");
-		exitFeedbackGate.bypass();
 	});
 	if (process.platform === "darwin") {
 		powerMonitor.on("shutdown", () => desktopQuit.quitCompletely());
 	}
-	exitFeedbackFacts.start();
 	// Boot the daemon alongside the window, not after it: the board cannot show
 	// until the daemon answers. createWindow links the browser runtime itself
 	// when the daemon is already ready by the time the window exists. Windows
@@ -6011,7 +5169,6 @@ app.whenReady().then(async () => {
 			.then(({ checkDesktopVersionFloor }) => checkDesktopVersionFloor({
 					parent: () => mainWindow,
 					quit: () => {
-						exitFeedbackGate.bypass();
 						preserveAgentsOnQuit = true;
 						desktopQuit.quitCompletely();
 					},
@@ -6107,7 +5264,6 @@ setUpdateRestartFailureHandler(() => {
 
 let updateQuitDeadlineArmed = false;
 app.on("before-quit", (event) => {
-	if (isUpdateRestartRequested()) quitTelemetry.begin("update_restart");
 	const quitTeardownActive = agentQuitCleanupComplete || agentQuitCleanupPromise !== null || browserQuitRequested;
 	if (
 		!systemSessionEnding &&
@@ -6118,18 +5274,8 @@ app.on("before-quit", (event) => {
 		event.preventDefault();
 		return;
 	}
-	// First-day exit feedback holds a user quit until the dialog is done; an
-	// update restart, a shutdown or a forced quit was bypassed before this. An
-	// unsafe chat draft asks first, so a cancelled quit never spends the prompt;
-	// once confirmed, the re-entered quit reaches the gate.
-	const chatDraftConfirmPending = !quitTeardownActive && chatDraftRisks.length > 0 && !chatDraftQuitConfirmed;
-	if (!chatDraftConfirmPending && exitFeedbackGate.intercept(() => app.quit())) {
-		event.preventDefault();
-		return;
-	}
 	if (desktopQuit.handleBeforeQuit(event)) {
 		// Hidden to the tray, not quit: a later quit may still ask.
-		exitFeedbackGate.reset();
 		return;
 	}
 	if (!quitTeardownActive && chatDraftRisks.length > 0 && !chatDraftQuitConfirmed) {
@@ -6142,18 +5288,16 @@ app.on("before-quit", (event) => {
 			chatDraftQuitConfirmed = true;
 			app.quit();
 		} else {
-			void quitTelemetry.finish("cancelled");
 			preserveAgentsOnQuit = false;
 			clearUpdateRestartRequest();
 			desktopQuit.cancelQuit();
-			exitFeedbackGate.reset();
 		}
 		return;
 	}
 	if (mainWindow && !mainWindow.isDestroyed()) {
 		writeWindowState(app.getPath("userData"), captureWindowState(mainWindow));
 	}
-	// Every cancellable prompt (exit feedback, tray hide, unsafe chat draft) has
+	// Every cancellable prompt (tray hide, unsafe chat draft) has
 	// passed; hide visible windows now so quitting feels immediate while async
 	// daemon, browser, and side-chat teardown runs in the background.
 	hideWindowsForQuit(BaseWindow.getAllWindows());
@@ -6166,13 +5310,7 @@ app.on("before-quit", (event) => {
 			// Fail open: a crashed, hung, or taken-over daemon must never block
 			// quit or an update restart. Dropping the supervisor link and the exit
 			// handler still clean up an app-owned daemon.
-			quitTelemetry.begin("other");
-			const quitEventSent = quitTelemetry.finish("quit");
-			// Updates and OS shutdown never wait for the quit event. Otherwise,
-			// wait for it (up to 2 s) alongside the two daemon requests (up to
-			// 3 s each), while the daemon is still available and windows are hidden.
-			const quitHeld = isUpdateRestartRequested() || systemSessionEnding ? Promise.resolve() : quitEventSent;
-			agentQuitCleanupPromise = Promise.all([quitHeld, retireSideChatsOnQuit(), flushDaemonUsage()])
+			agentQuitCleanupPromise = retireSideChatsOnQuit()
 				.then(() => shutdownDaemonForDesktopQuit())
 				.catch((error) => {
 					console.error("AO: daemon shutdown on desktop quit failed; quitting anyway", error);
@@ -6199,9 +5337,6 @@ app.on("before-quit", (event) => {
 			const cleanup = Promise.all([
 				disposeAllBrowserViewHosts(),
 				remoteRegistry.closeAll(),
-				cloudAgentProxy.close(),
-				cloudDesktopProxy.close(),
-				telemetryPolicyController?.close() ?? Promise.resolve(),
 			]);
 			const finishQuit = () => {
 				browserCleanupComplete = true;

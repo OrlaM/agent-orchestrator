@@ -91,38 +91,9 @@ Import a workspace's chats and open each one once before you archive the workspa
 </Step>
 </Steps>
 
-## Move Conductor Cloud work
+## Resume transferred work
 
-<Steps>
-<Step>
-
-### Create a Cloud project
-
-Follow [Cloud sessions](/guides/cloud) to create a project from the same GitHub repository. Each session gets its own remote workspace, as in Conductor Cloud.
-
-</Step>
-<Step>
-
-### Copy your scripts
-
-Open the Cloud project's **Project settings** and copy each Conductor Cloud setting by hand:
-
-- **Scripts → Setup:** your Cloud Computer install script first, then the repository's setup script.
-- **Scripts → Cleanup:** the archive script.
-- **Environment:** your Cloud environment variables and secrets.
-- **Instructions:** the general prompt.
-
-Orchestrator Cloud does not set the `CONDUCTOR_*` variables. Use `$AO_WORKTREE_PATH` for `$CONDUCTOR_ROOT_PATH` and `$CONDUCTOR_WORKSPACE_PATH`, and `$AO_SESSION_ID` for `$CONDUCTOR_WORKSPACE_NAME`. Conductor Cloud ran Amazon Linux; check package commands such as `dnf install` in the new workspace.
-
-</Step>
-<Step>
-
-### Continue the work
-
-Start a session on each branch you pushed. For a workspace you transferred to your Mac, import its chats as in [Import your chats](#import-your-chats). A chat that stays in Conductor Cloud cannot be continued; keep the export for reference.
-
-</Step>
-</Steps>
+Open your local repository and start a session on each branch you pushed. Import the earlier chats from workspaces transferred to your Mac.
 
 ## Teams and your phone
 

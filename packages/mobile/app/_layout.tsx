@@ -17,7 +17,6 @@ import { OnboardingGate } from "../lib/OnboardingGate";
 import { RouteRestorer } from "../lib/RouteRestorer";
 import { startReviewPersistence } from "../lib/files/reviewPersistence";
 import { sweepSharedFiles } from "../lib/incomingShare";
-import { TelemetryManager } from "../lib/TelemetryManager";
 import { rootTouchStart } from "../lib/touchOutside";
 import { PushManager } from "../lib/PushManager";
 import { UpdatesManager } from "../lib/UpdatesManager";
@@ -29,8 +28,6 @@ import { pillHeaderOptions } from "../lib/headerPill";
 import { GLASS_HEADER_OPTIONS, navigatorHostOptions, stackScreenOptions } from "../lib/stackScreenOptions";
 import { AppProvider, startLaunchConnect } from "../lib/store";
 import { warmMainQueueModules } from "../lib/warmMainQueueModules";
-import { CloudProvider } from "../lib/cloud/CloudProvider";
-import { CloudRenderAccessRoot } from "../lib/cloud/renderAccess";
 import { appFonts } from "../lib/appFonts";
 import { symbolFonts } from "../lib/symbolFonts";
 import { ThemeProvider, useTheme, useThemeState } from "../lib/ThemeProvider";
@@ -57,7 +54,6 @@ import { WindowOverlayHost } from "../lib/WindowOverlay";
 // from the lower one with an ordinary swipe.
 const SHEET_ROUTES: readonly { name: string; detents: readonly number[] | "fitToContents"; androidDetents?: readonly [number] }[] = [
 	{ name: "sheets/conversation-usage", detents: "fitToContents" },
-	{ name: "sheets/cloud-plan", detents: "fitToContents" },
 	{ name: "sheets/artifact-history", detents: [0.6, 0.95] },
 	{ name: "sheets/review-actions", detents: [0.6, 0.95], androidDetents: [0.6] },
 	{ name: "files/[sessionId]/review", detents: [0.5, 1] },
@@ -165,14 +161,9 @@ export default function RootLayout() {
 				<KeyboardResumeResync />
 				<SafeAreaProvider>
 					<ThemeProvider initial={themeSettings}>
-						{/* Orchestrator Cloud outside the machines' store: the store lists cloud rows beside each machine's. */}
-						<CloudProvider>
-						<CloudRenderAccessRoot>
 						<AppProvider>
 							<Shell />
 						</AppProvider>
-						</CloudRenderAccessRoot>
-						</CloudProvider>
 					</ThemeProvider>
 				</SafeAreaProvider>
 			</KeyboardProvider>
@@ -213,7 +204,6 @@ function Shell() {
 			{/* Light content on a dark app, dark content on a light one. iOS takes it
 			    from each native screen instead (`statusBarStyle` on the stack). */}
 			<StatusBar style={statusBarStyle} />
-			<TelemetryManager />
 			<PushManager />
 			<UpdatesManager />
 			<UpdateScreen />
@@ -258,27 +248,10 @@ function Shell() {
 				<Stack.Screen name="review/[sessionId]" options={{ title: "Pull request", ...GLASS_HEADER_OPTIONS }} />
 				<Stack.Screen name="reviewer/[reviewId]" options={{ title: "Reviewer", ...GLASS_HEADER_OPTIONS }} />
 				<Stack.Screen name="shell/[handleId]" options={{ title: "Worktree shell", ...GLASS_HEADER_OPTIONS }} />
-				{/* An Orchestrator Cloud session's sandbox shell, the cloud's worktree shell. */}
-				<Stack.Screen name="cloud/terminal" options={{ title: "Shell", ...GLASS_HEADER_OPTIONS }} />
-				<Stack.Screen name="cloud/browser" options={{ title: "Browser", ...GLASS_HEADER_OPTIONS }} />
-				{/* Sharing a Cloud session of one's own: people, teams and link access. */}
-				<Stack.Screen name="cloud/share-session" options={{ title: "Share", ...GLASS_HEADER_OPTIONS }} />
-				<Stack.Screen name="cloud/new-team" options={{ title: "New team", ...GLASS_HEADER_OPTIONS }} />
-				{/* A share link opened from outside the app redeems over whatever is on
-				    screen, with nothing of its own to show, so the session it opens is
-				    the first thing that moves. The paste page is an ordinary page. */}
-				<Stack.Screen
-					name="cloud/share"
-					options={({ route }) => (route.params as { link?: string } | undefined)?.link
-						? { presentation: "transparentModal", animation: "none", headerShown: false, contentStyle: { backgroundColor: "transparent" } }
-						: { title: "Open a shared session", ...GLASS_HEADER_OPTIONS }}
-				/>
 				<Stack.Screen name="preview/[id]" options={{ title: "Preview", ...GLASS_HEADER_OPTIONS }} />
 				<Stack.Screen name="device/[id]" options={{ title: "Device", ...GLASS_HEADER_OPTIONS }} />
 				<Stack.Screen name="artifacts/[sessionId]" options={{ title: "Artifacts", ...GLASS_HEADER_OPTIONS }} />
 				<Stack.Screen name="artifact/[sessionId]" options={{ title: "Artifact", ...GLASS_HEADER_OPTIONS }} />
-				<Stack.Screen name="artifact-share/[sessionId]" options={{ title: "Share", ...GLASS_HEADER_OPTIONS }} />
-				<Stack.Screen name="shared-artifact" options={{ title: "Shared artifact", ...GLASS_HEADER_OPTIONS }} />
 				<Stack.Screen name="artifact-version/[sessionId]" options={{ title: "Version", ...GLASS_HEADER_OPTIONS }} />
 				{/* The conversation's "⋯", a bottom sheet over the chat. iOS opens it
 				    at full height, where every action fits: at three quarters
@@ -379,23 +352,6 @@ function Shell() {
 						}}
 					/>
 				))}
-				{/* A new Orchestrator Cloud project: on iOS a form sheet with a native
-				    bar, Cancel and Create in it, as the machine-name sheet has. On
-				    Android a page under the stack's top app bar, as manual connect
-				    is: in a form sheet the first tap on a Compose field went to the
-				    sheet, and at full height the sheet ran under the status bar. */}
-				<Stack.Screen
-					name="cloud/new-project"
-					options={Platform.OS === "android" ? {
-						title: "New project",
-						contentStyle: { backgroundColor: t.bgBase },
-					} : {
-						...NAME_SHEET_OPTIONS,
-						title: "New project",
-						headerStyle: { backgroundColor: t.bgBase },
-						contentStyle: { backgroundColor: t.bgBase },
-					}}
-				/>
 				<Stack.Screen
 					name="sheets/machine-name"
 					options={Platform.OS === "android" ? {

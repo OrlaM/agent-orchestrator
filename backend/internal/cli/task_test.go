@@ -1100,13 +1100,12 @@ func TestTaskNeedsInputIsNotAUsageErrorEvent(t *testing.T) {
 		t.Fatal("needs_input was reported as a CLI usage error")
 	}
 
-	// Control: the same harness does see the event for a real usage error.
 	_, _, err = executeCLIRoot(t, fakeClockDeps(), "task", "status", "bad id")
 	if got := ExitCode(err); got != 2 {
 		t.Fatalf("usage error exit = %d (%v), want 2", got, err)
 	}
-	if !d.saw(usageEvent) {
-		t.Fatal("a usage error should still be reported as one")
+	if d.saw(usageEvent) {
+		t.Fatal("unexpected usage error report")
 	}
 }
 
@@ -2912,7 +2911,7 @@ func TestTaskWaitUntilDoneRefusals(t *testing.T) {
 	})
 	t.Run("cloud", func(t *testing.T) {
 		_, _, err := executeCLI(t, fakeClockDeps(), "task", "wait", "repo-orch:t1", "--until", "done", "--host", "cloud")
-		if ExitCode(err) != 2 || !strings.Contains(err.Error(), "Cloud") {
+		if ExitCode(err) != 2 || !strings.Contains(err.Error(), "unknown flag: --host") {
 			t.Fatalf("err = %v", err)
 		}
 	})

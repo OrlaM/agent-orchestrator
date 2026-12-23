@@ -1,22 +1,3 @@
-// The page a loopback sign-in server (cloud-auth.ts, provider-auth-flow.ts)
-// shows in the browser once the OAuth redirect lands: a quiet confirmation that
-// matches the AuthKit sign-in page, in the browser's light or dark theme, with
-// the mascot, one heading naming the service, at most one supporting line, and
-// one next step. When this build
-// owns the ao-app:// link, the success page also returns to Orchestrator on
-// its own.
-//
-// It confirms only what has happened by the time it is sent: the provider
-// authorized the sign-in. Claude and GitHub credentials are saved afterwards
-// (the cloud:connectProviderAuth handler in cloud-auth.ts, and the renderer
-// for GitHub), and that save can still fail, so the desktop app reports it,
-// not this page.
-//
-// Used by Claude Code and GitHub sign-in in every build, and by Orchestrator Cloud
-// sign-in only when it uses a loopback redirect (development builds, or an
-// AO_CLOUD_AUTH_REDIRECT override). Packaged Cloud sign-in returns through a
-// hosted HTTPS page instead (resolveCloudAuthRedirect).
-//
 // Everything is inline: the page is served by a one-shot local server that
 // closes right after this response, so it can't ask that server for anything
 // else. The logo is bundled at build time and embedded as a data URL; system

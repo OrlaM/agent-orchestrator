@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { appI18n } from "../../i18n";
 import type { CloudCpBillingSummary, CloudCpNudges } from "../../lib/cloud-cp/types";
 import { resetNudgeLedgerForTest, useNudgeLedger } from "../../lib/nudges/ledger";
-import { useCloudSuggestionsStore } from "../../lib/cloud-suggestions/store";
 import { useUiStore } from "../../stores/ui-store";
 import { CloudChatNudge, NudgeTipsSettingRow, TryCloudNudge, UsageNudge } from "./Nudges";
 
@@ -79,7 +78,6 @@ describe("in-app nudges", () => {
 		vi.clearAllMocks();
 		window.localStorage.clear();
 		resetNudgeLedgerForTest();
-		useCloudSuggestionsStore.setState({ visible: [] });
 		mocks.status = "authenticated";
 		mocks.role = "owner";
 		mocks.nudges = { enabled: true };
@@ -419,16 +417,8 @@ describe("in-app nudges", () => {
 			expect(screen.getByRole("button", { name: "See Pro" })).toBeInTheDocument();
 		});
 
-		it("steps aside while a cloud suggestion is on screen, and when tips are off", async () => {
+		it("steps aside when tips are off", async () => {
 			mocks.client.getBilling.mockResolvedValue(billing({ nudgeSignals: { limitDays: 3, windowDays: 7 } }));
-			useCloudSuggestionsStore.setState({ visible: [{ ruleId: "parallel_sessions", surface: "session_list" } as never] });
-			const onScreen = renderWith(<UsageNudge />);
-			await waitFor(() => expect(mocks.client.getBilling).toHaveBeenCalled());
-			await new Promise((resolve) => setTimeout(resolve, 20));
-			expect(onScreen.queryByTestId("nudge-upgrade-row")).toBeNull();
-			onScreen.unmount();
-
-			useCloudSuggestionsStore.setState({ visible: [] });
 			useNudgeLedger.getState().setTipsEnabled(false);
 			renderWith(<UsageNudge />);
 			await new Promise((resolve) => setTimeout(resolve, 20));

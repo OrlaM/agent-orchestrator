@@ -1,11 +1,9 @@
 import { useCallback, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Archive, ArrowRightLeft, Cloud, Code2, Copy, ExternalLink, GitBranch, GitFork, Laptop, Link, LogOut, Pencil, Pin, PinOff, Play } from "@/components/app-icons";
+import { Archive, ArrowRightLeft, Code2, Copy, ExternalLink, GitBranch, GitFork, Laptop, Link, LogOut, Pencil, Pin, PinOff, Play } from "@/components/app-icons";
 import type { OpenTarget } from "../../shared/editor-handoff";
 import { resumeAgentOnOpen, useCanResumeAgent } from "../hooks/useCanResumeAgent";
-import { useCanMoveSessionHere } from "../hooks/useCanMoveSessionHere";
-import { useCloudGate } from "../hooks/useCloudGate";
 import { conversationQueryKey } from "../hooks/useConversation";
 import { editorHandoffErrorMessage, useEditorHandoffState, useOpenSessionTarget } from "../hooks/useEditorHandoff";
 import { useMoveSession, useMoveTargets } from "../hooks/useMoveSession";
@@ -13,7 +11,6 @@ import { usePinSession, useUnpinSession } from "../hooks/usePinSession";
 import { workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
 import { aoBridge } from "../lib/bridge";
 import { moveKey, useMoveStore } from "../lib/move-runner";
-import { canMoveToCloud } from "../lib/cloud-suggestions/hooks";
 import { useLeaveShareSupported } from "../lib/leave-share";
 import { sessionBranchPresentation } from "../lib/session-branch";
 import { useUiStore } from "../stores/ui-store";
@@ -76,12 +73,6 @@ export function useSessionMenuEntries(session: WorkspaceSession | undefined, { o
 	// session can be forked, and why not.
 	const forkable = useSessionForkSupported(session);
 	const forkOptions = useSessionForkOptions(session, forkable);
-	const openMoveSession = useUiStore((state) => state.openMoveSession);
-	// A remote session reads this computer's Cloud setting from cache, never fetching it.
-	const { cloudEnabled } = useCloudGate(Boolean(session && !session.hostId));
-	// Only the person who started a Cloud session may move it, and only once
-	// its organization's Cloud can push a session's branch.
-	const canMoveHere = useCanMoveSessionHere(session);
 	const leaveSupported = useLeaveShareSupported();
 	if (!session) return [];
 
@@ -154,18 +145,6 @@ export function useSessionMenuEntries(session: WorkspaceSession | undefined, { o
 	}
 	const destinations: MenuEntry[] = [];
 	const running = movePhase === "waiting" || movePhase === "moving";
-	if (cloudEnabled && canMoveToCloud(session)) {
-		destinations.push({
-			kind: "item", id: "session-move-to-cloud", icon: <Cloud aria-hidden="true" />,
-			label: developerMode ? t("remote.aoCloud") : t("move.menuItem"), disabled: running, onSelect: () => openMoveSession(session),
-		});
-	}
-	if (canMoveHere) {
-		destinations.push({
-			kind: "item", id: "session-move-here", icon: <Laptop aria-hidden="true" />,
-			label: developerMode ? t("remote.thisComputer") : t("moveHere.menuItem"), onSelect: () => openMoveSession(session),
-		});
-	}
 	if (move && moveTargets.length) {
 		if (destinations.length) destinations.push({ kind: "separator", id: "session-move-hosts-sep" });
 		for (const target of moveTargets) {

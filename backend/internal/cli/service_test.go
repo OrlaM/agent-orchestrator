@@ -32,8 +32,8 @@ func TestBuildServiceSpec(t *testing.T) {
 	if spec.Env["HOME"] != "/h" {
 		t.Fatalf("service env lacks HOME, so launchd would run with another home: %v", spec.Env)
 	}
-	if spec.Env["PATH"] != "/usr/bin" || spec.Env["AO_TELEMETRY_REMOTE"] != "off" {
-		t.Fatalf("service env lost PATH or the analytics choice: %v", spec.Env)
+	if spec.Env["PATH"] != "/usr/bin" || spec.Env["AO_TELEMETRY_REMOTE"] != "" {
+		t.Fatalf("service env lost PATH or retained a telemetry setting: %v", spec.Env)
 	}
 	if _, ok := spec.Env["SECRET"]; ok {
 		t.Fatalf("service env carried an unrelated variable: %v", spec.Env)

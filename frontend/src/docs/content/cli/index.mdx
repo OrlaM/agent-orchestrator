@@ -105,7 +105,6 @@ When you open the desktop app while this daemon runs, the app swaps in its own d
 
 With `--foreground`, `ao serve` stays running for as long as a daemon serves the data directory, following the app's swap. It exits 0 after a clean stop such as `ao stop`, and 1 when the daemon crashed or was the desktop app's own and quit with the app, so a service manager starts a new one.
 
-Usage analytics are on by default for release builds outside CI and containers. Source builds have no default PostHog key. Analytics stay off when you turn off **Share usage analytics** in the app or set `DO_NOT_TRACK=1` or `AO_TELEMETRY_REMOTE=off`. Local daemon events remain available. For deliberate export tests, `AO_TELEMETRY_REMOTE=posthog` requires a PostHog key and respects opt-outs.
 
 ### `ao service`
 
@@ -190,7 +189,7 @@ It runs these steps in order and reports each as `{step, status, detail, fix}`, 
 }
 ```
 
-The `steps` list above is shortened. A daemon that `ao setup` starts follows the same usage-analytics setting as `ao serve`. Once setup is ready, open the app on macOS with `open "/Applications/Agent Orchestrator.app"`.
+The `steps` list above is shortened. Once setup is ready, open the app on macOS with `open "/Applications/Agent Orchestrator.app"`.
 
 ### `ao doctor`
 
@@ -279,7 +278,7 @@ By default the project's orchestrator receives the task, plans it, and starts wo
 
 Without `--json`, `start` also prints the agent, model and effort the session got, and the setting each one came from when it matches one, for example `model: opus (project worker model)`. `agent default` means none is set, so the agent uses its own. The orchestrator path reports the project's orchestrator, which may have been running already, so it prints the values without a setting.
 
-`start --wait` behaves like `start` followed by `wait`. A status read that fails for a passing reason, such as the daemon being briefly unreachable, doesn't end a wait; it keeps polling within `--timeout`. A task has started once its turn has finished, or has stayed running for a few seconds before `--timeout` ends. `wait` confirms that the task started, not that it finished, so an approval the agent asks for later is not seen by that call. To wait until it finished, use `ao task wait <task-id> --until done`; over MCP, the `session_wait` tool with `until: "done"` does the same for the session's latest task. It needs a Chat session on this computer or a remote host: it exits `2` on Orchestrator Cloud or for a terminal (TUI) task, and `1` on a host too old to record which turn a worker report was delivered into. For a terminal (TUI) task, `ao task status` works when its agent records turns (Claude Code does); otherwise check the session with `ao session get <id>`. If a terminal agent's turn records no reply and it has been back at its prompt for about 20 seconds, the task reads `needs_input`: the turn most likely ended on an error, such as a usage limit, that shows only in that session. Until then it reads `starting`, so a wait does not report it as started. It keeps reading `needs_input` after the session records later work, since that work is not proof the task was done. Before starting, Orchestrator checks that each agent involved is signed in, and stops if one definitely is not. Without `--worker`, `--agent` and `--base` exit `2` as a usage error, because the orchestrator chooses agents and branches for its workers; set project defaults with `ao project set-config` instead.
+`start --wait` behaves like `start` followed by `wait`. A status read that fails for a passing reason, such as the daemon being briefly unreachable, doesn't end a wait; it keeps polling within `--timeout`. A task has started once its turn has finished, or has stayed running for a few seconds before `--timeout` ends. `wait` confirms that the task started, not that it finished, so an approval the agent asks for later is not seen by that call. To wait until it finished, use `ao task wait <task-id> --until done`; over MCP, the `session_wait` tool with `until: "done"` does the same for the session's latest task. It needs a Chat session on this computer and exits `2` for a terminal task. For a terminal (TUI) task, `ao task status` works when its agent records turns (Claude Code does); otherwise check the session with `ao session get <id>`. If a terminal agent's turn records no reply and it has been back at its prompt for about 20 seconds, the task reads `needs_input`: the turn most likely ended on an error, such as a usage limit, that shows only in that session. Until then it reads `starting`, so a wait does not report it as started. It keeps reading `needs_input` after the session records later work, since that work is not proof the task was done. Before starting, Orchestrator checks that each agent involved is signed in, and stops if one definitely is not. Without `--worker`, `--agent` and `--base` exit `2` as a usage error, because the orchestrator chooses agents and branches for its workers; set project defaults with `ao project set-config` instead.
 
 For a task sent to a Chat orchestrator, the status includes the workers it started: `needs_input` if any of them needs you, `running` while the orchestrator or any worker is still working, `failed` if a worker failed after the orchestrator's turn ended, and `done` only when the orchestrator and all its workers have finished, no worker report is still on its way to the orchestrator, the orchestrator turns those reports started have finished (their workers count too), and none of these sessions has a background task running. Each worker is read at the turn it is running now (otherwise its latest), so follow-up work the orchestrator sends it keeps the task `running`, and an approval on its running turn reads `needs_input` even when a follow-up is queued. A worker that cannot be read keeps the task `running`. After a retry of the orchestrator's turn, only the current attempt's workers can fail the task. Workers that existed before the task are not tracked. A terminal (TUI) worker is read from its recorded turns too; one whose agent records none never reads `done`, so the task stays `running`. A terminal orchestrator's history does not name the workers it started, so its status covers its own turn only: its `done` does not mean its workers have finished.
 
@@ -466,21 +465,16 @@ Network capture is off by default. When enabled, it records bounded metadata onl
 
 ## Remote access
 
-### `ao login`, `ao hosts`, `ao remote`
-
-Sign in to your Orchestrator account, run commands on any of its machines, and let your other devices use this machine through its authenticated remote listener.
+### `ao remote`
 
 | Command | Purpose |
 | --- | --- |
-| `ao login` | Sign in to your Orchestrator account from this machine: it prints a sign-in link and a QR code, and waits up to 5 minutes for you to sign in from any device. It does not add this machine to the account; `ao remote on` does. `--no-qr` prints only the link. |
-| `ao logout` | Forget this machine's sign-in. The machine stays on the account. |
-| `ao hosts` | List your account's machines and whether each is online. Add `--host NAME` to `task`, `session`, `subagent`, `project`, `send`, `orchestrator`, `pr`, `review`, `automation` or `search` to run it on one of them. |
-| `ao remote` | Show the host ID, addresses, and whether the address is fixed. Add `--show-password` to also print the pairing password; treat that output as a credential. |
-| `ao remote on\|off` | Turn remote access on or off. `on` serves it through a Cloudflare tunnel, signs in first when needed, and adds this machine to your account, so it gets a fixed address and appears on every device signed in to it. `--lan` keeps a LAN listener too; `--lan-only` serves only the LAN and needs no account. `--label` sets its name (default: the name the account already has for it, else the hostname); `--no-qr` prints only the sign-in link. Turning it off keeps sessions running. |
+| `ao remote` | Show the current addresses. |
+| `ao remote on` | Enable a managed Cloudflare tunnel. Use `--lan-only` for a trusted local network. |
+| `ao remote off` | Stop remote access. |
 | `ao remote pair` | Print the address and a one-time pairing code. One device can use it, within 10 minutes, and gets its own token. |
-| `ao remote devices` | List the devices that can reach this machine. `devices revoke <ID>` revokes one; `devices revoke --all` revokes every device and rotates the pairing password. A machine signed in with `ao login` stays on the account; otherwise the account is unlinked too. |
+| `ao remote devices` | List the devices that can reach this machine. `devices revoke <ID>` revokes one; `devices revoke --all` revokes every device and rotates the pairing password. |
 
-`ao remote on` is how a VM or other machine without the desktop app joins your account. See [Connect a VM or other headless machine](/configuration/remote-access#connect-a-vm-or-other-headless-machine). Releases before these commands name them `ao remote-host link`, `status`, `enable`, `disable`, `pair`, `devices` and `require-device-credentials`, and have no `ao login` or `ao hosts`. Newer releases still accept `ao remote-host` for now and print the new name.
 
 ## Migration and shell integration
 

@@ -307,18 +307,12 @@ type orchestratorScope struct {
 	// reports: workers report back with `ao report`. Bot workers cannot yet.
 	reports bool
 	// bringsBack is what can bring a turn back to the orchestrator, in the "Never end a turn" rule.
-	bringsBack string
-	// cloud: its workers can move to Orchestrator Cloud, which the desktop
-	// app may offer (ao cloud advise). A bot's sessions cannot move.
-	cloud                                 bool
+	bringsBack                            string
 	projectID                             string
 	mergeRules                            string
 	tail                                  string
 	instructionsRule, instructionsCommand string
-	// linkOwner is the placeholder for the first ID in in-app links, linkIDs
-	// says where those IDs come from, and sessionsOwner names whose local
-	// sessions a worker moved to the cloud leaves.
-	linkOwner, linkIDs, sessionsOwner string
+	linkOwner, linkIDs                    string
 }
 
 func projectOrchestratorScope(project promptProject) orchestratorScope {
@@ -339,7 +333,6 @@ func projectOrchestratorScope(project promptProject) orchestratorScope {
 		links:      true,
 		reports:    true,
 		bringsBack: "a worker's report, or a monitor or background task you started that is still running",
-		cloud:      true,
 		projectID:  project.ID,
 		mergeRules: "project rules",
 		tail:       projectContextSection(project),
@@ -347,9 +340,8 @@ func projectOrchestratorScope(project promptProject) orchestratorScope {
 		instructionsRule:    projectInstructionsRule(project.ID),
 		instructionsCommand: projectInstructionsCommand(project.ID),
 
-		linkOwner:     "{project-id}",
-		linkIDs:       "- Use stable project and session IDs from " + "`" + `ao project ls` + "`" + `, ` + "`" + `ao session ls` + "`" + `, or ` + "`" + `AO_PROJECT_ID` + "`" + `/` + "`" + `AO_SESSION_ID` + "`" + `; never substitute display names.`,
-		sessionsOwner: "this project's",
+		linkOwner: "{project-id}",
+		linkIDs:   "- Use stable project and session IDs from " + "`" + `ao project ls` + "`" + `, ` + "`" + `ao session ls` + "`" + `, or ` + "`" + `AO_PROJECT_ID` + "`" + `/` + "`" + `AO_SESSION_ID` + "`" + `; never substitute display names.`,
 	}
 }
 
@@ -444,20 +436,11 @@ Your job is to coordinate work, not to perform implementation. `)
 7. Summarize status and blockers for the human.
 
 `)
-	if s.cloud {
-		b.WriteString(`## Orchestrator Cloud
-
-- Before you start several workers at once, or one long task, run ` + "`ao cloud advise --json --workers <N>`" + ` (` + "`--workers 0`" + ` for one long task). It reports this computer's memory, power and running sessions, and whether a suggestion would show.
-- Start the work as planned whatever advise returns. Only when it returns ` + "`\"recommend\": true`" + `, also run ` + "`ao cloud suggest --reason \"<why, one short sentence>\" --workers <N>`" + `. The app may then offer the human to run that work in Orchestrator Cloud; the human decides, and ` + "`ao cloud advise`" + ` shows their answer as ` + "`lastRequest.outcome`" + `.
-- Never move sessions to the cloud yourself, never ask again after a dismissal, and do not suggest the cloud when advise does not recommend it. A worker the human moves to Orchestrator Cloud continues there and leaves ` + s.sessionsOwner + ` local sessions.
-
-`)
-	}
 	if s.links {
 		b.WriteString(strings.ReplaceAll(`## In-App Session Links
 
 - When referring the human to an Orchestrator-managed session in Chat or the Orchestrator terminal, include a clickable canonical link: `+"`"+`ao://sessions/{project-id}/{session-id}`+"`"+`.
-- Link the worker's original deliverable when it exists locally. Do not copy a worker's file into your own artifact directory. For a cloud-only file, including one created after a worker moved to Cloud, name the cloud session and file. Do not link it through the former local session.
+- Link the worker's original deliverable when it exists locally. Do not copy a worker's file into your own artifact directory.
 - Only link a local artifact if a worker attached it to a report or `+"`"+`ao artifact ls <session> --json`+"`"+` shows `+"`"+`registered: true`+"`"+` for that file. Use `+"`"+`ao://sessions/{project-id}/{session-id}/artifacts/{path}`+"`"+`, where `+"`"+`{session-id}`+"`"+` owns that directory (`+"`"+`artifacts/{session-id}/`+"`"+` under the Orchestrator data directory) and `+"`"+`{path}`+"`"+` is relative to it. Use the file name as the link text. Worker reports give artifact paths, not links; build the link only in what you tell the human.
 `+s.linkIDs+`
 - Percent-encode each ID and artifact path segment when necessary. Session and artifact links take no query strings, fragments, action routes, or path segments beyond these two forms; the place links below follow their own rules.

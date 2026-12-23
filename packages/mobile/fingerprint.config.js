@@ -23,9 +23,6 @@
 // Replacing the dance with an EAS file environment variable removes the need for
 // this entry; until then, leave it out.
 //
-// app.config.js loads the telemetry check only on production EAS builds, and SDK 58
-// hashes every file the config loads, so EAS and the publishing machine disagreed.
-//
 // The rule behind all of these: never let a fingerprint input differ between machines
 // or between the build state and the publish state.
 //
@@ -43,7 +40,6 @@ module.exports = {
 		"node_modules/@react-native-masked-view/masked-view/android/src/main/AndroidManifest.xml",
 		"eas.json",
 		".gitignore",
-		"scripts/check-production-telemetry.cjs",
 	],
 	sourceSkips: ["PackageJsonScriptsAll"],
 };

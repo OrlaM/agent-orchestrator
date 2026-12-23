@@ -5,7 +5,6 @@ import { useConnectedHosts } from "../hooks/useHostConnection";
 import { useRemoteHostWorkspacesQuery, useWorkspaceQuery } from "../hooks/useWorkspaceQuery";
 import { LOCAL_HOST, refKey } from "../lib/hosts";
 import { sessionNavigateTarget } from "../lib/navigate-to-session";
-import { recordManualWorkerOpen } from "../lib/session-management-telemetry";
 import { isArchivedSession } from "../lib/standalone-archive";
 import { useUiStore, type ArchiveModalRequest } from "../stores/ui-store";
 import { workerSessions, type WorkspaceSession, type WorkspaceSummary } from "../types/workspace";
@@ -54,7 +53,6 @@ function ArchiveModal({ open, request }: { open: boolean; request: ArchiveModalR
 
 	const markArchivePick = useTelemetrySurface("archive_modal", open, { choice: true });
 	const openSession = useCallback((session: WorkspaceSession) => {
-		if (session.kind === "worker") recordManualWorkerOpen(session.id, hostId);
 		markArchivePick();
 		void navigate(sessionNavigateTarget(session.workspaceId, session.id, hostId));
 	}, [hostId, markArchivePick, navigate]);

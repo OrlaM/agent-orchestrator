@@ -21,36 +21,23 @@ The agent writes the file to its artifacts folder and registers it with `ao arti
 ## Find artifacts
 
 - **In a session:** the inspector's **Artifacts** tab lists the session's artifacts once it has one. A turn that produced an artifact shows it as a preview card in the chat, and the board card shows the latest ones.
-- **Across sessions:** open **Artifacts** in the sidebar. Search by name, switch between gallery and list view, sort by last update or name, and filter by location (this machine, Cloud, or a remote machine), project, type, sharing, and owner. Pin an artifact to keep it at the top. **Recently opened** lists artifacts you opened, including ones other people shared with you.
+- **Across sessions:** open **Artifacts** in the sidebar. Search by name, switch between gallery and list view, sort by last update or name, and filter by project and type. Pin an artifact to keep it at the top. **Recently opened** lists artifacts you opened.
 
-To delete several at once, choose **Select**, pick the artifacts, then **Delete**. A deleted artifact that was published stops opening at its link.
+To delete several at once, choose **Select**, pick the artifacts, then **Delete**.
 
 ## Open and edit
 
 Open an artifact to see it in the viewer. HTML pages render on their own isolated origin, and links you click open in the session's Browser tab. Markdown, text, images, video, and PDF files open in the viewer with zoom and find.
 
-**Open in session** jumps to the session that made it. The artifact's menu offers **Publish**, **Show in** your file manager, **Open in browser**, **Copy contents** (or **Copy as Markdown**), **Download**, and **Delete artifact**. For your own Markdown and HTML files it also offers **Add to GitHub issue**. **Comments** lets you comment on part of a file and **Send to agent** delivers the thread to the agent that made it.
+**Open in session** jumps to the session that made it. The artifact's menu offers **Show in** your file manager, **Open in browser**, **Copy contents** (or **Copy as Markdown**), **Download**, and **Delete artifact**. For your own Markdown and HTML files it also offers **Add to GitHub issue**. **Comments** lets you comment on part of a file and **Send to agent** delivers the thread to the agent that made it.
 
-Orchestrator records a new version each time the agent edits or overwrites a registered file. Open **Version history** to view an earlier version, then choose **Restore this version** to bring it back. Renaming a registered file keeps its history and share link.
-
-## Publish a link
-
-Publishing needs you to be signed in to Orchestrator, and only the person who started the session can publish its files.
-
-1. Open the artifact's menu and choose **Publish**.
-2. The new link starts as **Only you**. Under general access, choose **Only people invited** and add people by email, or **Anyone with the link** to let anyone view it without signing in.
-3. After the file changes, choose **Republish** to update the link.
-4. Choose **Unpublish** to stop the link from working for everyone. Publishing again makes a new link.
-
-A published HTML page takes the images and other files it uses from its own folder; the share popover lists any it left out. Free plans limit how many links can be active at once. See [Cloud sessions: artifacts](/guides/cloud#artifacts) for what a shared page can include.
-
-An agent can publish a private link with `ao artifact share <path>` only when you ask for one. Only you can make it public or share it with people.
+Orchestrator records a new version each time the agent edits or overwrites a registered file. Open **Version history** to view an earlier version, then choose **Restore this version** to bring it back. Renaming a registered file keeps its history.
 
 ## Archive a session that has artifacts
 
 Archiving a session asks whether to **Also delete** its artifacts. Leave it unchecked to keep them: they stay on the Artifacts page after the session is archived, and stay there, view only, after an archived session is deleted for good. A kept artifact whose session is gone offers **Start a session with this** to continue from it.
 
-Checking **Also delete** removes the files and the other files in their folder, and stops their published links.
+Checking **Also delete** removes the files and the other files in their folder.
 
 ## From the CLI
 
@@ -60,9 +47,8 @@ ao artifact get <session-id> <path> -o -  # print one file
 ao artifact add report.html               # register a file (inside the session)
 ```
 
-Add `--host NAME` to read another machine's session, or `--host cloud` for an Orchestrator Cloud session. Run `ao artifact --help` for every subcommand.
+Run `ao artifact --help` for every subcommand.
 
 <Cards>
 	<Card title="Dashboard" href="/dashboard" description="Where the Artifacts page and tab sit in the app." />
-	<Card title="Cloud sessions" href="/guides/cloud#artifacts" description="How Cloud keeps and shares artifacts." />
 </Cards>

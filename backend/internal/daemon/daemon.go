@@ -44,7 +44,6 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/runtime/runtimeselect"
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/systemexec"
 	telemetryadapter "github.com/aoagents/agent-orchestrator/backend/internal/adapters/telemetry"
-	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/telemetry/policyauthority"
 	"github.com/aoagents/agent-orchestrator/backend/internal/agentlaunch"
 	"github.com/aoagents/agent-orchestrator/backend/internal/attachmentstore"
 	"github.com/aoagents/agent-orchestrator/backend/internal/attention"
@@ -69,8 +68,6 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/mcpserver"
 	"github.com/aoagents/agent-orchestrator/backend/internal/mobilebridge"
 	"github.com/aoagents/agent-orchestrator/backend/internal/notify"
-	"github.com/aoagents/agent-orchestrator/backend/internal/notifytelemetry"
-	"github.com/aoagents/agent-orchestrator/backend/internal/observe/failuretelemetry"
 	"github.com/aoagents/agent-orchestrator/backend/internal/observe/sentryobs"
 	usagepipeline "github.com/aoagents/agent-orchestrator/backend/internal/observe/usage"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
@@ -87,7 +84,6 @@ import (
 	awakesvc "github.com/aoagents/agent-orchestrator/backend/internal/service/awake"
 	browsersvc "github.com/aoagents/agent-orchestrator/backend/internal/service/browser"
 	chatsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/chat"
-	"github.com/aoagents/agent-orchestrator/backend/internal/service/cloudsuggest"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/computeruse"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/connectors"
 	devimportsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/devimport"
@@ -210,9 +206,10 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	if err != nil {
 		return err
 	}
-	cfg.Telemetry.AppVersion = telemetryAppVersion(cfg.Telemetry.AppVersion, buildVersion)
-	cfg.Telemetry.IsCI, cfg.Telemetry.IsContainer = telemetryadapter.DetectExecutionEnvironment()
-	// Children inherit os.Environ(); the export settings stay in cfg only.
+	appVersion := strings.TrimSpace(buildVersion)
+	if appVersion == "dev" {
+		appVersion = ""
+	}
 	config.ScrubTelemetryEnv()
 	// A daemon started from an AO shell tab must not pass that tab's marker to
 	// the agents it launches, or none of them would name itself to the daemon.
@@ -234,7 +231,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	if cfg.RunFilePath != "" {
 		logRoot = filepath.Dir(cfg.RunFilePath)
 	}
-	lifecycle := lifecyclelog.Open(logRoot, cfg.Telemetry.AppVersion)
+	lifecycle := lifecyclelog.Open(logRoot, appVersion)
 	startedAt := time.Now()
 	startFields := lifecyclelog.ProcessContext()
 	startFields["owner"] = os.Getenv("AO_OWNER")
@@ -363,67 +360,13 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		log.Warn("link a stable ao for sessions of this AppImage", "err", err)
 	}
 
-	// The app owns the user's "Share error events" choice and writes it to the
-	// policy file. It gates Sentry capture only: product telemetry answers to
-	// AO_TELEMETRY_EVENTS alone, as documented.
-	telemetryPolicy := policyauthority.New(filepath.Join(cfg.DataDir, policyauthority.FileName))
-	sentryobs.SetPolicyCheck(func(ctx context.Context) bool {
-		return telemetryPolicy.EventsAllowed(ctx, cfg.Telemetry.Events, cfg.Telemetry.EventsExplicit)
-	})
-	defer sentryobs.SetPolicyCheck(nil)
-	telemetrySink, telemetryIdentity, remoteTelemetryActive := newTelemetrySink(cfg, store, log)
-	configureUsageRecording(cfg, store, telemetryIdentity)
-	recordSlowWriteLocks(store, telemetrySink)
-	defer func() { _ = telemetrySink.Close(context.Background()) }()
-	var exportSuppressed func() bool
-	if telemetryIdentity != nil {
-		exportSuppressed = telemetryIdentity.ExportSuppressed
-	}
-	defer failuretelemetry.Install(telemetrySink, exportSuppressed)()
-	installID := ""
-	if telemetryIdentity != nil {
-		installID = telemetryIdentity.Snapshot().InstallID
-	}
-	// Initialize daemon Sentry once so a later policy opt-in works without a
-	// restart. The policy gate is checked before every capture. An unavailable
-	// install ID omits the tag without disabling error reporting.
-	if err := sentryobs.Init(sentryobs.Config{
-		DSN:         publishedSentryDSN(cfg.Telemetry.SentryDSN, cfg.Telemetry.AppVersion),
-		InstallID:   installID,
-		Release:     cfg.Telemetry.AppVersion,
-		Environment: sentryEnvironment(cfg.Telemetry.AppVersion),
-	}); err != nil {
-		log.Warn("daemon sentry disabled", "err", err)
-	}
-	defer sentryobs.Flush(2 * time.Second)
-	telemetrySink.Emit(context.Background(), ports.TelemetryEvent{
-		Name:       "ao.daemon.started",
-		Source:     "daemon",
-		OccurredAt: time.Now().UTC(),
-		Level:      ports.TelemetryLevelInfo,
-		Payload: map[string]any{
-			"port":  cfg.Port,
-			"agent": cfg.Agent,
-		},
-	})
-	emitInstallLifecycleEvents(cfg, telemetryIdentity, telemetrySink, storeHasPriorState(store), log)
+	telemetrySink := telemetryadapter.NoopSink{}
 
 	// signal.NotifyContext cancels ctx on SIGINT/SIGTERM, which drives the
 	// graceful shutdown inside Server.Run and stops the background goroutines.
 	ctx, stop, stopSignals := daemonShutdownContext()
 	defer stopSignals()
 	defer stop()
-	var usage *usageTelemetryFlusher
-	if remoteTelemetryActive && telemetryIdentity != nil {
-		usage = startUsageTelemetry(ctx, store, telemetrySink, telemetryIdentity, installMilestones(cfg), log)
-		defer func() {
-			flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			usage.flush(flushCtx, false)
-		}()
-	}
-	startGitHubLoginResolver(ctx, cfg, telemetryIdentity, log)
-	startHelperErrorDrain(ctx, cfg.DataDir, telemetryPolicy)
 	cdcPipe, err := startCDC(ctx, store, log)
 	if err != nil {
 		return err
@@ -452,10 +395,8 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	notifier := notificationsvc.New(notificationsvc.Deps{
 		Store: store, Publisher: notificationHub, Barrier: notificationBarrier, Logger: log,
 	})
-	cohort, hasCohort := telemetryadapter.ReadExperimentCohort(cfg.DataDir)
-	notificationTelemetry := notifytelemetry.New(telemetrySink, cohort, hasCohort)
 	desktopAttention := attention.NewTracker()
-	notificationWriter := notify.New(notify.Deps{Store: store, Publisher: notificationHub, Barrier: notificationBarrier, Telemetry: notificationTelemetry, Owner: func(ctx context.Context, id domain.SessionID) (domain.SessionID, string) {
+	notificationWriter := notify.New(notify.Deps{Store: store, Publisher: notificationHub, Barrier: notificationBarrier, Owner: func(ctx context.Context, id domain.SessionID) (domain.SessionID, string) {
 		rec, ok, err := store.GetSession(ctx, id)
 		for err == nil && ok && rec.Kind == domain.KindSubagent && rec.ParentSessionID != "" {
 			id = rec.ParentSessionID
@@ -510,23 +451,11 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		}
 		return rec.OwnerID, ""
 	})
-	hostClient := newHostClient()
-	webhooks.SetBotActive(func(ctx context.Context, keyID string) bool {
-		return botKeyActive(ctx, hostClient, cfg.CloudControlPlaneURL, hostIdentity.HostID, keyID, mobilebridge.Path(cfg.DataDir))
-	})
+	webhooks.SetBotActive(func(context.Context, string) bool { return false })
 	notificationWriter.OnRepeatedQuestion(webhooks.QuestionRepeated)
 	webhookEvents, stopWebhookEvents := notificationHub.Subscribe("")
 	lcStack := startLifecycle(ctx, cfg.DataDir, store, runtimeAdapter, lifecycleMessenger, notificationWriter, webhooks, telemetrySink, agents, log, cdcPipe.sessionChanges())
 	steps.done(stepLifecycleSetup)
-	// ao.sessions.ended joins the usage summaries through the same grouping IDs,
-	// which are scoped to the install and only minted while export is on.
-	lcStack.LCM.DeliveryTelemetry().SetInstallID(func() string {
-		if telemetryIdentity == nil || telemetryIdentity.OptedOut() || telemetryIdentity.ExportSuppressed() {
-			return ""
-		}
-		return telemetryIdentity.Snapshot().InstallID
-	})
-
 	// Wire the controller-facing session service over the same store + LCM, the
 	// selected runtime, routed git/scratch workspaces, the per-session agent
 	// resolver (AO_AGENT validated here for compatibility), and the agent
@@ -845,17 +774,10 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	lcStack.runtimeReaper.BindReviewers(reviewSvc.ReviewerObserver())
 	sessionSvc.SetOrchestratorMode(settingsSvc.OrchestratorMode)
 	sessionSvc.SetMoveNoter(chatSvc)
-	if usage != nil {
-		sessionSvc.SetUsageArchiveFlush(func(context.Context) { usage.requestArchiveFlush() })
-	}
 	sessionSvc.SetChatProviderPreserver(chatSvc.PreservesProviderOnRestart)
 	sessionSvc.SetRemoteHandoffNote(func(ctx context.Context, rec domain.SessionRecord, source string) (string, error) {
 		return chatSvc.MoveNote(ctx, rec, source, "", 0)
 	})
-	// Deferred after the sink's Close was registered, so the shutdown rollup is
-	// queued before the exporter drains.
-	sessionStates := startSessionStateTelemetry(ctx, store, telemetrySink, telemetryIdentity, sessionSvc, remoteTelemetryActive, log)
-	defer flushSessionStatesOnShutdown(sessionStates)
 	memoryReader := usagesvc.NewMemoryReader(usagesvc.MemoryReaderDeps{
 		Store: store, Runtime: runtimeAdapter, Reviewers: store, CacheTTL: 2 * time.Second,
 		ChatHostPID: func(id domain.SessionID) (int, bool) {
@@ -1082,7 +1004,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	if githubRepos != nil {
 		sessionSvc.SetGitHubRepositoryResolver(githubRepos)
 	}
-	projectSvc := projectsvc.NewWithDeps(projectsvc.Deps{Store: store, Sessions: sessionSvc, DefaultHarness: domain.AgentHarness(cfg.Agent), PreferredAgent: preferredProjectAgent(agentSvc), Telemetry: telemetrySink, Milestones: installMilestones(cfg), Logger: log, GitHubRepos: githubRepos, DataDir: cfg.DataDir, ProjectFiles: sessMgr, SupportsChat: chatDrivers.SupportsChat, OrchestratorMode: settingsSvc.LoadOrchestratorMode})
+	projectSvc := projectsvc.NewWithDeps(projectsvc.Deps{Store: store, Sessions: sessionSvc, DefaultHarness: domain.AgentHarness(cfg.Agent), PreferredAgent: preferredProjectAgent(agentSvc), Telemetry: telemetrySink, Logger: log, GitHubRepos: githubRepos, DataDir: cfg.DataDir, ProjectFiles: sessMgr, SupportsChat: chatDrivers.SupportsChat, OrchestratorMode: settingsSvc.LoadOrchestratorMode})
 	sessMgr.SetOwnedRootRepairer(projectSvc)
 	// Neither project creation nor session start saves an uninstalled fallback:
 	// when no launchable agent is found, empty roles stay empty so the next
@@ -1582,26 +1504,12 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	managedTunnel := func(res mobilebridge.CloudflaredResolution) controllers.TunnelController {
 		log.Info("mobile remote access available", "cloudflared", res.Path, "source", res.Source)
 		deps := mobilebridge.ManagedTunnelDeps{Binary: res.Path, PIDPath: tunnelPID, Log: log}
-		// A machine a signed-in device links gets a fixed address from AO
-		// Cloud; it needs the host identity that AO Cloud registered.
-		if cfg.CloudControlPlaneURL != "" && hostIdentity.HostID != "" {
-			deps.Fixed = mobilebridge.NewFixedTunnelSource(cfg.CloudControlPlaneURL, cfg.DataDir)
-			deps.HostID = hostIdentity.HostID
-		}
 		return mobilebridge.NewManagedTunnel(deps)
 	}
-	// Looked up again whenever the bridge is enabled, so a cloudflared installed
-	// since boot is picked up without restarting AO. Finding none on a machine
-	// an AO account links starts AO's own pinned download, and the connector
-	// starts once it lands. Any other machine waits for the desktop's Install,
-	// as before fixed addresses.
 	bs.ConnectorInstalling = systemInstall.CloudflaredInstalling
 	bs.ResolveTunnel = func() controllers.TunnelController {
 		res := mobilebridge.ResolveCloudflared(mobilebridge.LocalCloudflaredLookup(cfg.DataDir, systeminstall.PinnedCloudflared))
 		if res.NeedsInstall {
-			if st, err := mobilebridge.Load(bs.ConfigPath); err == nil && st.AccountTokenHash != "" {
-				systemInstall.DownloadCloudflaredInBackground(bs.ConnectorInstalled)
-			}
 			return nil
 		}
 		return managedTunnel(res)
@@ -1630,7 +1538,6 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	if pushDevices != nil && hostIdentity.HostID != "" {
 		dispatcher := push.NewDispatcher(notificationHub, pushDevices, push.NewExpoClient(os.Getenv("EXPO_ACCESS_TOKEN")), hostIdentity.HostID, log).
 			WithAttention(desktopAttention)
-		dispatcher.SetTelemetry(notificationTelemetry)
 		go func() {
 			defer sentryobs.RecoverBackground()
 			dispatcher.Run(ctx)
@@ -1676,7 +1583,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		ShareLinks:         sessionSvc.ShareLinks(),
 		HostID:             hostIdentity.HostID,
 		Endpoints:          bs,
-		HostUpdate:         hostupdate.New(cfg.Telemetry.AppVersion, cfg.DataDir, browserBroker),
+		HostUpdate:         hostupdate.New(appVersion, cfg.DataDir, browserBroker),
 		Agents:             agentSvc,
 		CodexAccounts:      agentSvc,
 		AgentAccounts:      freshAccountUsage{agentAccountSvc, usagePipeline},
@@ -1756,22 +1663,9 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		LatestMessages:     store,
 		SessionReads:       store,
 		Telemetry:          telemetrySink,
-		TelemetryIdentity:  telemetryIdentity,
-		LifetimeSessions:   store.LifetimeSessions,
-		LifetimeWork:       store.LifetimeWorkSessions,
-		DaemonVersion:      cfg.Telemetry.AppVersion,
-		UsageFlush: func(ctx context.Context) {
-			if usage != nil {
-				usage.flush(ctx, false)
-			}
-		},
-		SessionStateCounts: sessionStates.Counts,
-		SessionStatesQuit: func(ctx context.Context, method string, hidden bool) {
-			// The desktop stops waiting after 1 s; finish the send regardless.
-			sessionStates.Quit(context.WithoutCancel(ctx), method, hidden)
-		},
-		Mobile:      mc,
-		BrowserLive: browserLive,
+		DaemonVersion:      appVersion,
+		Mobile:             mc,
+		BrowserLive:        browserLive,
 		DevImport: devimportsvc.New(devimportsvc.Deps{
 			Store:         store,
 			TargetDataDir: cfg.DataDir,
@@ -1782,7 +1676,6 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		Browser:                  browserService,
 		BrowserChrome:            browserChrome,
 		Panes:                    paneBroker,
-		CloudSuggestions:         cloudsuggest.NewBroker(),
 		LinkPreview:              linkpreviewsvc.New(nil),
 		PRPreview:                prPreview,
 		SessionSearch:            sessionSearchSvc,
@@ -1871,10 +1764,6 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	if err := restoreMobileOnBoot(mobilebridge.Path(cfg.DataDir), bs); err != nil {
 		log.Warn("restore mobile and awake settings on boot failed", "err", err)
 	}
-	go func() {
-		defer sentryobs.RecoverBackground()
-		runRemoteHostAddressPublisher(ctx, bs, cfg.CloudControlPlaneURL, log)
-	}()
 
 	if usagePipeline != nil {
 		usageDone = usagePipeline.Start(ctx)
@@ -2208,17 +2097,6 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		log.Error("cdc pipeline shutdown", "err", err)
 	}
 	return runErr
-}
-
-func telemetryAppVersion(configured, buildVersion string) string {
-	if configured != "" {
-		return configured
-	}
-	buildVersion = strings.TrimSpace(buildVersion)
-	if buildVersion == "dev" {
-		return ""
-	}
-	return buildVersion
 }
 
 type reportSemanticSession interface {

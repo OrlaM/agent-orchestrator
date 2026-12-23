@@ -1,11 +1,3 @@
-/**
- * The in-app nudges as each surface reads them: what applies (rules.ts),
- * whether it may show now (ledger.ts), and the actions that dismiss it or
- * act on it, each reported (telemetry.ts). One surface owns each nudge, and
- * the promotional ones step aside while a cloud suggestion is on screen, so
- * at most one nudge shows at a time.
- */
-
 import { useEffect, useMemo } from "react";
 import { useCloudBilling } from "../../hooks/useCloudBilling";
 import { useCloudGate } from "../../hooks/useCloudGate";
@@ -14,7 +6,6 @@ import { useCloudProjectsQuery, useWorkspaceQuery } from "../../hooks/useWorkspa
 import { CLOUD_PROJECT_KIND } from "../../types/workspace";
 import { usePublicFreeCloud } from "../cloud-free";
 import { useCloudSession } from "../cloud-session";
-import { useCloudSuggestionsStore } from "../cloud-suggestions/store";
 import { nudgesConfig, type NudgesConfig } from "./config";
 import { mayShow, useNudgeLedger } from "./ledger";
 import { nearLimitNudge, paysSelfServe, planPausedNudge, tryCloudNudge, upgradeNudge, type NearLimitNudge, type NearLimitScope, type Nudge } from "./rules";
@@ -53,16 +44,6 @@ export function useNudgesConfig(options: { refreshMs?: number } = {}): { config:
 	const raw = billing.offering.org?.offering?.nudges;
 	const config = useMemo(() => (status === "authenticated" ? nudgesConfig(raw) : null), [raw, status]);
 	return { config, billing };
-}
-
-/**
- * A cloud suggestion is on screen with a nudge's pages: promotional nudges
- * wait. Only the sidebar's banner shows beside Home, Usage, Settings and New
- * chat; a chat card or session banner belongs to a session that is not in
- * view there, and the lid-closed row only draws in Settings > General.
- */
-function useSuggestionOnScreen(): boolean {
-	return useCloudSuggestionsStore((state) => state.visible.some((suggestion) => suggestion.surface === "session_list"));
 }
 
 /** Reports a nudge shown once per showing, when it is actually drawn. */
@@ -155,11 +136,10 @@ export function usePlanPausedNudge(
 export function useUpgradeNudge(surface: NudgeSurface): ShownNudge<NonNullable<ReturnType<typeof upgradeNudge>>> | null {
 	const { config, billing } = useNudgesConfig();
 	const tips = useNudgeLedger((state) => state.tipsEnabled);
-	const suggestionOnScreen = useSuggestionOnScreen();
 	const nudge = upgradeNudge(billing.data, config);
 	const id = nudge ? `upgrade:${billing.orgId}:${nudge.key}` : "";
 	const entry = useNudgeLedger((state) => (id ? state.entries[id] : undefined));
-	if (!nudge || !config || !tips || suggestionOnScreen || !mayShow(entry)) return null;
+	if (!nudge || !config || !tips || !mayShow(entry)) return null;
 	return shownNudge(nudge, id, surface, (shown) => {
 		const never = (entry?.dismissals ?? 0) + 1 >= UPGRADE_NEVER_AFTER;
 		reportNudgeDismissed(shown, surface, never ? "never" : "snooze");
@@ -182,7 +162,6 @@ export function useTryCloudNudge(): ShownNudge<NonNullable<ReturnType<typeof try
 	const signedIn = status === "authenticated";
 	const publicFree = usePublicFreeCloud();
 	const tips = useNudgeLedger((state) => state.tipsEnabled);
-	const suggestionOnScreen = useSuggestionOnScreen();
 	const entry = useNudgeLedger((state) => state.entries.try_cloud);
 	// Local tasks this install has, archived ones included: Try Cloud waits for a few.
 	const local = useWorkspaceQuery({ includeCloud: false, enabled: cloudEnabled });
@@ -202,7 +181,7 @@ export function useTryCloudNudge(): ShownNudge<NonNullable<ReturnType<typeof try
 		localTasks,
 	});
 	const caps = signedIn && config ? { maxShows: config.tryCloudMaxShows, gapDays: config.tryCloudGapDays } : SIGNED_OUT_TRY_CLOUD;
-	if (!nudge || !tips || suggestionOnScreen || !mayShow(entry, caps)) return null;
+	if (!nudge || !tips || !mayShow(entry, caps)) return null;
 	return shownNudge(nudge, "try_cloud", "new_chat", (shown) => {
 		reportNudgeDismissed(shown, "new_chat", "never");
 		useNudgeLedger.getState().dismiss("try_cloud");

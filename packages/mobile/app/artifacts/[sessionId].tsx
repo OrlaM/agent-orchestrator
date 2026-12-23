@@ -72,9 +72,6 @@ function SessionArtifactsContent() {
 	const openHistory = useCallback((artifact: SessionArtifact) => {
 		router.push({ pathname: "/sheets/artifact-history", params: { sessionId, path: artifact.path, name: artifact.name, hostId: routeHostId, origin: "gallery" } });
 	}, [routeHostId, router, sessionId]);
-	const openPublish = useCallback((artifact: SessionArtifact) => {
-		router.push({ pathname: "/artifact-share/[sessionId]", params: { sessionId, path: artifact.path, hostId: routeHostId } });
-	}, [routeHostId, router, sessionId]);
 
 	// Previews load only for cards on screen; FlatList wants these callbacks stable.
 	const [visiblePaths, setVisiblePaths] = useState<ReadonlySet<string>>(() => new Set());
@@ -89,11 +86,10 @@ function SessionArtifactsContent() {
 	const openCardMenu = useCallback((artifact: SessionArtifact) => {
 		openMenu(artifact, {
 			onOpen: () => open(artifact),
-			onPublish: () => openPublish(artifact),
 			onAsk: () => ask(artifact),
 			onHistory: () => openHistory(artifact),
 		});
-	}, [ask, open, openHistory, openMenu, openPublish]);
+	}, [ask, open, openHistory, openMenu]);
 	const now = useNow(MINUTE_MS);
 	const renderArtifactCard = useCallback(({ item }: { item: (typeof listedArtifacts)[number] }) => (
 		<View style={{ width: `${100 / columns}%`, paddingHorizontal: space.xs }}>

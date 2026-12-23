@@ -32,11 +32,21 @@ import { createConversationSaver, loadSavedConversation } from "./chat/savedConv
 import { resetSavedChatFakes, savedFileNames } from "./chat/savedConversations.fakes";
 import { resetSavedChatMachines } from "./chat/savedChatMachines";
 
-const host = { id: "h_one", name: "One", platform: "darwin", endpoints: [{ kind: "lan" as const, host: "host-one", port: 3011, secure: false }], token: "secret", lastConnected: 1, accountUserId: "user-a" };
+const host = { id: "h_one", name: "One", platform: "darwin", endpoints: [{ kind: "lan" as const, host: "host-one", port: 3011, secure: false }], token: "secret", lastConnected: 1 };
 beforeEach(() => { plain.clear(); secure.clear(); resetSavedChatFakes(); resetSavedChatMachines(); });
 
+it("ignores a previously linked machine and its cached credentials", async () => {
+	await saveHost({ ...host, accountUserId: "user-a" });
+	await saveConfig({ hostId: host.id, host: "host-one", httpPort: "3011", muxPort: "3011", password: host.token });
+	const { runtimeResolveDeps } = await import("./resolveConfig");
+	const connect = vi.fn();
+	expect(await resolveActiveConfig({ ...runtimeResolveDeps(), connect })).toBeNull();
+	expect(connect).not.toHaveBeenCalled();
+	expect(await loadHosts()).toEqual([]);
+});
+
 it("does not resurrect the last account host from cached connection data after sign-out", async () => {
-	await saveHost(host);
+	await saveHost({ ...host, accountUserId: "user-a" });
 	await saveConfig({ hostId: host.id, host: "host-one", httpPort: "3011", muxPort: "3011", password: host.token });
 	await forgetPairedHost(host, { ignoreAccount: false });
 	await migrateLegacyConfig();
@@ -45,7 +55,7 @@ it("does not resurrect the last account host from cached connection data after s
 });
 
 it("keeps another machine's cached connection when removing a stale account host", async () => {
-	await saveHost(host);
+	await saveHost({ ...host, accountUserId: "user-a" });
 	await saveHost({ ...host, id: "h_other", token: "other", accountUserId: undefined });
 	await saveConfig({ hostId: "h_other", host: "other-host", httpPort: "3011", muxPort: "3011", password: "other" });
 	await forgetPairedHost(host, { ignoreAccount: false });

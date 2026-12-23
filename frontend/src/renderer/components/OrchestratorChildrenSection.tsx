@@ -24,7 +24,6 @@ import {
 import { useOrchestratorChildren, type OrchestratorChildView } from "../hooks/useOrchestratorChildren";
 import { useWorkerActions } from "../hooks/useWorkerActions";
 import { prRepositoryFromUrl } from "../lib/pr-display";
-import { recordManualWorkerOpen } from "../lib/session-management-telemetry";
 import { captureRendererEvent } from "../lib/telemetry";
 import { cn } from "../lib/utils";
 import {
@@ -145,7 +144,6 @@ export function OrchestratorChildrenSection({ session }: { session: WorkspaceSes
 	const now = Date.now();
 
 	const openWorker = (child: OrchestratorChildView) => {
-		recordManualWorkerOpen(child.id);
 		void captureRendererEvent("ao.renderer.cloud_worker_opened", { has_pr: child.prs.length > 0 });
 		void navigate({
 			to: "/projects/$projectId/sessions/$sessionId",

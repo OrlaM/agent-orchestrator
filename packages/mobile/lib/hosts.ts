@@ -118,12 +118,12 @@ const newUnidentifiedKey = () => `${Date.now().toString(36)}-${Math.random().toS
 
 /** Every paired machine, most recently connected first. */
 export async function loadHosts(): Promise<Host[]> {
-	let stored = sortHosts(await readStored());
+	let stored = sortHosts((await readStored()).filter((host) => !host.accountUserId));
 	// A machine an older build saved without an id has no key yet: give it one
 	// that stays, so every read describes it the same way.
 	if (stored.some((h) => h.id === "" && !h.unidentifiedKey)) {
 		await mutateStored((current) => current.map((h) => h.id === "" && !h.unidentifiedKey ? { ...h, unidentifiedKey: newUnidentifiedKey() } : h));
-		stored = sortHosts(await readStored());
+		stored = sortHosts((await readStored()).filter((host) => !host.accountUserId));
 	}
 	// Taken with the list it describes, before the keystore reads below can
 	// let another save land.
@@ -236,6 +236,10 @@ export async function touchHost(id: string, at: number = Date.now()): Promise<vo
  * token in the keystore, and a later re-pair of the same machine would silently
  * resurrect it.
  */
+export async function hasSavedHosts(): Promise<boolean> {
+	return (await readStored()).length > 0;
+}
+
 /**
  * The machine the app is talking to.
  *
@@ -256,7 +260,7 @@ export async function activeHost(): Promise<Host | null> {
 /** The selected machine without opening the token store. Cleanup uses this so
  * a keychain read failure cannot prevent the user from forgetting a server. */
 export async function activeHostMetadata(): Promise<HostMetadata | null> {
-	const hosts = sortHosts(await readStored());
+	const hosts = sortHosts((await readStored()).filter((host) => !host.accountUserId));
 	if (hosts.length === 0) return null;
 	const selected = await AsyncStorage.getItem(ACTIVE_HOST_KEY);
 	return hosts.find((h) => h.id === selected) ?? hosts[0];
@@ -335,7 +339,7 @@ function legacyPassword(legacy: Record<string, unknown>): string {
 }
 
 export async function migrateLegacyConfig(): Promise<void> {
-	if ((await readStored()).length > 0) return;
+	if (await hasSavedHosts()) return;
 
 	let legacy: Record<string, unknown>;
 	try {

@@ -6,15 +6,6 @@ import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
 import * as Updates from "expo-updates";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { Alert, Linking, Platform, StyleSheet, View } from "react-native";
-import { cancelSignIn, getAccountState, signInToAccount, useAccountState, type Account } from "../../lib/account";
-import { AccountAvatar, accountName } from "../../lib/AccountAvatar";
-import { syncAccountHosts } from "../../lib/accountHosts";
-import { CloudPushRemovalError, useCloud } from "../../lib/cloud/CloudProvider";
-import { CLOUD_APPEARANCE, CLOUD_HOST_ID } from "../../lib/cloud/mapping";
-import { freeHourOffer } from "../../lib/cloud/plan";
-import { useCloudPlan } from "../../lib/cloud/planStore";
-import { useCloudPlanWatch } from "../../lib/cloud/useCloudPlanWatch";
-import { cloudSettingsStatus } from "../../lib/cloud/settingsStatus";
 import { formatVersionLine, type BuildInfo } from "../../lib/appInfo";
 import { bugReportClipboard, bugReportOpenUrl, bugReportUrl } from "../../lib/bugReport";
 import { isConfigured, type ServerConfig } from "../../lib/config";
@@ -35,7 +26,6 @@ import { openGitHub } from "../../lib/openGitHub";
 import { getPushStatus, openNotificationSettings, registerForPush, unregisterFromPush } from "../../lib/push";
 import { describePushToggle, describeRegisterFailure, type PushStatus } from "../../lib/pushStatus";
 import {
-	SettingsAccountRow,
 	SettingsButtonRow,
 	SettingsForm,
 	SettingsLinkRow,
@@ -71,9 +61,6 @@ import { useToast } from "../../lib/useToast";
 import { VERSION_FLOOR } from "../../lib/versionFloor";
 import { getThemeDefinition } from "../../../shared/theme/palettes";
 
-/** The account's photo, the size of a two-line row's leading image. */
-const ACCOUNT_AVATAR_SIZE = 36;
-
 // Light / Dark / System, in the desktop app's order and wording.
 const APPEARANCE_OPTIONS: readonly SettingsOption<ThemePreference>[] = (["light", "dark", "system"] as const).map((value) => ({ value, label: preferenceLabel(value) }));
 
@@ -90,36 +77,6 @@ export default function SettingsScreen() {
 	const toast = useToast();
 	const { show: showToast } = toast;
 	const [loaded, setLoaded] = useState(false);
-	const accountState = useAccountState();
-	// Each sign-in's machine sync belongs to that sign-in: a sign-out, or a
-	// later sign-in, leaves an earlier one's result behind.
-	const signInRun = useRef(0);
-	const signedOut = accountState.kind === "signed-out";
-	useEffect(() => { if (signedOut) signInRun.current++; }, [signedOut]);
-	const [signingOut, setSigningOut] = useState(false);
-	const cloud = useCloud();
-	const cloudPlan = useCloudPlan(cloud.client, cloud.status === "ready" ? cloud.org?.id : undefined);
-	const cloudFreeHour = freeHourOffer(cloudPlan?.summary);
-	// Read again while it is offered here, so an hour used elsewhere stops showing.
-	const pageFocused = useIsFocused();
-	useCloudPlanWatch(cloud.client, cloud.status === "ready" ? cloud.org?.id : undefined, pageFocused && Boolean(cloudFreeHour));
-	// Signed in (a token refresh under way changes nothing here), and the person
-	// shown: also the one whose session expired, or who is signing in again.
-	const account = accountState.kind === "signed-in" || accountState.kind === "refreshing" ? accountState.account : null;
-	const person: Account | undefined = account ?? ("account" in accountState ? accountState.account : undefined);
-	// Signing in, and on Android maybe back in the app while the browser still has it.
-	const signingIn = accountState.kind === "signing-in" && !accountState.waitingForBrowser;
-	const waitingForBrowser = accountState.kind === "signing-in" && !!accountState.waitingForBrowser;
-	const failed = accountState.kind === "sign-in-failed";
-	const expired = accountState.kind === "expired" || (signingIn && !!person);
-	// What the person's own row says and does while the account needs them:
-	// one row, never a second one repeating it.
-	const attention = !person ? null
-		: waitingForBrowser ? { status: { label: "Waiting for the browser", tone: "default" as const }, action: "Continue", onPress: () => signIn({ resume: true }) }
-		: failed ? { status: { label: "Sign-in didn't finish", tone: "bad" as const }, action: "Try again", onPress: () => signIn() }
-		: expired ? { status: { label: "Session expired", tone: "bad" as const }, action: "Sign in", onPress: () => signIn() }
-		: null;
-
 	useFocusEffect(useCallback(() => {
 		let current = true;
 		void Promise.all([loadHosts(), activeHost()]).then(([hosts, active]) => {
@@ -137,61 +94,6 @@ export default function SettingsScreen() {
 		const notice = takeEnvironmentNotice();
 		if (notice) showToast(notice);
 	}, [showToast]));
-
-	// The person's action is the sign-in alone. Bringing the account's machines
-	// over and reconnecting run behind it: an unreachable machine takes many
-	// seconds to give up on, and the store's periodic account sync tries again.
-	function signIn(options?: { resume?: boolean }) {
-		const run = ++signInRun.current;
-		void signInToAccount(options).then((value) => {
-			if (!value) return;
-			// Sign-out stays open meanwhile: a sync ending after it, or after
-			// another sign-in began, is dropped.
-			const stillSignedIn = () => {
-				const now = getAccountState();
-				return run === signInRun.current && (now.kind === "signed-in" || now.kind === "refreshing") && now.account.id === value.id;
-			};
-			void syncAccountHosts(value).then(async () => {
-				if (!stillSignedIn()) return;
-				const hosts = await loadHosts();
-				if (!stillSignedIn()) return;
-				setPairedHosts(hosts);
-				await reloadConfig();
-			}).catch(() => {});
-		}).catch((error: unknown) => {
-			Alert.alert("Could not sign in", error instanceof Error ? error.message : "Try again.");
-		});
-	}
-
-	function signOut(options?: { keepPush?: boolean }) {
-		setSigningOut(true);
-		// Through Orchestrator Cloud: it stops pushing to this phone before the
-		// account's token goes, then forgets the account's machines.
-		void cloud.signOut(options).then(async () => {
-			setPairedHosts(await loadHosts());
-			void reloadConfig().catch(() => {});
-		}).catch((error: unknown) => {
-			// Signing out anyway leaves the account's notifications coming until
-			// the phone signs in again, so it is the person's call.
-			if (error instanceof CloudPushRemovalError && error.expired) {
-				Alert.alert("Sign in to turn off notifications", "Your session expired, so Orchestrator Cloud can't be told to stop this account's notifications on this phone.", [
-					{ text: "Cancel", style: "cancel" },
-					{ text: "Sign in again", onPress: () => signIn() },
-					{ text: "Sign out anyway", style: "destructive", onPress: () => signOut({ keepPush: true }) },
-				]);
-				return;
-			}
-			if (error instanceof CloudPushRemovalError) {
-				Alert.alert("Couldn't turn off Cloud notifications", "This phone may keep getting this account's notifications until you sign in again.", [
-					{ text: "Cancel", style: "cancel" },
-					{ text: "Try again", onPress: () => signOut() },
-					{ text: "Sign out anyway", style: "destructive", onPress: () => signOut({ keepPush: true }) },
-				]);
-				return;
-			}
-			Alert.alert("Could not sign out", "Try again.");
-		}).finally(() => setSigningOut(false));
-	}
 
 	if (!loaded) {
 		return (
@@ -227,43 +129,6 @@ export default function SettingsScreen() {
 		<View style={[styles.screen, { backgroundColor: t.bgBase }]} collapsable={false}>
 			<StackRootBack />
 			<SettingsForm testID="settings-form">
-				{/* First: signed out, it is how this phone gets its machines; signed
-				    in, who it is, as the desktop's account row shows them. */}
-				<SettingsSection title="Account">
-					{person ? (
-						// WorkOS ended the session: the person and their machines stay, and
-						// their row says so and is the way back (one row, not two).
-						<SettingsAccountRow
-							name={accountName(person)}
-							email={person.name ? person.email : undefined}
-							avatar={<AccountAvatar account={person} size={ACCOUNT_AVATAR_SIZE} />}
-							status={attention?.status}
-							action={attention?.action}
-							onPress={attention?.onPress}
-							loading={signingOut || (expired && signingIn)}
-							testID="settings-account"
-						/>
-					) : !waitingForBrowser && !failed ? (
-						<SettingsButtonRow icon="account" label="Sign in to Orchestrator" loading={accountState.kind === "loading" || signingIn} onPress={() => signIn()} testID="settings-sign-in" />
-					) : null}
-					{/* A first sign-in (no person to show yet) still open in the browser, or
-					    one that didn't finish: the rows that continue or retry it. */}
-					{!person && waitingForBrowser ? (
-						<SettingsButtonRow icon="openExternal" label="Continue signing in" onPress={() => signIn({ resume: true })} testID="settings-continue-sign-in" />
-					) : null}
-					{!person && failed ? (
-						<SettingsButtonRow icon="account" label="Sign-in didn't finish" value="Try again" tone="bad" onPress={() => signIn()} testID="settings-sign-in-retry" />
-					) : null}
-					{/* Back in the app with the sign-in still open in the browser (an email
-					    code to read): it finishes when the browser returns, or is cancelled. */}
-					{waitingForBrowser ? (
-						<SettingsButtonRow icon="cancel" label="Cancel sign-in" onPress={() => { void cancelSignIn(); }} testID="settings-cancel-sign-in" />
-					) : null}
-					{person ? (
-						<SettingsButtonRow icon="signOut" label="Sign out" destructive disabled={signingIn || waitingForBrowser || signingOut} onPress={() => confirmSignOut(() => signOut())} testID="settings-sign-out" />
-					) : null}
-				</SettingsSection>
-
 				{/* Each machine once, as the row that opens its page: testing it,
 				    making it the default, reconnecting, editing and forgetting are
 				    all there. */}
@@ -296,17 +161,6 @@ export default function SettingsScreen() {
 							value={machineStatus.label}
 							tone={machineStatusTone(machineStatus.tone)}
 							testID="settings-machine-current"
-						/>
-					) : null}
-					{/* Orchestrator Cloud, while signed in: the account's own machine,
-					    after the paired ones and before the actions. Its page holds
-					    the organization, coding agents and GitHub access. */}
-					{account && cloud.status !== "signed-out" ? (
-						<MachineRow
-							host={{ id: CLOUD_HOST_ID, name: "Orchestrator Cloud", appearance: CLOUD_APPEARANCE }}
-							status={cloudSettingsStatus(cloud, cloudFreeHour)}
-							isDefault={false}
-							onPress={() => router.push("/settings/cloud")}
 						/>
 					) : null}
 					{/* The fix for a default machine whose saved address or password
@@ -360,26 +214,6 @@ export default function SettingsScreen() {
 	);
 }
 
-/**
- * Signing out forgets every machine the account synced to this phone, so it
- * asks first, the way the system confirms any destructive step.
- */
-function confirmSignOut(signOut: () => void) {
-	Alert.alert(
-		"Sign out?",
-		"Machines synced from your account will be removed from this phone.",
-		[
-			{ text: "Cancel", style: "cancel" },
-			{ text: "Sign out", style: "destructive", onPress: signOut },
-		],
-		{ cancelable: true },
-	);
-}
-
-/**
- * Light, dark or follow the system: iOS's menu picker, and Material's
- * segmented buttons on Android, its single-select case.
- */
 function AppearanceRow() {
 	const { preference, setPreference } = useThemeState();
 	return (

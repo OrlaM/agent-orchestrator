@@ -80,7 +80,6 @@ import {
 import { useNavigateToSession } from "../lib/navigate-to-session";
 import { captureRendererEvent } from "../lib/telemetry";
 import { captureTopbarAction } from "../lib/topbar-telemetry";
-import { recordManualWorkerOpen } from "../lib/session-management-telemetry";
 import { cn } from "../lib/utils";
 import { useNotificationsRevampEnabled } from "../lib/notifications-revamp";
 import { useEdgeFadeRef } from "../hooks/useEdgeFade";
@@ -237,7 +236,6 @@ function useNotificationTargetNavigation() {
 		(notification: NotificationDTO, hostId: HostId = LOCAL_HOST, channel: NotificationOpenChannel = "in_app") => {
 			const sessionId = notification.target.sessionId || notification.sessionId;
 			if (!sessionId) return;
-			recordManualWorkerOpen(sessionId);
 			void captureRendererEvent("ao.notifications.opened", notificationOpenedProperties(notification, "session", channel, hostId === LOCAL_HOST));
 			navigateToSession(notification.projectId, sessionId, hostId);
 		},
@@ -570,7 +568,6 @@ export function NotificationRuntime() {
 			// Without a project there is nowhere to go, so the card only announces it.
 			const { sessionId: cloudSessionId, projectId: cloudProjectId } = notification;
 			if (!watched) showNotificationToast({ ...notification, id }, cloudSessionId && cloudProjectId ? () => {
-				recordManualWorkerOpen(cloudSessionId);
 				void captureRendererEvent("ao.notifications.opened", { target: "session" });
 				navigateToSessionRef.current(cloudProjectId, cloudSessionId);
 			} : undefined);
@@ -584,7 +581,6 @@ export function NotificationRuntime() {
 				const notification = shownCloudNotifications.current.get(id) ??
 					cloudItemsRef.current.find((item) => item.id === notificationId);
 				if (notification?.sessionId && notification.projectId) {
-					recordManualWorkerOpen(notification.sessionId);
 					void captureRendererEvent("ao.notifications.opened", { target: "session" });
 					navigateToSession(notification.projectId, notification.sessionId);
 				}
@@ -930,7 +926,6 @@ export function NotificationCenter({ className, placement = "topbar", size = "ic
 	// Cloud sessions live in the same workspace tree as local ones, keyed by
 	// their cloud project, so they open through the same session route.
 	const openCloudSession = useCallback((projectId: string, sessionId: string) => {
-		recordManualWorkerOpen(sessionId);
 		void captureRendererEvent("ao.notifications.opened", { target: "session" });
 		navigateToSession(projectId, sessionId);
 	}, [navigateToSession]);

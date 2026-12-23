@@ -92,9 +92,6 @@ func (a *authState) authenticate(tok string, pairing bool) (credential requestsc
 		}
 		return requestscope.Credential{Kind: requestscope.CredentialPassword}, true, false
 	}
-	if mobilebridge.PasswordMatches(a.accountHash(), tok) {
-		return requestscope.Credential{Kind: requestscope.CredentialAccount}, true, false
-	}
 	if a.devices != nil {
 		if device, found := a.devices.Match(tok); found {
 			return requestscope.Credential{Kind: requestscope.CredentialDevice, DeviceID: device.ID}, true, false
