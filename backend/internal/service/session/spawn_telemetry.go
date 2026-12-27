@@ -7,7 +7,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
-	"github.com/aoagents/agent-orchestrator/backend/internal/observe/sentryobs"
+	"github.com/aoagents/agent-orchestrator/backend/internal/observe/faults"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
 	"github.com/aoagents/agent-orchestrator/backend/internal/telemetrymeta"
@@ -81,14 +81,14 @@ type callerInputError struct{ cause error }
 
 func (e callerInputError) Error() string {
 	if e.cause == nil {
-		return sentryobs.ErrCallerInput.Error()
+		return faults.ErrCallerInput.Error()
 	}
 	return e.cause.Error()
 }
 
 func (e callerInputError) Unwrap() []error {
 	if e.cause == nil {
-		return []error{sentryobs.ErrCallerInput}
+		return []error{faults.ErrCallerInput}
 	}
-	return []error{sentryobs.ErrCallerInput, e.cause}
+	return []error{faults.ErrCallerInput, e.cause}
 }

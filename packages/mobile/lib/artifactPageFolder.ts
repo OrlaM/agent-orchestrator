@@ -1,6 +1,6 @@
 import { Directory, File, Paths } from "expo-file-system";
 import { useEffect, useRef, useState } from "react";
-import { inlineArtifactPage, LOCAL_PAGE_LIMITS, type ArtifactAssetLoader } from "./artifactPageInliner";
+import { inlineArtifactPage, offlineArtifactHtml, LOCAL_PAGE_LIMITS, type ArtifactAssetLoader } from "./artifactPageInliner";
 import { localAssetName, manifestStamps, MAX_PAGE_FOLDERS_BYTES, PAGE_FOLDERS_DIRECTORY, PAGE_MANIFEST, pageFolderEntry, pageManifestCurrent, parsePageManifest, STAMP_PREFIX, type PageManifest } from "./artifactPageFolderModel";
 import { artifactCacheEvictions, type CachedArtifactFile } from "./artifacts";
 import type { ArtifactsBackend } from "./artifactsBackend";
@@ -304,8 +304,9 @@ function prune(parent: Directory, keep: { prefix: string; name: string }): void 
  * is never rewritten under it). Undefined when the folder has gone (the OS
  * cleared the cache): the caller builds the page again.
  */
-export function localPageFile(page: LocalPage, html: string): string | undefined {
+export function localPageFile(page: LocalPage, raw: string): string | undefined {
 	try {
+		const html = offlineArtifactHtml(raw);
 		const folder = new Directory(page.folder);
 		if (!folder.exists) return undefined;
 		const { name } = pageFolderEntry("", "", "view", html);

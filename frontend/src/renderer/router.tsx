@@ -4,7 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { DaemonStartupLoader } from "./components/DaemonStartupLoader";
 import { dismissHoverCards } from "./components/ui/hover-card";
 import { routeTree } from "./routeTree.gen";
-import { reportRouteError, isRouteCancellation } from "./components/RouteErrorCapture";
+import { isRouteCancellation } from "./components/RouteErrorCapture";
 import { useUiStore } from "./stores/ui-store";
 
 export function AppPendingFallback() {
@@ -36,7 +36,6 @@ export function createAppRouter(queryClient: QueryClient) {
 		history: createHashHistory(),
 		routeTree,
 		context: { queryClient },
-		defaultOnCatch: reportRouteError,
 		defaultPreload: "intent",
 		// Parent route loaders probe the daemon before ShellLayout can mount.
 		// Render the same viewport-wide startup screen during that gap so the

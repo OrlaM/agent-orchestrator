@@ -11,7 +11,6 @@ import {
 } from "./optimistic-session-kills";
 import { apiClient } from "../lib/api-client";
 import { evictArtifactFramesForSession } from "../lib/artifact-frame-cache";
-import { captureRendererEvent } from "../lib/telemetry";
 import { createRendererCloudCpClient } from "./useCloudCp";
 import { useTranslation } from "react-i18next";
 import { settingsQueryKey, type Settings } from "./useSettings";
@@ -191,7 +190,6 @@ export function useTerminateSession(options: TerminateSessionOptions = {}) {
 		},
 		onSuccess: async ({ artifactsDeleted, linksLive }, session) => {
 			useUiStore.getState().resetFilesSelection(sessionUiKey(session.id, session.hostId));
-			void captureRendererEvent("ao.sessions.killed", { project_id: session.workspaceId });
 			// The archive stands either way. A failed delete, or a host whose daemon
 			// predates the option, leaves the files on disk, so say so.
 			if (session.deleteArtifacts && !artifactsDeleted) {
@@ -211,7 +209,6 @@ export function useTerminateSession(options: TerminateSessionOptions = {}) {
 			options.onSuccess?.(session);
 		},
 		onError: (_error, session, context) => {
-			void captureRendererEvent("ao.sessions.kill_failed", { project_id: session.workspaceId });
 			// Restore the pre-mutation snapshots so a failed kill un-archives the card
 			// rather than leaving it wrongly terminated.
 			clearOptimisticSessionKill(session.id, session.hostId);

@@ -1,6 +1,4 @@
 import { clearConfig } from "./config";
-import { loadAccount } from "./account";
-import { ignoreAccountHost } from "./accountHostPreferences";
 import { activeHostMetadata, removeHost, type HostMetadata } from "./hosts";
 import { clearOnboardingSkipped } from "./onboardingStore";
 import { retryPendingUnpairs, unpairFromServer } from "./push";
@@ -12,14 +10,9 @@ import { forgetSavedConversations } from "./chat/savedConversations";
 import { forgetMachineState } from "./forgetLocalState";
 
 /** Forget one saved machine without disturbing the currently selected machine. */
-export async function forgetPairedHost(host: HostMetadata, options?: { ignoreAccount?: boolean }): Promise<void> {
+export async function forgetPairedHost(host: HostMetadata): Promise<void> {
 	// Do not erase the only credential if durable remote cleanup cannot be saved.
 	await unpairFromServer(host);
-	if (options?.ignoreAccount !== false) {
-		const account = await loadAccount();
-		const accountId = account?.id ?? host.accountUserId;
-		if (accountId) await ignoreAccountHost(accountId, host.id);
-	}
 
 	forgetRememberedTurnOptions();
 	forgetRememberedChatSkills();
@@ -56,12 +49,6 @@ export async function forgetServer(target?: HostMetadata): Promise<void> {
 		}
 	}
 	await unpairFromServer(host);
-	if (host) {
-		const account = await loadAccount();
-		const accountId = account?.id ?? host.accountUserId;
-		if (accountId) await ignoreAccountHost(accountId, host.id);
-	}
-
 	// Each local deletion is independent. A rejected SecureStore operation must
 	// not prevent the config, event cursor, or onboarding flag from being
 	// cleared; otherwise "forget" can leave a partially paired phone behind.

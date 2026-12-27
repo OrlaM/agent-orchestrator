@@ -2773,9 +2773,6 @@ func (c *SessionsController) send(w http.ResponseWriter, r *http.Request) {
 		writeAttachmentWriteError(w, r, err)
 		return
 	}
-	if recorder, ok := c.Svc.(UserMessageRecorder); ok {
-		recordUserMessage(r.Context(), recorder, sessionID(r), in.SenderSessionID, false)
-	}
 	response := SendSessionMessageResponse{OK: true, SessionID: sessionID(r), Message: message}
 	if rec, getErr := c.Svc.GetRecord(r.Context(), sessionID(r)); getErr == nil {
 		response.URL = sessionLinkURL(c.HostID, rec.ProjectID, rec.ID)

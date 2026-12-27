@@ -242,6 +242,20 @@ func TestUseTailscaleOffWhileOffLeavesALANOnlyComputerAlone(t *testing.T) {
 	}
 }
 
+func TestTailscaleOffRestoresLANOnly(t *testing.T) {
+	lab := newTailscaleLab(t)
+	if _, err := lab.bridge.EnableLANOnly(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lab.bridge.SetUseTailscale(true); err != nil {
+		t.Fatal(err)
+	}
+	res, err := lab.bridge.SetUseTailscale(false)
+	if err != nil || !res.NoPublicTunnel || lab.tunnel.startedOn != 0 {
+		t.Fatalf("unexpected public tunnel: port=%d err=%v", lab.tunnel.startedOn, err)
+	}
+}
+
 func TestUseTailscaleOffBringsTheTunnelBack(t *testing.T) {
 	lab := newTailscaleLab(t)
 	if _, err := lab.bridge.Enable(); err != nil {

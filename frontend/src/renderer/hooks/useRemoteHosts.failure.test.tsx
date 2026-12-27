@@ -17,7 +17,6 @@ const mocks = vi.hoisted(() => {
 vi.mock("../lib/bridge", () => ({ aoBridge: { remotes: mocks.remotes } }));
 vi.mock("../lib/cloud-session", () => ({ useCloudSession: () => ({ status: "authenticated", session: { user: { id: "acct" } } }) }));
 vi.mock("./useSettings", () => ({ useSettings: () => ({ settings: { cloudControlPlaneUrl: "https://cloud.example.test" } }) }));
-vi.mock("../lib/telemetry", () => ({ captureRendererEvent: vi.fn() }));
 
 import { connectErrorMessage, useRemoteHosts } from "./useRemoteHosts";
 import { useUiStore } from "../stores/ui-store";

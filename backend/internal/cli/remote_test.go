@@ -171,7 +171,7 @@ func TestRemoteCLITunnelRefusesLoopbackOnlyListener(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	writeRunFileFor(t, cfg, srv)
-	_, _, err := executeCLI(t, Deps{ProcessAlive: func(int) bool { return true }}, "remote", "on", "--lan")
+	_, _, err := executeCLI(t, Deps{ProcessAlive: func(int) bool { return true }}, "remote", "on", "--tunnel", "--lan")
 	if err == nil || !strings.Contains(err.Error(), "ao remote off") {
 		t.Fatalf("wrong-mode CLI error = %v, want disable-first guidance", err)
 	}
@@ -185,7 +185,7 @@ func TestRemoteCLITunnelExistingListenerKeepsPassword(t *testing.T) {
 	// one in progress is reported as on its way.
 	for installing, want := range map[bool]string{
 		true:  "Tunnel: downloading cloudflared",
-		false: "Tunnel unavailable: install cloudflared, then rerun `ao remote on`",
+		false: "Tunnel unavailable: install cloudflared, then rerun `ao remote on --tunnel`",
 	} {
 		t.Run(fmt.Sprint(installing), func(t *testing.T) {
 			cfg := setConfigEnv(t)
@@ -282,6 +282,10 @@ func TestRemoteCLIRejectsArgsAndPreservesDaemonError(t *testing.T) {
 func TestRemoteCLIHeadlessStartupHint(t *testing.T) {
 	setConfigEnv(t)
 	_, _, err := executeCLI(t, Deps{}, "remote", "on")
+	if err == nil || !strings.Contains(err.Error(), "--tunnel") {
+		t.Fatalf("expected an explicit transport choice, got %v", err)
+	}
+	_, _, err = executeCLI(t, Deps{}, "remote", "on", "--tunnel")
 	if err == nil || !strings.Contains(hintFor(err), "ao daemon") {
 		t.Fatalf("missing daemon error = %v, want headless startup hint", err)
 	}

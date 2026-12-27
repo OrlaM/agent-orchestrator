@@ -3,13 +3,15 @@ title: Installation
 description: Install the Orchestrator desktop app or the CLI only, and connect your coding tools.
 ---
 
-For the latest stable desktop build, start at the [official Orchestrator download page](https://orchestrator.inc/download/). It also lists nightly builds and the mobile apps. If you want a direct desktop package, choose one below:
+Build from the source checkout for this fork. The downloads and packages on this page install upstream versions.
+
+For the latest upstream desktop build, start at the [official Orchestrator download page](https://orchestrator.inc/download/). It also lists nightly builds and the mobile apps. If you want a direct desktop package, choose one below:
 
 <InstallDownloads />
 
 On your phone, install [Orchestrator Mobile for iPhone or iPad](https://apps.apple.com/app/ao-mobile/id6792552173) or [Orchestrator Mobile for Android](https://play.google.com/store/apps/details?id=aoagents.dev). Then use [Connect Mobile](/configuration/remote-access) in the desktop app to pair it.
 
-The desktop app is the recommended install. It runs the local daemon, needs no global `ao` command, and checks for updates on launch and while it is running. To change how it updates, open **Settings → Updates**: **Automatic updates** downloads updates in the background and installs them when you quit, **Updates channel** chooses Stable, Release Candidate, or Nightly, and **Check for updates** checks now.
+The desktop app runs the local daemon. This fork disables automatic app updates. Build from a newer revision of the fork to upgrade.
 
 <span id="install-the-cli-only" />
 ## Install the CLI only
@@ -52,7 +54,7 @@ On Windows, use winget:
 winget install --id OrchestratorInc.AgentOrchestrator -e
 ```
 
-The desktop app normally updates itself. To refresh a package-manager install, upgrade it the same way:
+To refresh an upstream package-manager install, upgrade it the same way.
 
 ```bash
 brew upgrade --cask agent-orchestrator

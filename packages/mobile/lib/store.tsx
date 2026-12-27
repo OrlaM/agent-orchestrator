@@ -41,8 +41,6 @@ import type { Endpoint } from "./endpoints";
 import { activeHost, loadHosts, sameHostConnections, setActiveHost, updateHostEndpoints, type Host } from "./hosts";
 import { createLaunchConnect } from "./launchConnect";
 import { knowsRemoteAddress, learnRemoteAddress, LEARN_REMOTE_EVERY_MS, LEARN_REMOTE_FOR_MS } from "./learnRemoteAddress";
-import { loadAccount } from "./account";
-import { cancelAccountHostSync, syncAccountHosts } from "./accountHosts";
 import { RE_RACE_COOLDOWN_MS, recoveryDelayMs, shouldReRace } from "./reRace";
 import { shouldRaceForUpgrade, UPGRADE_RACE_CHECK_MS } from "./upgradeRace";
 import { pollResultIsCurrent, sameServerConfig } from "./sameConfig";
@@ -69,8 +67,6 @@ import { primeInstallId } from "./installId";
 import { collectPRs } from "./prView";
 import { rememberLastProject } from "./lastProject";
 import { ALL_PROJECTS, NO_PROJECTS_KNOWN, STANDALONE_PROJECT, projectsForMachine, resolveActiveProject, retainProjects, sessionRowsForMachine, type KnownProjects } from "./projectFilter";
-import { MOBILE_EVENTS } from "./telemetry/events";
-import { mobileTelemetry, trackFeature } from "./telemetry/runtime";
 import { useConversationEventTransport } from "./chat/conversationEvents";
 import { commitHostSwitch, hostRouteMatches, promotableHostConfig } from "./hostRoute";
 import { emptyHostSnapshot, useOtherHosts, type HostSnapshot } from "./otherHosts";
@@ -78,7 +74,6 @@ import { sameArchiveSummary, type ArchiveSummary } from "./archive/archiveSummar
 import { createHostedRowsCache, type HostedOrchestrator, type HostedProject, type HostedSession } from "./hostedRows";
 import { reconcileRows } from "./rowSharing";
 import { machineAppearance } from "./machineAppearance";
-import { createResumeTimer } from "./resumeTiming";
 import { createConnectionWaiters, MachineUnreachableError, nextReach, reachConnection, reachIsLoading, UNKNOWN_REACH, type MachineReach, type ReachEvent } from "./machineConnection";
 import { useCloud } from "./cloud/CloudProvider";
 import { CLOUD_HOST_ID, CLOUD_HOST_NAME, createCloudEnvironment, isCloudHost, type CloudEnvironment } from "./cloud/mapping";
@@ -704,18 +699,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 	const resumedRef = useRef(false);
 	// The verified route in use when the app left the foreground, and when it
 	// left. The return checks that route on its own beside the race (see
-	// reloadConfig's `resumeFrom`), and times the return (resumeTiming.ts).
+	// reloadConfig's `resumeFrom`).
 	const resumeRouteRef = useRef<ServerConfig | null>(null);
-	const backgroundedAtRef = useRef<number | null>(null);
 	// The resolution of the race a return (or the launch) started, while it runs.
 	const resumeRaceRef = useRef(0);
 	// Whether the launch has asked its stored route; only the first look does.
 	const launchRouteAsked = useRef(false);
-	const [resumeTimer] = useState(() => createResumeTimer({
-		now: Date.now,
-		capture: (props) => { mobileTelemetry()?.capture(MOBILE_EVENTS.resumeTimed, props); },
-	}));
-
 	const reloadConfig = useCallback(async (options?: ConnectOptions, resumeFrom?: ServerConfig | null): Promise<ServerConfig | null> => {
 		if (!mountedRef.current) return null;
 		const resolution = ++configResolution.current;
@@ -764,7 +753,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 				// for the previous one is now its own runner's to settle (the waits
 				// are shared with useOtherHosts), or fails if it was forgotten.
 				moveReach("reset");
-				resumeTimer.cancel();
 			}
 			if (selected) {
 				attemptedHostId = selected.id;
@@ -804,7 +792,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 					// Set with the config so the poll starts once, not again when the
 					// race's `finally` marks the resolution done.
 					setConfigResolved(true);
-					resumeTimer.connected(selected.id, "previous", route.endpointKind);
 					return route;
 				});
 			}
@@ -852,11 +839,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 				settled = true;
 				moveReach("unanswered");
 				connectionWaiters.reject(selected.id, new MachineUnreachableError(selected.name));
-				resumeTimer.unreachable(selected.id);
 			} else if (selected) {
 				settled = true;
 				moveReach("routed");
-				resumeTimer.connected(selected.id, "raced", c?.endpointKind);
 			}
 		// Keep the previous object when the endpoint has not actually changed.
 		// Resolution builds a fresh one every time, and the live conversation
@@ -900,7 +885,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 			moveReach("unanswered");
 			if (attemptedHostId) {
 				connectionWaiters.reject(attemptedHostId, new AoError("HOST_INCOMPATIBLE", cause.message, { cause }));
-				resumeTimer.unreachable(attemptedHostId);
 			}
 			return null;
 		} finally {
@@ -909,7 +893,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 				if (attemptedHostId && !settled) {
 					moveReach("unanswered");
 					connectionWaiters.reject(attemptedHostId, new MachineUnreachableError());
-					resumeTimer.unreachable(attemptedHostId);
 				}
 				setConfigResolved(true);
 				// An unreachable selected host must not hide other paired hosts.
@@ -919,7 +902,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 				}
 			}
 		}
-	}, [recordLink, moveReach, connectionWaiters, resumeTimer]);
+	}, [recordLink, moveReach, connectionWaiters]);
 
 	useEffect(() => {
 		const sub = RNAppState.addEventListener("change", (state) => {
@@ -932,7 +915,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 				// written now (see boardSnapshot).
 				void boardSaver.flush();
 				primaryLoadRef.current?.controller.abort();
-				cancelAccountHostSync();
 				// A LAN address can point at a different machine when the phone wakes,
 				// so the verified connection goes and resume races again. The machine
 				// does not: `machine` stays put, so its rows and every screen keyed on
@@ -942,8 +924,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 				// never used before it answers as this machine.
 				const route = cfgRef.current;
 				resumeRouteRef.current = route && isConfigured(route) && route.hostId && route.hostId === selectedHostIdRef.current ? route : null;
-				backgroundedAtRef.current = Date.now();
-				resumeTimer.backgrounded();
 				promotedConfigRef.current = null;
 				cfgRef.current = null;
 				setConfig(null);
@@ -959,17 +939,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 				resetLink();
 				const previous = resumeRouteRef.current;
 				resumeRouteRef.current = null;
-				const selected = selectedHostIdRef.current;
-				if (selected) {
-					const awayMs = backgroundedAtRef.current === null ? 0 : Date.now() - backgroundedAtRef.current;
-					resumeTimer.start(selected, { awayMs, hadPreviousRoute: previous !== null });
-				}
 				void reloadConfig(undefined, previous);
 			}
 			setAppActive(active);
 		});
 		return () => sub.remove();
-	}, [reloadConfig, resetLink, resumeTimer]);
+	}, [reloadConfig, resetLink]);
 
 	// Anything waiting for the selected machine goes once the race verifies a route.
 	useEffect(() => {
@@ -1069,34 +1044,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		void reloadConfig();
 	}, [reloadConfig]);
-
-	useEffect(() => {
-		if (!appActive) return;
-		let current = true;
-		const sync = () => {
-			void loadAccount().then(async (account) => {
-				if (!current || !account) return;
-				const previousSelected = await activeHost();
-				await syncAccountHosts(account);
-				if (!current) return;
-				const hosts = await loadHosts();
-				if (!current) return;
-				setPairedHosts((previous) => sameHostConnections(previous, hosts) ? previous : hosts);
-				const selected = await activeHost();
-				if (!current) return;
-				// Reconcile removal and credential/route rotation, but do not tear
-				// down a working connection on unchanged directory polls. A selected
-				// host with no config yet is either mid-race (launch, resume) or
-				// offline; the reconnect timer below owns that, and racing again here
-				// would discard the in-flight attempt.
-				if (!sameHostConnections(previousSelected ? [previousSelected] : [], selected ? [selected] : []) ||
-					(cfgRef.current?.hostId && !hosts.some((host) => host.id === cfgRef.current?.hostId))) void reloadConfig();
-			}).catch(() => {});
-		};
-		sync();
-		const timer = setInterval(sync, 30_000);
-		return () => { current = false; clearInterval(timer); cancelAccountHostSync(); };
-	}, [appActive, reloadConfig]);
 
 	// An offline selected host still needs to reconnect when its network returns.
 	// Without this, a failed initial endpoint race leaves it closed until a tap.
@@ -1294,7 +1241,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 				openRef.current = true;
 				const trigger = everConnectedRef.current ? "reconnect" : "launch";
 				everConnectedRef.current = true;
-				mobileTelemetry()?.capture(MOBILE_EVENTS.connected, { trigger });
 			}
 			// Badge count for the board's bell. Deliberately after the session fetch
 			// and separately caught: an older daemon without /notifications must not
@@ -1676,7 +1622,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 	const spawn = useCallback(
 		async ({ hostId, projectId, prompt, harness, model, effort, fastMode, approvalMode, accountId, mode, attachments, clientRequestId, onUploadProgress }: SpawnOptions) => {
 			const resolvedMode = mode ?? "chat";
-			return trackFeature("spawn", async () => {
+			return (async () => {
 				// Standalone on Cloud starts a standalone agent, which brings its own project.
 				if (isCloudHost(hostId)) return spawnCloudWorker(cloudActionsRef.current, { ...(projectId === STANDALONE_PROJECT ? { standalone: true } : { projectId }), prompt, harness, model, effort, approvalMode, mode: resolvedMode, attachments, clientRequestId, onProgress: onUploadProgress });
 				const c = requireConfig(hostId);
@@ -1703,7 +1649,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 				});
 				await refreshHost(hostId);
 				return session;
-			}, { mode: resolvedMode });
+			})();
 		},
 		[targetProject, requireConfig, hostStates, selectedHostId, refreshHost],
 	);
@@ -1711,35 +1657,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
 	const launchConductor = useCallback(
 		// No mode means "Chat where this machine can run it": see apiLaunchOrchestrator.
 		async (projectId: string, clean = false, mode?: SessionMode, hostId?: string) =>
-			trackFeature("conductor", async () => {
+			(async () => {
 				if (isCloudHost(hostId)) return launchCloudOrchestrator(cloudActionsRef.current, projectId, mode);
 				const c = requireConfig(hostId);
 				const link = await apiLaunchOrchestrator(c, projectId, clean, mode);
 				await refreshHost(c.hostId ?? "");
 				return link;
-			}),
+			})(),
 		[requireConfig, refreshHost],
 	);
 
 	const merge = useCallback(
 		async (pr: DashboardPR, hostId?: string) =>
-			trackFeature("merge", async () => {
+			(async () => {
 				if (isCloudHost(hostId)) unsupportedCloudAction("merge");
 				const c = requireConfig(hostId);
 				await apiMergePR(c, pr);
 				await refreshHost(c.hostId ?? "");
-			}),
+			})(),
 		[requireConfig, refreshHost],
 	);
 
 	const kill = useCallback(
 		async (id: string, hostId?: string) =>
-			trackFeature("kill", async () => {
+			(async () => {
 				if (isCloudHost(hostId)) return archiveCloudSession(cloudActionsRef.current, id);
 				const c = requireConfig(hostId);
 				await killSession(c, id);
 				await refreshHost(c.hostId ?? "");
-			}),
+			})(),
 		[requireConfig, refreshHost],
 	);
 
@@ -1776,12 +1722,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
 	const restore = useCallback(
 		async (id: string, hostId?: string) =>
-			trackFeature("restore", async () => {
+			(async () => {
 				if (isCloudHost(hostId)) return restoreCloudSession(cloudActionsRef.current, id);
 				const c = requireConfig(hostId);
 				await restoreSession(c, id);
 				await refreshHost(c.hostId ?? "");
-			}),
+			})(),
 		[requireConfig, refreshHost],
 	);
 
@@ -1790,17 +1736,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
 	// agent/controller is resumed without resurrecting the session around it.
 	const resumeAgent = useCallback(
 		async (id: string, hostId?: string) =>
-			trackFeature("restore", async () => {
+			(async () => {
 				if (isCloudHost(hostId)) return resumeCloudAgent(cloudActionsRef.current, id);
 				const c = requireConfig(hostId);
 				await resumeSessionAgent(c, id);
 				await refreshHost(c.hostId ?? "");
-			}),
+			})(),
 		[requireConfig, refreshHost],
 	);
 
 	const send = useCallback(async (id: string, message: string, hostId?: string) => {
-		await trackFeature("send", () => isCloudHost(hostId) ? sendCloudMessage(cloudActionsRef.current, id, message) : sendMessage(requireConfig(hostId), id, message));
+		await isCloudHost(hostId) ? sendCloudMessage(cloudActionsRef.current, id, message) : sendMessage(requireConfig(hostId), id, message);
 	}, [requireConfig]);
 	const refresh = useCallback(async () => {
 		await fetchAll(true);

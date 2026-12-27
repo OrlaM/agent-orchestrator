@@ -1,16 +1,10 @@
 import { createElement, type ReactNode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Account, AccountState } from "./account";
 
 const fixtures = vi.hoisted(() => ({
-	state: { kind: "signed-out" } as AccountState,
-	stored: null as Account | null,
 	hosts: [] as { id: string }[],
 	cloud: false,
-	loadAccount: vi.fn(),
-	signIn: vi.fn(),
-	sync: vi.fn(async (_account: unknown) => {}),
 	reloadConfig: vi.fn(async () => null),
 	complete: vi.fn(),
 	alert: vi.fn(),
@@ -46,18 +40,6 @@ vi.mock("expo-router", async () => {
 		useRouter: () => ({ push: fixtures.push, replace: fixtures.replace }),
 	};
 });
-vi.mock("../lib/account", async () => {
-	const { useSyncExternalStore } = await import("react");
-	return {
-		loadAccount: fixtures.loadAccount,
-		signInToAccount: fixtures.signIn,
-		useAccountState: () => useSyncExternalStore((listener) => {
-			fixtures.listeners.add(listener);
-			return () => { fixtures.listeners.delete(listener); };
-		}, () => fixtures.state),
-	};
-});
-vi.mock("../lib/accountHosts", () => ({ syncAccountHosts: fixtures.sync }));
 vi.mock("../lib/AppSymbol", () => ({ AppSymbol: host("AppSymbol") }));
 vi.mock("../lib/hosts", () => ({ loadHosts: async () => fixtures.hosts }));
 vi.mock("../lib/push", () => ({ shouldOfferPushPrompt: async () => fixtures.offerPush }));
@@ -92,26 +74,16 @@ let renderer: ReactTestRenderer | undefined;
 
 beforeEach(() => {
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-	fixtures.state = { kind: "signed-out" };
-	fixtures.stored = null;
 	fixtures.hosts = [];
 	fixtures.cloud = false;
 	fixtures.focused = true;
 	fixtures.offerPush = false;
-	for (const mock of [fixtures.sync, fixtures.reloadConfig, fixtures.complete, fixtures.alert, fixtures.push, fixtures.replace]) mock.mockClear();
-	fixtures.loadAccount.mockReset().mockImplementation(async () => fixtures.stored);
-	fixtures.signIn.mockReset();
+	for (const mock of [fixtures.reloadConfig, fixtures.complete, fixtures.alert, fixtures.push, fixtures.replace]) mock.mockClear();
 });
 afterEach(() => { act(() => renderer?.unmount()); vi.unstubAllGlobals(); });
 
 async function settle() {
 	for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); });
-}
-async function setAccount(next: AccountState) {
-	fixtures.state = next;
-	fixtures.stored = "account" in next && next.account && next.kind !== "expired" ? next.account : null;
-	await act(async () => { for (const listener of fixtures.listeners) listener(); });
-	await settle();
 }
 async function setFocused(focused: boolean) {
 	fixtures.focused = focused;
@@ -128,5 +100,4 @@ it("offers direct pairing without an account", async () => {
 	expect(buttons.map((button) => button.props.title)).toEqual(["Connect"]);
 	buttons[0].props.onPress();
 	expect(fixtures.push).toHaveBeenCalledWith("/pair?from=onboarding");
-	expect(fixtures.loadAccount).not.toHaveBeenCalled();
 });

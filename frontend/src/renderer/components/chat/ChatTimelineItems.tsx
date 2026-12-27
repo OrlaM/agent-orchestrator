@@ -1,4 +1,3 @@
-import { uiUsage } from "../../lib/ui-usage-telemetry";
 import { AppLink } from "../AppLink";
 import { TurnForkButton } from "../SessionForkControls";
 import { useAgentAccountLabel } from "../../hooks/useAgentAccounts";
@@ -1297,7 +1296,6 @@ export function useFreshFailureReport(state: string | undefined, failedAt: strin
 		const key = `${failureKey ?? failedAt}|${failureCode ?? ""}`;
 		if (reportedFailures.has(key)) return;
 		reportedFailures.add(key);
-		uiUsage.errorShown("chat_turn_failed", "inline", "chat", failureCode ? failureCode.toUpperCase() : undefined);
 	}, [failedAt, failureCode, failureKey, state]);
 }
 
@@ -1319,7 +1317,6 @@ function RetryTurnButton({ retry }: { retry: TurnOutcomeRetryControl }) {
 					aria-label={retry.pending ? "Retrying…" : "Retry this turn"}
 					aria-busy={retry.pending || undefined}
 					// A blocked click sends nothing, so it is not counted as a retry.
-					data-telemetry-id={blocked ? undefined : "chat.retry"}
 					data-testid="retry-turn"
 					className="aria-disabled:cursor-default aria-disabled:opacity-50"
 				>

@@ -537,11 +537,9 @@ async function openCreateProjectDialog(
 	return user;
 }
 
-// Cloud is on by default here, so the add-project flow first asks Local or
-// Cloud; these tests exercise the local sources behind "Local".
 async function openLocalProjectSources(user: ReturnType<typeof userEvent.setup>) {
 	await user.click(screen.getByLabelText("New project"));
-	await user.click(await screen.findByRole("button", { name: "On this computer" }));
+	await screen.findByRole("button", { name: /^Open a local folder$/i });
 }
 
 function fireDrag(
@@ -719,8 +717,6 @@ describe("Sidebar", () => {
 
 		await user.click(screen.getByRole("button", { name: "New project" }));
 		const chooser = await screen.findByRole("dialog");
-		// Remote machines are connected, so the local tile covers them too.
-		await user.click(within(chooser).getByRole("button", { name: "On your machines" }));
 		expect(screen.queryByRole("button", { name: "New project on Host B" })).not.toBeInTheDocument();
 		await user.click(within(chooser).getByRole("combobox", { name: "Machine" }));
 		await user.click(screen.getByRole("option", { name: "Host B" }));
@@ -765,15 +761,6 @@ describe("Sidebar", () => {
 		});
 	});
 
-	it("offers Move to cloud for a running worker on a remote host", async () => {
-		renderSidebar({
-			workspaces: [],
-			remoteHosts: [{ hostId: "box-a", label: "Host A", url: "http://box-a:3001", status: "connected" }],
-			remoteWorkspaces: [{ ...workspace, hostId: "box-a", sessions: [{ ...session, hostId: "box-a", title: "Task on A" }] }],
-		});
-		fireEvent.contextMenu(within(screen.getByTestId("sidebar-projects-scroller")).getByTestId("remote-session-row"));
-		expect(await screen.findByRole("menuitem", { name: "Move to cloud…" })).toBeInTheDocument();
-	});
 
 	it("shows the cloud sign-in entry point while signed out", () => {
 		cloudSessionState.configured = true;
@@ -1776,7 +1763,6 @@ describe("Sidebar", () => {
 
 		const boardButton = screen.getByLabelText("Open Project One board");
 		expect(boardButton).toBeInTheDocument();
-		expect(document.querySelector('[data-telemetry-id="sidebar.project_orchestrator"]')).toBeNull();
 		expect(screen.getByText("Project One").closest("button")).toHaveAttribute("aria-label", "Spawn Project One orchestrator");
 		expect(screen.getByLabelText("Project actions for Project One")).toBeInTheDocument();
 
@@ -2154,44 +2140,6 @@ describe("Sidebar", () => {
 		expect(screen.getByRole("button", { name: "Archive session" })).toBeTruthy();
 	});
 
-	it("offers to move the owner's Cloud session to this computer, and not a guest's", async () => {
-		const own: WorkspaceSummary = { ...workspace, kind: "cloud", cloudOrgId: "org-mine", sessions: [{ ...session, cloud: { orgId: "org-mine", createdByUserId: "user-me" } }] };
-		renderSidebar({ workspaces: [own], expandedProjectIds: ["proj-1"] });
-		fireEvent.contextMenu(screen.getByRole("button", { name: "Open fix login" }));
-		const user = userEvent.setup();
-		expect(await screen.findByRole("menuitem", { name: "Move to this computer…" })).toBeInTheDocument();
-		expect(screen.queryByRole("menuitem", { name: "Move to" })).toBeNull();
-		act(() => useUiStore.setState({ developerMode: true }));
-		await user.click(await screen.findByRole("menuitem", { name: "Move to" }));
-		const here = await screen.findByRole("menuitem", { name: "This computer" });
-		expect(screen.queryByRole("menuitem", { name: "Orchestrator Cloud" })).toBeNull();
-		fireEvent.click(here);
-		expect(useUiStore.getState().moveSessionTarget?.id).toBe(session.id);
-		useUiStore.getState().closeMoveSession();
-		cleanup();
-		// A teammate's session in the same organization is theirs to move.
-		const teammates: WorkspaceSummary = { ...own, sessions: [{ ...session, cloud: { orgId: "org-mine", createdByUserId: "user-other" } }] };
-		renderSidebar({ workspaces: [teammates], expandedProjectIds: ["proj-1"] });
-		fireEvent.contextMenu(screen.getByRole("button", { name: "Open fix login" }));
-		expect((await screen.findAllByRole("menuitem")).length).toBeGreaterThan(0);
-		expect(screen.queryByRole("menuitem", { name: "Move to" })).toBeNull();
-		cleanup();
-		// A Cloud that cannot push a session's branch cannot move it out.
-		cloudMove.features = [];
-		try {
-			renderSidebar({ workspaces: [own], expandedProjectIds: ["proj-1"] });
-			fireEvent.contextMenu(screen.getByRole("button", { name: "Open fix login" }));
-			expect((await screen.findAllByRole("menuitem")).length).toBeGreaterThan(0);
-			expect(screen.queryByRole("menuitem", { name: "Move to" })).toBeNull();
-		} finally {
-			cloudMove.features = ["session.branch"];
-		}
-		cleanup();
-		const shared: WorkspaceSummary = { ...workspace, kind: "cloud", cloudOrgId: "org-elsewhere", shared: {}, sessions: [{ ...session, cloud: { orgId: "org-elsewhere", shared: true } }] };
-		renderSidebar({ workspaces: [shared], expandedProjectIds: ["proj-1"] });
-		fireEvent.contextMenu(screen.getByRole("button", { name: "Open fix login" }));
-		expect(screen.queryByRole("menuitem", { name: "Move to" })).toBeNull();
-	});
 
 	it("offers Leave project on a project shared as a whole, from its ⋯ menu and right-click", async () => {
 		useUiStore.setState({ leaveShareTarget: null });
@@ -3244,7 +3192,6 @@ describe("Sidebar", () => {
 			["Rename", "R"],
 			["Pin session", "P"],
 			["Fork session", "F"],
-			["Move to cloud…", null],
 			["Copy session link", null],
 			["Archive session", "A"],
 		]);

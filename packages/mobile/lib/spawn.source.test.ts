@@ -17,7 +17,6 @@ const voiceInput = readFileSync(fileURLToPath(new URL("./voice/useVoiceInput.ts"
 const store = readFileSync(fileURLToPath(new URL("./store.tsx", import.meta.url)), "utf8");
 const chatScreen = readFileSync(fileURLToPath(new URL("./chat/ChatSessionScreen.tsx", import.meta.url)), "utf8");
 const chatComposer = readFileSync(fileURLToPath(new URL("./chat/ChatComposer.tsx", import.meta.url)), "utf8");
-const cloudScreen = readFileSync(fileURLToPath(new URL("./cloud/CloudSessionScreen.tsx", import.meta.url)), "utf8");
 
 /** The text from `start` up to `end`; both must be there, or the slice would be the wrong text. */
 function between(text: string, start: string, end: string): string {
@@ -258,13 +257,6 @@ describe("spawn Ultracode", () => {
 		expect(chatComposer).toContain("ultracodeKey: machine ? ultracodeKey(machine, sessionId) : null");
 	});
 
-	// Orchestrator Cloud's chats have no Ultracode, as on desktop: the one
-	// thing keeping a flag kept on the phone off them is this prop.
-	it("tells a Cloud chat's composer it is one", () => {
-		const composerProps = between(cloudScreen, "<ChatComposer", "/>");
-		expect(composerProps).toMatch(/\n\t+cloud\n/);
-		expect(chatComposer).toContain("const effort = useChatEffort({ ...settingsProps, ultracodeKey: machine ? ultracodeKey(machine, sessionId) : null, cloud });");
-	});
 });
 
 describe("spawn approval mode", () => {

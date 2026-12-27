@@ -159,38 +159,9 @@ Control the agents running on your desktop from your phone. Install the app for 
 
 ## Install
 
-The downloads and installation commands below are upstream releases. To run this fork, [build from source](docs/development.md).
+[Build the desktop app and daemon from this checkout](docs/development.md). The desktop runs the daemon. For phone access, [build the mobile app](packages/mobile/README.md) and pair it with your machine. GitHub and coding agents still use their own sign-ins.
 
-Download from [orchestrator.inc/download](https://orchestrator.inc/download/) or [GitHub Releases](https://github.com/OrchestratorInc/agent-orchestrator/releases/latest). The app updates itself.
-
-| Platform | Download |
-| :-- | :-- |
-| **macOS** (Apple silicon) | [`Orchestrator-darwin-arm64.dmg`](https://github.com/OrchestratorInc/agent-orchestrator/releases/latest/download/Orchestrator-darwin-arm64.dmg) |
-| **macOS** (Intel) | [`Orchestrator-darwin-x64.dmg`](https://github.com/OrchestratorInc/agent-orchestrator/releases/latest/download/Orchestrator-darwin-x64.dmg) |
-| **Windows** | [`agent-orchestrator-win32-x64.exe`](https://github.com/OrchestratorInc/agent-orchestrator/releases/latest/download/agent-orchestrator-win32-x64.exe) |
-| **Linux** (AppImage) | [`agent-orchestrator-linux-x64.AppImage`](https://github.com/OrchestratorInc/agent-orchestrator/releases/latest/download/agent-orchestrator-linux-x64.AppImage) |
-| **Linux** (Debian/Ubuntu) | [`agent-orchestrator-linux-x64.deb`](https://github.com/OrchestratorInc/agent-orchestrator/releases/latest/download/agent-orchestrator-linux-x64.deb) |
-| **Linux** (Fedora/RHEL) | [`agent-orchestrator-linux-x64.rpm`](https://github.com/OrchestratorInc/agent-orchestrator/releases/latest/download/agent-orchestrator-linux-x64.rpm) |
-
-Open Orchestrator.inc and point it at the repository you want it to manage. The desktop app runs the daemon for you, so no CLI is required. See the [installation guide](https://docs.orchestrator.inc/installation) for agent CLI setup and troubleshooting.
-
-### Install with your coding agent
-
-Ask your coding agent to "set up Orchestrator" and point it at [orchestrator.inc/install.md](https://orchestrator.inc/install.md), or at [Use Orchestrator from your coding agent](https://docs.orchestrator.inc/agent-setup) in the docs. Both walk through the install, adding a repository, and starting a worker with the `ao` CLI. The docs page leads with the one-command path (`ao setup --json`, then `ao task start "<brief>" --wait`); `install.md` still walks the manual `ao project add` and `ao spawn` steps.
-
-Install from a terminal:
-
-```bash
-# macOS: installs the app and puts `ao` on your PATH
-brew install --cask agent-orchestrator
-```
-
-```powershell
-# Windows
-winget install --id OrchestratorInc.AgentOrchestrator -e
-```
-
-The app bundles the `ao` CLI and links it onto your `PATH` on first launch when it can; otherwise, on macOS it is at `/Applications/Agent Orchestrator.app/Contents/Resources/daemon/ao`. Signing in to a coding agent and to GitHub (`gh auth login`) still needs a person.
+Desktop, mobile and paired-host automatic updates are disabled. To upgrade, build a newer revision of this fork. The upstream installers, app stores, legacy npm launcher and manual update commands can install different code.
 
 ## Documentation
 
@@ -231,7 +202,7 @@ Join [Discord](https://discord.com/invite/UZv7JjxbwG) for help and contributor d
 
 ## Privacy and network access
 
-This fork runs projects on your computer. It does not require an Orchestrator account. Use the phone pairing code for direct device access. WorkOS sign-in, hosted workspaces, account-based sharing, product analytics and crash reporting are unavailable.
+This fork runs projects on your computer. It does not require an Orchestrator account. Use the phone pairing code for direct device access. Product analytics and crash reporting are disabled.
 
 Agent providers, source-control hosts, updates, pricing downloads, link previews and integrations can still use the network. [Review the outbound connections](docs/telemetry.md) before using sensitive data.
 

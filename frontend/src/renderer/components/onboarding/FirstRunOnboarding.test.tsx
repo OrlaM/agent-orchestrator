@@ -83,7 +83,6 @@ describe("ImportChatsRow", () => {
 		renderRow();
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(screen.getByTestId("onboarding-import-chats")).toHaveTextContent("From Claude Code, Codex and other agents");
-		expect(mocks.offerShown).not.toHaveBeenCalledWith("onboarding", true);
 	};
 
 	it.each([
@@ -116,7 +115,6 @@ describe("ImportChatsRow", () => {
 		mocks.scan = () => Promise.resolve({ candidates: [chat("a", "claude-code"), chat("b", "codex"), chat("c", "codex")] });
 		const { onImport } = renderRow();
 		await waitFor(() => expect(screen.getByTestId("onboarding-import-chats")).toHaveTextContent("3 chats · Codex and Claude Code"));
-		expect(mocks.offerShown).toHaveBeenCalledWith("onboarding", true);
 		fireEvent.click(screen.getByRole("button"));
 		expect(onImport).toHaveBeenCalledOnce();
 	});

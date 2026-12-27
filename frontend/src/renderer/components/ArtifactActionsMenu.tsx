@@ -21,7 +21,6 @@ import { artifactChangeError, artifactKey, canChangeSessionArtifacts, findHostSh
 import { evictArtifactFramesForArtifact } from "../lib/artifact-frame-cache";
 import { fileMediaKind } from "../lib/file-media";
 import { isMacPlatform, isWindowsPlatform } from "../lib/platform";
-import { captureRendererEvent } from "../lib/telemetry";
 import { deleteTargets, prepareUnpublish, publishedCheck, warnLinksStillLive } from "../lib/unpublish-artifacts";
 import { usePublishedLinkCount } from "../hooks/usePublishedLinkCount";
 import { cn } from "../lib/utils";
@@ -274,7 +273,6 @@ export function ArtifactActionsMenu({
 		setCopyError("");
 		try {
 			await aoBridge.clipboard.writeText(url);
-			void captureRendererEvent("ao.artifacts.link_copied", { surface: "menu" });
 		} catch (error) {
 			setCopyError(error instanceof Error ? error.message : String(error));
 		}

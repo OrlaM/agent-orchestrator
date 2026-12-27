@@ -6,9 +6,7 @@
 package systemcheck
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"os"
 	"runtime"
@@ -271,38 +269,8 @@ func (s *Service) checkGitHubAuth(ctx context.Context) Requirement {
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	var stdout bytes.Buffer
-	err = s.commands.Run(probeCtx, []string{path, "auth", "status", "--active", "--json", "hosts"}, &stdout, io.Discard)
-	var status struct {
-		Hosts map[string][]struct {
-			Active bool   `json:"active"`
-			State  string `json:"state"`
-		} `json:"hosts"`
-	}
-	if err == nil && json.Unmarshal(stdout.Bytes(), &status) == nil {
-		// An empty host map is a definitive sign-out, not a validation failure.
-		if len(status.Hosts) == 0 {
-			return Requirement{ID: "github-auth", Label: "GitHub access", Detail: detail}
-		}
-		for _, accounts := range status.Hosts {
-			for _, account := range accounts {
-				if account.Active && account.State == "success" {
-					return Requirement{ID: "github-auth", Label: "GitHub access", Satisfied: true, Detail: "GitHub CLI is signed in."}
-				}
-			}
-		}
-	}
-	// Unsupported/malformed JSON or failed validation falls back to the local
-	// credential check so an offline user is not prompted to sign in again.
-	if s.hasGitHubAuth(ctx, path) {
-		return Requirement{ID: "github-auth", Label: "GitHub access", Satisfied: true, Detail: "GitHub CLI is signed in."}
+	if s.commands.Run(probeCtx, []string{path, "auth", "token"}, io.Discard, io.Discard) == nil {
+		return Requirement{ID: "github-auth", Label: "GitHub access", Satisfied: true, Detail: "GitHub CLI credentials are configured locally."}
 	}
 	return Requirement{ID: "github-auth", Label: "GitHub access", Detail: detail}
-}
-
-func (s *Service) hasGitHubAuth(ctx context.Context, path string) bool {
-	// Give the local credential probe its own budget, even when status timed out.
-	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	return s.commands.Run(probeCtx, []string{path, "auth", "token"}, io.Discard, io.Discard) == nil
 }

@@ -27,7 +27,6 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/observe/failuretelemetry"
-	"github.com/aoagents/agent-orchestrator/backend/internal/observe/sentryobs"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/shellterm"
 )
@@ -96,10 +95,11 @@ func servesHarness(provider ports.AgentAccountProviderCLI, p domain.AgentAccount
 // Service is the account catalog, its cached readings, and the per-session
 // launch environment.
 type Service struct {
-	store     ports.AgentAccountStore
-	providers map[domain.AgentAccountProvider]ports.AgentAccountProviderCLI
-	root      string // account folders live in root/<provider>/<id>
-	terminals Terminals
+	localDisplayOnly bool
+	store            ports.AgentAccountStore
+	providers        map[domain.AgentAccountProvider]ports.AgentAccountProviderCLI
+	root             string // account folders live in root/<provider>/<id>
+	terminals        Terminals
 	// stopAgents stops every running agent on an account before it is removed.
 	stopAgents func(context.Context, string) error
 	limitLog   ports.AgentLimitReadingStore
@@ -435,6 +435,10 @@ func (s *Service) List(ctx context.Context, refresh bool) ([]AccountView, error)
 	return s.list(ctx, refresh, false)
 }
 
+func (s *Service) SetLocalDisplayOnly(local bool) {
+	s.localDisplayOnly = local
+}
+
 // ListDisplay reuses cached readings while stale accounts refresh in the background.
 func (s *Service) ListDisplay(ctx context.Context, refresh bool) ([]AccountView, error) {
 	return s.list(ctx, refresh, true)
@@ -447,6 +451,9 @@ func (s *Service) list(ctx context.Context, refresh, display bool) ([]AccountVie
 	}
 	var wg sync.WaitGroup
 	for _, account := range accounts {
+		if s.localDisplayOnly && !refresh && account.Device() {
+			continue
+		}
 		if s.needsReading(account.ID, refresh) {
 			if display && !refresh && s.cachedReading(account.ID) != nil {
 				s.mu.Lock()
@@ -1206,8 +1213,6 @@ func (s *Service) reportDefaultUnusable(ctx context.Context, p domain.AgentAccou
 	}
 	harness, _ := domain.AgentHarnessFor(p)
 	if failuretelemetry.DefaultAccount(harness, reason, fallback) {
-		sentryobs.CaptureBackground(ctx, ports.ErrAgentAccountDefaultUnusable, "agent_accounts", "default_account",
-			map[string]string{"agent": string(harness), "reason": reason})
 	}
 }
 

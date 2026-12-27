@@ -9,7 +9,6 @@ import {
 import { aoBridge } from "../lib/bridge";
 import { queryShown } from "../lib/dom-selectors";
 import { isMacPlatform } from "../lib/platform";
-import { uiUsage } from "../lib/ui-usage-telemetry";
 import { useKeybindingsStore } from "../stores/keybindings-store";
 import { useUiStore } from "../stores/ui-store";
 
@@ -145,7 +144,6 @@ function dispatchShortcutKeydown(
 		) {
 			continue;
 		}
-		if (!claimedEvents.has(event)) uiUsage.shortcutUsed(id, "key");
 		claimedEvents.add(event);
 		event.preventDefault();
 		if (beforeTerminal) event.stopPropagation();

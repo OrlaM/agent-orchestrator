@@ -67,8 +67,6 @@ export const LOST_SEND_RESEND_DELAYS_MS = [1_000, 3_000, 6_000, 10_000];
  */
 export const LOST_SEND_RESEND_WINDOW_MS = 60_000;
 const LOST_SEND_RESEND_MAX_ATTEMPT_MS = 60_000;
-import { timeConnectionWait, type ConnectionWaitAction } from "../telemetry/connectionWaits";
-import { trackMessageSent } from "../telemetry/messagesSent";
 import { excerptDraftText } from "./responseQuotes";
 import { attachmentFingerprint, clearPendingSend, needsAttachmentRecovery, receivedAsSameMessage, pendingDraft, pendingSendConflict, pendingSendKey, readPendingSend, reservePendingSend, retriedDraft, type PendingSendRecord } from "./pendingSend";
 
@@ -281,11 +279,11 @@ export function useMobileConversation(
 	// The connection an action goes over: the verified one, or the one the
 	// machine's running check finds. Used to throw "Still reconnecting… try
 	// again" here, and a second tap a moment later worked.
-	const connection = useCallback(async (action: ConnectionWaitAction = "other"): Promise<ServerConfig> => {
+	const connection = useCallback(async (): Promise<ServerConfig> => {
 		if (cfg) return cfg;
 		const wait = waitForConnectionRef.current;
 		if (!machine || !wait) throw new Error(offline);
-		const found = await timeConnectionWait(action, () => wait());
+		const found = await wait();
 		// Another machine was selected while this waited: not this conversation's.
 		if (machineIdentity(found) !== machineRef.current) throw new Error(RECONNECTING_ACTION_COPY);
 		return found;
@@ -822,7 +820,7 @@ export function useMobileConversation(
 				// already reserved, so it stays, waiting, and fails as before.
 				setPendingSendsFor(pendingKey, (old) => upsertPending(old, { ...pending, state: "waiting", error: undefined }));
 				try {
-					route = await connection(pending.kind === "steer" ? "steer" : "send");
+					route = await connection();
 				} catch (cause) {
 					const message = conversationActionError(cause);
 					setPendingSendsFor(pendingKey, (old) => upsertPending(old, { ...pending, state: "failed", error: message }));
@@ -901,7 +899,7 @@ export function useMobileConversation(
 						await new Promise((resolve) => setTimeout(resolve, delay));
 						if (!here()) throw lost;
 						try {
-							route = cfgRef.current ?? await connectionRef.current(pending.kind === "steer" ? "steer" : "send");
+							route = cfgRef.current ?? await connectionRef.current();
 						} catch (cause) {
 							// Only "no route answered" waits on; an answer (another version,
 							// another machine selected) ends the send.
@@ -952,7 +950,7 @@ export function useMobileConversation(
 		setPendingSendsFor(key, (old) => upsertPending(old, waiting));
 		let found: ServerConfig;
 		try {
-			found = await connection(waiting.kind === "steer" ? "steer" : "send");
+			found = await connection();
 		} catch (cause) {
 			restore();
 			throw cause;
@@ -1065,7 +1063,7 @@ export function useMobileConversation(
 	// (messagesSent.ts). A Retry and an edit count where they happen below. A
 	// message to a reviewer is not one into a session, here or in Cloud.
 	const send = useCallback(
-		(...args: Parameters<typeof sendUntracked>) => options?.reviewId ? sendUntracked(...args) : trackMessageSent("chat", () => sendUntracked(...args)),
+		(...args: Parameters<typeof sendUntracked>) => sendUntracked(...args),
 		[options?.reviewId, sendUntracked],
 	);
 
@@ -1075,7 +1073,7 @@ export function useMobileConversation(
 			if (pending) {
 				const key = pendingKey;
 				const stillHere = sameVisit();
-				await (options?.reviewId ? deliver(pending) : trackMessageSent("chat", () => deliver(pending)));
+				await deliver(pending);
 				try {
 					stillHere();
 				} catch {
@@ -1129,7 +1127,7 @@ export function useMobileConversation(
 		return saved.id;
 	}, [connectionForSend, settleFailedSend, sameVisit, keepReserved, pendingKey, deliver]);
 	const steer = useCallback(
-		(...args: Parameters<typeof steerUntracked>) => trackMessageSent("chat", () => steerUntracked(...args)),
+		(...args: Parameters<typeof steerUntracked>) => steerUntracked(...args),
 		[steerUntracked],
 	);
 	const cancelQueuedTurn = useCallback(
@@ -1181,7 +1179,7 @@ export function useMobileConversation(
 	const editMessage = useCallback(
 		// Counted around the edit request itself (messagesSent.ts).
 		(turnId: string, text: string, clientMessageId: string) =>
-			runAction("edit", () => trackMessageSent("chat", () => withConnection((c) => editConversationMessage(c, sessionId, turnId, text, clientMessageId))), true, false),
+			runAction("edit", () => withConnection((c) => editConversationMessage(c, sessionId, turnId, text, clientMessageId)), true, false),
 		[withConnection, runAction, sessionId],
 	);
 	const chooseSettings = useCallback(

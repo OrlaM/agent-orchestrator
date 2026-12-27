@@ -1,6 +1,5 @@
 import { afterAll, beforeEach, expect } from "vitest";
 import { resetAgentLoginLifecycle } from "../lib/agent-login-lifecycle";
-import { resetTileCopyBucketForTest } from "../lib/cloud-tile-bucket";
 import { setLoadingDelayForTest } from "../lib/loading-delay";
 import { forgetQuestionDraftsForTest } from "../components/chat/questionDrafts";
 import { useHarnessAutoUpdateStore } from "../stores/harness-auto-update-store";
@@ -8,10 +7,6 @@ import { useHarnessAutoUpdateStore } from "../stores/harness-auto-update-store";
 // Login lifecycle state is module-wide; a retained disposal must not leak into
 // the next test.
 beforeEach(() => resetAgentLoginLifecycle());
-
-// The Add Project Cloud tile's copy is a per-install experiment drawn at random:
-// tests see the control copy unless one pins another bucket.
-beforeEach(() => resetTileCopyBucketForTest(99));
 
 beforeEach(() => setLoadingDelayForTest(0));
 
@@ -637,8 +632,6 @@ if (typeof window !== "undefined") {
 		},
 		remotes: {
 			list: async () => [],
-			syncAccountHosts: async () => undefined,
-			linkAccountHost: async () => undefined,
 			add: async () => "offline" as const,
 			update: async () => "offline" as const,
 			remove: async () => undefined,

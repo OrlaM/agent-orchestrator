@@ -1,5 +1,4 @@
 import { CloudErrorDetails } from "./CloudErrorDetails";
-import { useTelemetrySurface } from "../lib/ui-usage-telemetry";
 import { useQueryClient } from "@tanstack/react-query";
 import { RotateCcw } from "@/components/app-icons";
 import {
@@ -74,7 +73,6 @@ import { EndedShellTerminal } from "./EndedShellTerminal";
 import { FailedShellTerminal } from "./FailedShellTerminal";
 import type { HostId } from "../lib/hosts";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
-import { captureRendererException } from "../lib/telemetry";
 
 type TerminalPaneProps = {
 	session?: WorkspaceSession;
@@ -1208,7 +1206,6 @@ function AttachedTerminal({
 	onFatal?: (message: string) => void;
 	onTerminalReady?: (terminal: AttachableTerminal) => void;
 }) {
-	useTelemetrySurface("terminal", isVisible);
 	const { t } = useTranslation();
 	const { baseUrl: cloudBaseUrl } = useCloudCp();
 	const cloudBaseUrlRef = useRef(cloudBaseUrl);
@@ -1393,7 +1390,6 @@ function AttachedTerminal({
 	}, [onTerminalReady, terminal]);
 	const handleInitError = useCallback((err: unknown) => {
 		console.error("xterm failed to initialize", err);
-		void captureRendererException(err, { source: "terminal-init", operation: "xterm_init" });
 		setInitFailed(true);
 	}, []);
 	useEffect(() => {
@@ -1564,7 +1560,7 @@ function AttachedTerminal({
 	const showEndedState = showEndedStatePreview && (!session?.cloud || cloudEnded) && !isBoxComingUp && !booting && !coverLabel;
 
 	return (
-		<div className="terminal-surface flex h-full min-h-0 flex-col" data-telemetry-surface="terminal" data-testid="session-terminal">
+		<div className="terminal-surface flex h-full min-h-0 flex-col" data-testid="session-terminal">
 			{showEndedState && (
 				<TerminalEndedStrip
 					canRestore={canRestoreSession}

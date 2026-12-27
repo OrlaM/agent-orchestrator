@@ -20,9 +20,9 @@ describe("packaged renderer CSP", () => {
 		expect(directive?.split(" ")).toContain("blob:");
 	});
 
-	it("keeps images to the app, data:, blob:, loopback, https and the cached-preview and local-file schemes", () => {
+	it("keeps images to the app, data:, blob:, loopback and the cached-preview and local-file schemes", () => {
 		expect(contentSecurityPolicy("build").split("; ").filter((directive) => directive.startsWith("img-src")))
-			.toEqual([`img-src 'self' data: blob: http://127.0.0.1:* http://*.localhost:* https: ao-artifact-preview: ${LOCAL_FILE_SCHEME}:`]);
+			.toEqual([`img-src 'self' data: blob: http://127.0.0.1:* http://*.localhost:* ao-artifact-preview: ${LOCAL_FILE_SCHEME}:`]);
 	});
 
 	it.each(["img-src", "media-src", "connect-src"])("allows token-gated local outside-workspace media in %s", (name) => {

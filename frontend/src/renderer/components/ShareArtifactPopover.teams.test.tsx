@@ -19,10 +19,6 @@ const mocks = vi.hoisted(() => ({
 	createTeam: vi.fn(),
 }));
 
-vi.mock("../lib/telemetry", async (importOriginal) => ({
-	...await importOriginal<typeof import("../lib/telemetry")>(),
-	captureRendererEvent: vi.fn(async () => true),
-}));
 vi.mock("../hooks/useSettings", () => ({ useSettings: () => ({ settings: { cloudControlPlaneUrl: "https://cp.test" } }) }));
 vi.mock("../lib/cloud-session", () => ({
 	useCloudSession: () => ({ status: "authenticated", session: { user: { id: "u-1", email: "aditi@acme.co", displayName: "Aditi Chauhan" } } }),

@@ -1,4 +1,3 @@
-import { uiUsage, useTelemetrySurface } from "../../lib/ui-usage-telemetry";
 import { bottomAnchorOffset, bottomAnchorProbe, scrollTopForBottomAnchor } from "../../lib/chat-resize-anchor";
 import type { ChatExcerptSnapshot } from "../../../shared/chat-excerpt";
 import { excerptSizeError } from "../../../shared/chat-excerpt";
@@ -1985,7 +1984,6 @@ function ChatWorkspaceContent({
 			setSteerStartedAt((current) => new Map(current).set(turnId, new Date().toISOString()));
 			try {
 				await stablePromoteQueuedTurn(turnId);
-				uiUsage.queuedMessageSteered();
 			} catch (error) {
 				setSteerStartedAt((current) => {
 					const next = new Map(current);
@@ -4504,7 +4502,6 @@ export function Timeline({
 	findRequest?: ChatFindRequest;
 	onFindRequestHandled?: ChatWorkspaceProps["onFindRequestHandled"];
 }) {
-	useTelemetrySurface("chat");
 	const findSurface = useRef<HTMLDivElement>(null);
 	const scroller = useRef<HTMLDivElement>(null);
 	const pauseFindFollow = useRef<() => void>(() => {});
@@ -7463,7 +7460,6 @@ export function Timeline({
 				role="log"
 				aria-live="polite"
 				aria-label="Conversation"
-				data-telemetry-surface="chat"
 				style={virtualized ? { overflowAnchor: "none" } : undefined}
 			>
 				{/* Before the settle snapshot: its restore reads how far this one moved the view. */}

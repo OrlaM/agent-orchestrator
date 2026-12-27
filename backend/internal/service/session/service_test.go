@@ -22,8 +22,8 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/envelope"
+	"github.com/aoagents/agent-orchestrator/backend/internal/observe/faults"
 	"github.com/aoagents/agent-orchestrator/backend/internal/observe/ownership"
-	"github.com/aoagents/agent-orchestrator/backend/internal/observe/sentryobs"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	chatsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/chat"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
@@ -3669,9 +3669,6 @@ func TestStandaloneSessionTelemetryKind(t *testing.T) {
 	svc := NewWithDeps(Deps{Store: st, Telemetry: sink})
 	svc.emitSpawned(rec, 1, 1, false, false, spawnFacts{createdBy: domain.SessionCreatedByUser})
 	svc.emitSpawnFailed(spawnFailure{kind: domain.KindWorker, harness: domain.HarnessCodex}, errors.New("launch failed"), 1, 1)
-	originalCapture := captureRelaunchError
-	captureRelaunchError = func(context.Context, error, map[string]string, string) {}
-	t.Cleanup(func() { captureRelaunchError = originalCapture })
 	cause := &sessionmanager.RelaunchError{Step: "runtime", Err: errors.New("launch failed")}
 	svc.emitRelaunchFailed(context.Background(), "resume_agent", rec.ID, cause, apierr.Conflict("AGENT_RESUME_FAILED", "Agent resume failed", nil))
 	if len(sink.events) != 3 {
@@ -6626,14 +6623,6 @@ func TestDeleteArtifactsAcceptsTheCanonicalArtifactDir(t *testing.T) {
 }
 
 func TestResumeAgentMapsRelaunchFailureToConflict(t *testing.T) {
-	var sentryErrs []error
-	var sentryTags []map[string]string
-	originalCapture := captureRelaunchError
-	captureRelaunchError = func(_ context.Context, err error, tags map[string]string, _ string) {
-		sentryErrs = append(sentryErrs, err)
-		sentryTags = append(sentryTags, tags)
-	}
-	t.Cleanup(func() { captureRelaunchError = originalCapture })
 	cause := sessionmanager.RelaunchError{Step: "runtime", Err: errors.New("tmux: secret-token failed")}
 	fc := &fakeCommander{restoreErr: fmt.Errorf("resume agent mer-1: %w", &cause)}
 	sink := &fakeTelemetrySink{}
@@ -6679,11 +6668,7 @@ func TestResumeAgentMapsRelaunchFailureToConflict(t *testing.T) {
 	if len(sink.events) != 2 {
 		t.Fatalf("a client that left mid-relaunch is not a failure to count; events = %#v", sink.events)
 	}
-	// The capture boundary receives the error, then removes its text before send.
-	if len(sentryErrs) != 2 || !strings.Contains(sentryErrs[0].Error(), "secret-token") ||
-		sentryTags[1]["operation"] != "restore_session" || sentryTags[1]["step"] != "runtime" {
-		t.Fatalf("sentry captures = %v / %v, want the raw error for both operations", sentryErrs, sentryTags)
-	}
+
 }
 
 // memMilestones is an in-memory ports.InstallMilestones.
@@ -6971,12 +6956,12 @@ func TestWorkspaceGitReadFailureReportsOncePerStateChange(t *testing.T) {
 		if !errors.As(err, &apiErr) || apiErr.Code != "WORKSPACE_GIT_READ_FAILED" {
 			t.Fatalf("%s: client sees %v, want WORKSPACE_GIT_READ_FAILED", step.name, err)
 		}
-		if got := sentryobs.IsRepeat(err); got != step.repeat {
+		if got := faults.IsRepeat(err); got != step.repeat {
 			t.Errorf("%s: skipped by Sentry = %v, want %v", step.name, got, step.repeat)
 		}
 	}
 	other := classifyWorkspaceGitError(context.Background(), filepath.Join(t.TempDir(), "w-2"), "status", errors.New("git exit"), "fatal: bad object HEAD")
-	if sentryobs.IsRepeat(other) {
+	if faults.IsRepeat(other) {
 		t.Error("a second workspace's first failure was skipped")
 	}
 }
@@ -6998,10 +6983,10 @@ func TestWorkspaceGitRecoveryIsScopedToOperation(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if sentryobs.IsRepeat(read("status")) {
+		if faults.IsRepeat(read("status")) {
 			t.Error("recovered status was still suppressed")
 		}
-		if !sentryobs.IsRepeat(read("diff")) {
+		if !faults.IsRepeat(read("diff")) {
 			t.Error("successful status rearmed unrelated diff")
 		}
 	}
@@ -7060,9 +7045,6 @@ func TestGetAttachmentRecordAllowsAndRenewsHeldPreparation(t *testing.T) {
 // An imported chat whose agent CLI changed between import and first open shows
 // the adapter's version message, not the generic "check the daemon log".
 func TestResumeAgentShowsImportVersionMessage(t *testing.T) {
-	originalCapture := captureRelaunchError
-	captureRelaunchError = func(context.Context, error, map[string]string, string) {}
-	t.Cleanup(func() { captureRelaunchError = originalCapture })
 	versionErr := &ports.ImportRefusedError{Message: "droid: session import supports only verified version 0.251.0"}
 	cause := sessionmanager.RelaunchError{Step: "prepare_import", Err: fmt.Errorf("prepare imported session: %w", versionErr)}
 	fc := &fakeCommander{restoreErr: fmt.Errorf("resume agent mer-1: %w", &cause)}

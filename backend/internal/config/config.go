@@ -137,11 +137,10 @@ type Config struct {
 	AppRunID string
 	// AllowedOrigins are the browser origins granted CORS read access (see
 	// DefaultAllowedOrigins). Overridden by AO_ALLOWED_ORIGINS.
-	AllowedOrigins []string
-	// HarnessUpdateChecks lets the daemon compare installed harnesses with their
-	// release sources over the network. AO_HARNESS_UPDATE_CHECKS=off disables
-	// it for offline or policy-restricted machines.
-	HarnessUpdateChecks bool
+	AllowedOrigins        []string
+	PricingRefresh        bool
+	BackgroundAgentProbes bool
+	HarnessUpdateChecks   bool
 	// HarnessUpdateInterval is how often the daemon re-checks installed
 	// harnesses after its startup check. AO_HARNESS_UPDATE_INTERVAL overrides
 	// it; values below MinHarnessUpdateInterval are rejected.
@@ -237,7 +236,6 @@ func Load() (Config, error) {
 		ShutdownTimeout:        DefaultShutdownTimeout,
 		Agent:                  DefaultAgent,
 		AllowedOrigins:         DefaultAllowedOrigins,
-		HarnessUpdateChecks:    true,
 		HarnessUpdateInterval:  DefaultHarnessUpdateInterval,
 		UpdateWhileRunning:     true,
 		VersionRefresh:         true,
@@ -315,6 +313,18 @@ func Load() (Config, error) {
 		cfg.AllowedOrigins = origins
 	}
 
+	for key, target := range map[string]*bool{
+		"AO_PRICING_REFRESH":         &cfg.PricingRefresh,
+		"AO_BACKGROUND_AGENT_PROBES": &cfg.BackgroundAgentProbes,
+	} {
+		if raw := strings.TrimSpace(os.Getenv(key)); raw != "" {
+			value, err := parseToggleEnv(key, raw)
+			if err != nil {
+				return Config{}, err
+			}
+			*target = value
+		}
+	}
 	if raw, present := os.LookupEnv("AO_HARNESS_UPDATE_CHECKS"); present && strings.TrimSpace(raw) != "" {
 		v, err := parseToggleEnv("AO_HARNESS_UPDATE_CHECKS", raw)
 		if err != nil {

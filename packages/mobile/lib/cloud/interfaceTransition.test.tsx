@@ -9,8 +9,6 @@ import { cloudInterfaceTransitionBackend, cloudSwitchCovers, cloudSwitchNoticeSh
 import { interfaceModeName, switchNotice, switchPhaseLabel, switchPhaseShortLabel } from "./interfaceSwitchCopy";
 
 vi.mock("react-native", () => ({ AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } }));
-const telemetry = vi.hoisted(() => ({ tracked: [] as string[] }));
-vi.mock("../telemetry/runtime", () => ({ trackFeature: (name: string, run: () => unknown) => { telemetry.tracked.push(name); return run(); } }));
 // A machine's backend reads the paired machine's config, which needs the phone's keychain.
 vi.mock("../session/interfaceTransitionBackend", () => ({ daemonInterfaceTransitionBackend: () => null }));
 
@@ -98,21 +96,6 @@ describe("the switch hook over Cloud", () => {
 		expect(switchNotice(hook.transition)).toBeUndefined();
 	});
 
-	// Every agent switch counted as a handoff to Chat.
-	it("counts a switch of interface as a handoff, and an agent switch not", async () => {
-		const status = { supported: true, targetMode: "chat" };
-		const client = {
-			getInterfaceTransition: vi.fn(async () => status),
-			startInterfaceTransition: vi.fn(async () => ({ transition: transition("completed", { targetMode: "chat" }) })),
-		} as unknown as CloudClient;
-		telemetry.tracked.length = 0;
-		act(() => { renderer = create(<Probe client={client} />); });
-		await settle();
-		await act(async () => { await hook.start("chat", "drain", { targetHarness: "codex" }); });
-		expect(telemetry.tracked).toEqual([]);
-		await act(async () => { await hook.start("tui", "drain"); });
-		expect(telemetry.tracked).toEqual(["handoff"]);
-	});
 });
 
 // Seen on the iPhone: a yellow "Switching to…" banner sat over an idle chat for

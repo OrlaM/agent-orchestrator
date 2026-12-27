@@ -144,7 +144,7 @@ func TestLANOnlyStartRemoteAccessEnablesPublicTunnel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !before.NoPublicTunnel || after.NoPublicTunnel || after.Password != before.Password || tunnel.startedOn != 3011 || loadLANOnlyState(t, bridge.ConfigPath).NoPublicTunnel {
+	if !loadLANOnlyState(t, bridge.ConfigPath).AllowPublicTunnel || !before.NoPublicTunnel || after.NoPublicTunnel || after.Password != before.Password || tunnel.startedOn != 3011 || loadLANOnlyState(t, bridge.ConfigPath).NoPublicTunnel {
 		t.Fatal("explicit remote access did not persist tunnel mode and start the connector without rotating the password")
 	}
 }

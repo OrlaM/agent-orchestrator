@@ -216,7 +216,7 @@ function ArtifactMenuList({ sessionId, projectId, onAdd, onBrowse, onClose, onBa
 				{more && !empty ? <OptionMenuItem disabled>{t("common.loading")}</OptionMenuItem> : null}
 			</div>
 			<div className="-mx-(--space-1) -mb-(--space-1) shrink-0 border-t border-border px-(--space-1) py-1">
-				<OptionMenuItem onSelect={onBrowse} data-telemetry-id="composer.artifacts.browse">
+				<OptionMenuItem onSelect={onBrowse}>
 					<span className="min-w-0 flex-1 truncate">{t("artifactPicker.browseAll")}</span>
 				</OptionMenuItem>
 			</div>

@@ -679,7 +679,6 @@ describe("Sessions view menu (group by, density)", () => {
 		expect(actions()).toHaveAttribute("data-project-actions-visible");
 		expect(within(actions()).getByRole("button", { name: "Project actions for Project One" })).toBeInTheDocument();
 		expect(within(actions()).getAllByRole("button")).toHaveLength(1);
-		expect(item().querySelector('[data-telemetry-id="sidebar.project_orchestrator"]')).toBeNull();
 		expect(item().querySelector("[data-group-header]")).toHaveClass("pr-sidebar-project-header-actions");
 	});
 
@@ -1044,7 +1043,7 @@ describe("Sessions view menu (group by, density)", () => {
 		const topNav = document.querySelector<HTMLElement>("[data-sidebar-topnav]")!;
 		expect(topNav).toHaveTextContent("Automations");
 		expect(topNav).toHaveTextContent("Artifacts");
-		expect(topNav.querySelector('[data-telemetry-id="sidebar.usage"]')).not.toBeNull();
+		expect(topNav.querySelector('[data-sidebar-usage="true"]')).not.toBeNull();
 		expect(screen.getByTestId("rail-devices-menu").closest("[data-sidebar-rail-footer]")).not.toBeNull();
 	});
 
@@ -1068,7 +1067,7 @@ describe("Sessions view menu (group by, density)", () => {
 		expect(within(footer).getByTestId("footer-app-menu")).toHaveTextContent("Alex");
 		expect(within(footer).getByRole("button", { name: /^Devices/ })).toBeInTheDocument();
 		expect(within(footer).getByRole("button", { name: "Notifications" })).toBeInTheDocument();
-		expect(footer.querySelector('[data-telemetry-id="sidebar.settings"]')).toHaveAccessibleName("Settings");
+		expect(footer.querySelector('[data-sidebar-settings="true"]')).toHaveAccessibleName("Settings");
 		expect(within(footer).queryByRole("button", { name: "Automations" })).toBeNull();
 
 		await user.click(within(toolbar).getByRole("button", { name: "Usage" }));

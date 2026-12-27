@@ -15,7 +15,6 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
-	"github.com/aoagents/agent-orchestrator/backend/internal/observe/sentryobs"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/reqid"
 	reviewcore "github.com/aoagents/agent-orchestrator/backend/internal/review"
@@ -728,7 +727,6 @@ func (s *Service) triggerWithOptions(
 		// A manual or agent trigger answers over HTTP, whose 5xx already
 		// reaches Sentry; an automatic one has no request to carry it.
 		if kind == "internal" && source == domain.ReviewTriggerAuto {
-			sentryobs.CaptureBackground(ctx, err, "review", "review_trigger", map[string]string{"agent": string(harness)})
 		}
 		return result, err
 	}

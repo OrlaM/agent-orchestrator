@@ -2315,6 +2315,18 @@ func (p *displayAccountProvider) ReadAccount(ctx context.Context, _ string) port
 	}
 }
 
+func TestDeviceAccountNeedsExplicitRefreshInLocalMode(t *testing.T) {
+	p := &displayAccountProvider{fakeClaude: &fakeClaude{}}
+	svc := New(&memStore{}, []ports.AgentAccountProviderCLI{p}, t.TempDir(), nil, nil)
+	svc.SetLocalDisplayOnly(true)
+	if _, err := svc.ListDisplay(t.Context(), false); err != nil || p.calls.Load() != 0 {
+		t.Fatalf("passive display probed device: %v", err)
+	}
+	if _, err := svc.ListDisplay(t.Context(), true); err != nil || p.calls.Load() != 1 {
+		t.Fatalf("explicit refresh did not probe device: %v", err)
+	}
+}
+
 func TestListDisplayRefreshesStaleAccounts(t *testing.T) {
 	p := &displayAccountProvider{fakeClaude: &fakeClaude{}, started: make(chan struct{}, 1), release: make(chan struct{})}
 	unblock := sync.OnceFunc(func() { close(p.release) })

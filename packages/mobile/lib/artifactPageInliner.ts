@@ -368,3 +368,9 @@ function pool(size: number): <T>(task: () => Promise<T>) => Promise<T> {
 		}
 	};
 }
+
+export function offlineArtifactHtml(html: string): string {
+	const policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src file: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src file: data: blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\">";
+	const doctype = /^\s*<!doctype\s+html\s*>/i.exec(html)?.[0] ?? "";
+	return doctype + policy + html.slice(doctype.length);
+}

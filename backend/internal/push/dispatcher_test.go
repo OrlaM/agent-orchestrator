@@ -108,8 +108,8 @@ func (f *fakeSender) waitSent(t *testing.T) {
 func TestDispatcherSendsToAllDevicesWithDataBlob(t *testing.T) {
 	sub := &fakeSubscriber{ch: make(chan domain.NotificationEvent, 1)}
 	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{
-		{Token: "ExponentPushToken[a]"},
-		{Token: "ExponentPushToken[b]"},
+		{ExpoOptIn: true, Token: "ExponentPushToken[a]"},
+		{ExpoOptIn: true, Token: "ExponentPushToken[b]"},
 	}}
 	sender := newFakeSender([]Ticket{{Status: "ok"}, {Status: "ok"}})
 	d := NewDispatcher(sub, store, sender, "h_machine_a", nil)
@@ -175,8 +175,8 @@ func TestMessageForLabelsEachHost(t *testing.T) {
 func TestDispatcherPrunesDeadTokens(t *testing.T) {
 	sub := &fakeSubscriber{ch: make(chan domain.NotificationEvent, 1)}
 	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{
-		{Token: "ExponentPushToken[live]"},
-		{Token: "ExponentPushToken[dead]"},
+		{ExpoOptIn: true, Token: "ExponentPushToken[live]"},
+		{ExpoOptIn: true, Token: "ExponentPushToken[dead]"},
 	}}
 	// Second ticket reports the token is gone.
 	dead := Ticket{Status: "error"}
@@ -231,7 +231,7 @@ func TestDispatcherNoDevicesIsNoop(t *testing.T) {
 
 func TestDispatcherWithoutHostIdentityDoesNotSend(t *testing.T) {
 	sub := &fakeSubscriber{ch: make(chan domain.NotificationEvent, 1)}
-	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{{Token: "ExponentPushToken[a]"}}}
+	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{{ExpoOptIn: true, Token: "ExponentPushToken[a]"}}}
 	sender := newFakeSender(nil)
 	d := NewDispatcher(sub, store, sender, "", nil)
 
@@ -257,7 +257,7 @@ func TestDispatcherWithoutHostIdentityDoesNotSend(t *testing.T) {
 // happened for the user, so a phone must not buzz for one.
 func TestDispatcherIgnoresResolvedEvents(t *testing.T) {
 	sub := &fakeSubscriber{ch: make(chan domain.NotificationEvent, 1)}
-	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{{Token: "ExponentPushToken[a]"}}}
+	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{{ExpoOptIn: true, Token: "ExponentPushToken[a]"}}}
 	sender := newFakeSender([]Ticket{{Status: "ok"}})
 	d := NewDispatcher(sub, store, sender, "h_machine_a", nil)
 
@@ -278,7 +278,7 @@ func TestDispatcherIgnoresResolvedEvents(t *testing.T) {
 }
 
 func TestDispatcherSweepPrunesOnReceipt(t *testing.T) {
-	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{{Token: "ExponentPushToken[dead]"}}}
+	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{{ExpoOptIn: true, Token: "ExponentPushToken[dead]"}}}
 	sender := newFakeSender(nil)
 	dead := Receipt{Status: "error"}
 	dead.Details.Error = "DeviceNotRegistered"
@@ -306,11 +306,12 @@ func TestDispatcherSweepPrunesOnReceipt(t *testing.T) {
 
 // Every paired phone with a push token gets the notification; there is no
 // per-device opt-out on the daemon side any more.
-func TestDispatchSendsToEveryTokenedDevice(t *testing.T) {
+func TestDispatchSendsOnlyToOptedInDevices(t *testing.T) {
 	now := time.Now().UTC()
 	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{
-		{InstallID: "i1", Token: "ExponentPushToken[a]", CreatedAt: now, LastSeenAt: now},
-		{InstallID: "i2", Token: "ExponentPushToken[b]", CreatedAt: now, LastSeenAt: now},
+		{InstallID: "old", Token: "ExponentPushToken[old]"},
+		{InstallID: "i1", ExpoOptIn: true, Token: "ExponentPushToken[a]", CreatedAt: now, LastSeenAt: now},
+		{InstallID: "i2", ExpoOptIn: true, Token: "ExponentPushToken[b]", CreatedAt: now, LastSeenAt: now},
 	}}
 	sender := newFakeSender([]Ticket{{Status: "ok"}, {Status: "ok"}})
 	d := NewDispatcher(nil, store, sender, "h_machine_a", slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -357,7 +358,7 @@ func TestDispatchSkipsDevicesWithoutToken(t *testing.T) {
 	now := time.Now().UTC()
 	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{
 		{InstallID: "i1", Token: "", CreatedAt: now, LastSeenAt: now},
-		{InstallID: "i2", Token: "ExponentPushToken[live]", CreatedAt: now, LastSeenAt: now},
+		{InstallID: "i2", ExpoOptIn: true, Token: "ExponentPushToken[live]", CreatedAt: now, LastSeenAt: now},
 	}}
 	sender := newFakeSender([]Ticket{{Status: "ok"}})
 	d := NewDispatcher(nil, store, sender, "h_machine_a", slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -405,9 +406,9 @@ func TestDispatcherPartialSendTracksAcceptedPrefix(t *testing.T) {
 	now := time.Unix(10000, 0)
 	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{
 		{Token: ""},
-		{Token: "accepted"},
-		{Token: "dead"},
-		{Token: "unsent"},
+		{ExpoOptIn: true, Token: "accepted"},
+		{ExpoOptIn: true, Token: "dead"},
+		{ExpoOptIn: true, Token: "unsent"},
 	}}
 	dead := Ticket{Status: "error"}
 	dead.Details.Error = "DeviceNotRegistered"
@@ -734,7 +735,7 @@ func (f *fakeAttention) set(attended bool) {
 // phone stays quiet. Once they leave, the next notification buzzes it again.
 func TestDispatcherHoldsBackPushWhileDesktopAttended(t *testing.T) {
 	sub := &fakeSubscriber{ch: make(chan domain.NotificationEvent)}
-	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{{Token: "ExponentPushToken[a]"}}}
+	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{{ExpoOptIn: true, Token: "ExponentPushToken[a]"}}}
 	sender := newFakeSender([]Ticket{{Status: "ok"}})
 	desk := &fakeAttention{attended: true}
 	d := NewDispatcher(sub, store, sender, "h_machine_a", nil).WithAttention(desk)
@@ -768,7 +769,7 @@ func TestDispatcherHoldsBackPushWhileDesktopAttended(t *testing.T) {
 // while the person is at the desktop.
 func TestDispatcherPushesWhatTheAttendedDesktopDoesNotShow(t *testing.T) {
 	sub := &fakeSubscriber{ch: make(chan domain.NotificationEvent)}
-	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{{Token: "ExponentPushToken[a]"}}}
+	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{{ExpoOptIn: true, Token: "ExponentPushToken[a]"}}}
 	sender := newFakeSender([]Ticket{{Status: "ok"}})
 	desk := &fakeAttention{attended: true, muted: domain.NotificationKindPRMerged}
 	d := NewDispatcher(sub, store, sender, "h_machine_a", nil).WithAttention(desk)
@@ -800,7 +801,7 @@ func (s *telemetrySink) Emit(_ context.Context, ev ports.TelemetryEvent) {
 func (s *telemetrySink) Close(context.Context) error { return nil }
 
 func TestDispatchEmitsMobilePushSentOncePerNotification(t *testing.T) {
-	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{{Token: "ExponentPushToken[a]"}, {Token: "ExponentPushToken[b]"}}}
+	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{{ExpoOptIn: true, Token: "ExponentPushToken[a]"}, {ExpoOptIn: true, Token: "ExponentPushToken[b]"}}}
 	sender := newFakeSender([]Ticket{{Status: "ok", ID: "t1"}, {Status: "ok", ID: "t2"}})
 	d := NewDispatcher(&fakeSubscriber{}, store, sender, "h_machine_a", nil)
 	sink := &telemetrySink{}
@@ -826,7 +827,7 @@ func TestDispatchWithoutDevicesEmitsNothing(t *testing.T) {
 }
 
 func TestDispatchErrorOnlyBatchEmitsNoSent(t *testing.T) {
-	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{{Token: "ExponentPushToken[a]"}}}
+	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{{ExpoOptIn: true, Token: "ExponentPushToken[a]"}}}
 	d := NewDispatcher(&fakeSubscriber{}, store, newFakeSender([]Ticket{{Status: "error"}}), "h", nil)
 	sink := &telemetrySink{}
 	d.SetTelemetry(notifytelemetry.New(sink, 0, true))
@@ -839,7 +840,7 @@ func TestDispatchErrorOnlyBatchEmitsNoSent(t *testing.T) {
 // A push held back for an attended desktop was never sent, so it is not
 // counted as a mobile push.
 func TestDispatchHeldBackForDesktopEmitsNoTelemetry(t *testing.T) {
-	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{{Token: "ExponentPushToken[a]"}}}
+	store := &fakeDeviceStore{devices: []mobilebridge.PushDevice{{ExpoOptIn: true, Token: "ExponentPushToken[a]"}}}
 	sender := newFakeSender([]Ticket{{Status: "ok", ID: "t1"}})
 	d := NewDispatcher(&fakeSubscriber{}, store, sender, "h", nil).WithAttention(&fakeAttention{attended: true})
 	sink := &telemetrySink{}

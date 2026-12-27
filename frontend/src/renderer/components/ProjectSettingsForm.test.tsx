@@ -52,9 +52,6 @@ vi.mock("../stores/ui-store", () => ({
 		}),
 }));
 
-vi.mock("../lib/orchestrator-replacement-telemetry", () => ({
-	captureOrchestratorReplacementFailure: captureOrchestratorReplacementFailureMock,
-}));
 
 vi.mock("../hooks/useSettings", () => ({
 	useSettings: () => ({ settings: { trackerIntakeEnabled: trackerIntakeGate.enabled, commitAttribution: commitAttributionGate.enabled, harnessDefaults: { codex: { disabledModels: modelVisibilityGate.disabledModels }, "claude-code": { permissions: defaultPermissionsGate.claude } } }, isLoading: false, error: undefined }),

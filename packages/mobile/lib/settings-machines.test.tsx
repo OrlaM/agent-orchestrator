@@ -202,7 +202,7 @@ function row(root: ReactTestInstance, label: string) {
 describe("Settings", () => {
 	it("has no Developer section in a release build", async () => {
 		const root = await renderSettings();
-		expect(root.findAllByType("SettingsSection" as never).map((node) => node.props.title)).toEqual(["Machines", "Preferences", "Updates", "Support"]);
+		expect(root.findAllByType("SettingsSection" as never).map((node) => node.props.title)).toEqual(["Machines", "Preferences", "Support"]);
 	});
 
 	// Last, and saying plainly that it is only in development builds.
@@ -359,17 +359,9 @@ describe("Settings", () => {
 		for (const label of labels) expect(label).not.toMatch(/Forget|Disconnect|Edit|Rename/);
 	});
 
-	it("raises the store's own update prompt when a manual check finds a native release", async () => {
-		fixtures.checkStore.mockResolvedValueOnce({ updateAvailable: true, storeVersion: "9.9.9" });
+	it("does not offer or poll upstream software releases", async () => {
 		const root = await renderSettings();
-
-		await act(async () => { row(root, "Software update").props.onPress(); });
-		expect(fixtures.prompt).toHaveBeenCalledOnce();
-		const [prompt] = fixtures.prompt.mock.calls[0] as unknown as [{ storeConfirmed: boolean; onUpdate(): void }];
-		expect(prompt.storeConfirmed).toBe(true);
-		prompt.onUpdate();
-		expect(fixtures.openOrStartUpdate).toHaveBeenCalledWith({ updateAvailable: true, storeVersion: "9.9.9" });
+		expect(root.findAllByProps({ testID: "settings-software-update" })).toHaveLength(0);
+		expect(fixtures.checkStore).not.toHaveBeenCalled();
 	});
-
-	// First on the page, a plain Sign in row, and no footer explaining it.
 });

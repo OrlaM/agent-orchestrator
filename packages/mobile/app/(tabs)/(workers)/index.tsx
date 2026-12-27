@@ -13,10 +13,8 @@ import { CLOUD_HOST_ID } from "../../../lib/cloud/mapping";
 import { createSharedBoardRows } from "../../../lib/cloud/sharedRows";
 import { useSharedProjects } from "../../../lib/cloud/useSharedProjects";
 import { BoardHeaderItems } from "../../../lib/BoardHeaderItems";
-import { useBoardFailure, useBoardFailureKind } from "../../../lib/useBoardFailure";
-import { useErrorShown } from "../../../lib/telemetry/useErrorShown";
+import { useBoardFailure } from "../../../lib/useBoardFailure";
 import { UnpairedState } from "../../../lib/UnpairedState";
-import { AccountExpiredBanner } from "../../../lib/AccountExpiredBanner";
 import type { Theme } from "../../../lib/theme";
 import { useTheme, useThemedStyles } from "../../../lib/ThemeProvider";
 import { useHeaderOverlap } from "../../../lib/useHeaderOverlap";
@@ -297,19 +295,12 @@ export default function FleetScreen() {
 	const onEmptyChange = useCallback((empty: boolean) => {
 		setEmptyBoard((prev) => (prev?.key === boardIdentityKey && prev.empty === empty ? prev : { key: boardIdentityKey, empty }));
 	}, [boardIdentityKey]);
-	const failureKind = useBoardFailureKind();
 	// The selected machine's own state, classified as WorkerMachineState does;
 	// reconnecting is not shown as a failure.
 	const machineHost = emptyView === "machine" ? selectedHost ?? loneHost : undefined;
 	const selectedLink = machineHost
 		? classifyLink(machineHost.linkTracker ?? EMPTY_LINK_TRACKER, phoneNetwork, Date.now())
 		: null;
-	useErrorShown(!boardEmpty ? null
-		: emptyView === "cloud" ? "cloud_unavailable"
-			: emptyView === "error" ? (hostStates.length > 1 ? "unreachable" : failureKind)
-				: selectedLink === "unreachable" ? "unreachable"
-					: selectedLink === "phone-offline" ? "phone_offline"
-						: null);
 	// The one machine every row is on, when it is a paired machine: the line under
 	// the title speaks for it, since a dot on every row would say the same thing.
 	// With several machines on the board their chips and rows carry the dots.
@@ -388,12 +379,11 @@ export default function FleetScreen() {
 	const searchPinTop = Platform.OS === "ios" ? (SYSTEM_GLASS_HEADER ? headerOverlap : 0) : largeTitle.topInset;
 	// The expired-session banner shows on the unpaired board too: an account
 	// that only used Cloud has no machine left to keep the board paired.
-	const listHeader = unpaired ? <>{largeTitle.header}<AccountExpiredBanner /></> : (
+	const listHeader = unpaired ? largeTitle.header : (
 		<>
 			{largeTitle.header}
 			<WorkerSearchSpacer search={search} onShown={revealSearch} />
 			{largeTitle.accessory}
-			<AccountExpiredBanner />
 			{showsEnvironmentFilter(environments) ? (
 				<WorkerEnvironmentFilter
 					environments={environments}

@@ -324,7 +324,7 @@ func newAPIWithLogger(cfg config.Config, deps APIDeps, log *slog.Logger) *API {
 		shellTerms:    &controllers.ShellTerminalsController{Svc: deps.ShellTerminals},
 		repoSetup:     &controllers.RepoSetupController{Svc: deps.RepoSetup},
 		connectors:    &controllers.ConnectorsController{Svc: deps.Connectors},
-		conversations: &controllers.ConversationsController{Svc: deps.Conversations, Renders: attachmentstore.New(cfg.DataDir), Search: deps.ConversationSearch, UserMessages: userMessageRecorder(deps.Sessions), Models: deps.Agents, Tasks: deps.TaskStatus},
+		conversations: &controllers.ConversationsController{Svc: deps.Conversations, Renders: attachmentstore.New(cfg.DataDir), Search: deps.ConversationSearch, Models: deps.Agents, Tasks: deps.TaskStatus},
 		settings:      &controllers.SettingsController{Svc: deps.Settings, ClaudeInChrome: deps.ClaudeInChrome, DataDir: cfg.DataDir, Orchestrators: orchestratorModeMarker(deps.Sessions)},
 		access:        &controllers.AccessController{Registry: deps.Access},
 		dev:           &controllers.DevController{Import: deps.DevImport},
@@ -702,16 +702,9 @@ func agentBrowserURL(raw string) *url.URL {
 	return u
 }
 
-// userMessageRecorder reuses the session service, which owns session telemetry,
-// to report human chat sends. Nil when the service cannot record.
 func orchestratorModeMarker(sessions any) controllers.OrchestratorModeMarker {
 	marker, _ := sessions.(controllers.OrchestratorModeMarker)
 	return marker
-}
-
-func userMessageRecorder(sessions any) controllers.UserMessageRecorder {
-	recorder, _ := sessions.(controllers.UserMessageRecorder)
-	return recorder
 }
 
 func transferRoute(req *http.Request) bool {

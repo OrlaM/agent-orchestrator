@@ -19,6 +19,6 @@ CI runs the last two whole-package commands on Node 20.
 - Screens are in `app/` (expo-router), logic in `lib/`, local native modules in `modules/`, dependency patches in `patches/`. Code shared with the desktop app is in `../shared/`.
 - Development builds only; Expo Go cannot load the native modules.
 - Never run `npm install --force`, and keep the `react` and `react-native` pins in `metro.config.js`. Two copies of React stop the app at launch.
-- A native change (a dependency with native code, `app.json`, `plugins/`, `patches/`) changes the runtime version, so it needs a new build and cannot ship over the air. Read "Over-the-air updates" in the README before touching `fingerprint.config.js` or `app.config.js`.
-- An account token never goes to a paired daemon, and a daemon's password never goes to AO Cloud.
+- Install a new native build for changes to this fork. Over-the-air updates are disabled.
+- Send pairing credentials only to the paired daemon.
 - Released apps talk to newer and older daemons. Treat a missing route or field as an older daemon, and see `MobileAPIVersion` in `backend/internal/httpd/controllers/identity.go` before a breaking change.

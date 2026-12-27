@@ -8,10 +8,8 @@ const remotes = vi.hoisted(() => ({
 	disconnect: vi.fn(),
 	connected: vi.fn(),
 }));
-const account = vi.hoisted(() => ({ status: "authenticated" as "authenticated" | "unauthenticated" }));
 
 vi.mock("../lib/bridge", () => ({ aoBridge: { remotes } }));
-vi.mock("../lib/cloud-session", () => ({ useCloudSession: () => ({ status: account.status, session: account.status === "authenticated" ? { user: { id: "user-a" } } : null }) }));
 vi.mock("./useSettings", () => ({ useSettings: () => ({ settings: { cloudControlPlaneUrl: "" } }) }));
 
 import { baseUrlForHost, connectedHosts } from "../lib/host-clients";
@@ -19,7 +17,6 @@ import { keepUnchangedHosts, requestRemoteHostCheck, requestRemoteHostsRefresh, 
 import { savedRemoteHosts } from "../lib/saved-remote-hosts";
 
 beforeEach(() => {
-	account.status = "authenticated";
 	remotes.list.mockReset().mockResolvedValue([
 		{ hostId: "box-a", label: "Box A", url: "http://box-a:3001" },
 		{ hostId: "box-b", label: "Box B", url: "http://box-b:3001" },
@@ -47,17 +44,11 @@ it("does not connect to saved boxes until Remote hosts is enabled", async () => 
 	expect(remotes.connect).not.toHaveBeenCalled();
 });
 
-it("requires AO sign-in and disconnects remote hosts on sign-out", async () => {
+it("disconnects saved hosts when remote access is disabled", async () => {
 	useUiStore.setState({ remoteHosts: true });
-	account.status = "unauthenticated";
-	const { result, rerender } = renderHook(() => useRemoteHosts());
-	expect(result.current.hosts).toEqual([]);
-	expect(remotes.list).not.toHaveBeenCalled();
-	account.status = "authenticated";
-	rerender();
+	const { result } = renderHook(() => useRemoteHosts());
 	await waitFor(() => expect(result.current.hosts).toHaveLength(2));
-	account.status = "unauthenticated";
-	rerender();
+	act(() => useUiStore.setState({ remoteHosts: false }));
 	await waitFor(() => expect(result.current.hosts).toEqual([]));
 	expect(connectedHosts()).toEqual([]);
 });

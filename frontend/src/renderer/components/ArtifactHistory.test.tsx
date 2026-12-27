@@ -61,10 +61,9 @@ describe("ArtifactHistoryMenu", () => {
 		const items = within(menu).getAllByRole("menuitem");
 		expect(items).toHaveLength(4);
 		expect(within(items[0]!).getByText("Current")).toBeTruthy();
-		// The agent shows as its logo (named by the harness), a user save as a lettered avatar.
 		expect(within(items[0]!).getByAltText(/claude/i)).toBeTruthy();
-		// A version saved in the app wears the GitHub account's avatar, named by its username.
-		expect(await within(items[3]!).findByTitle("octocat")).toBeTruthy();
+		expect(within(items[3]!).getByTitle("You")).toBeTruthy();
+		expect(statusMock).not.toHaveBeenCalled();
 
 		await userEvent.click(items[2]!);
 		expect(onSelect).toHaveBeenCalledWith(2);

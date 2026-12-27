@@ -113,7 +113,7 @@ function DescriptionPicture({ image, width, stacked }: { image: DescriptionImage
 	const [failed, setFailed] = useState(false);
 	const [size, setSize] = useState(() => rememberedMediaSize(image.url));
 	const { url } = image;
-	if (!image.trusted && !gallery.shown.has(url)) {
+	if (!gallery.shown.has(url)) {
 		return <ImageCard title={image.alt || "Image"} detail={image.host} stacked={stacked} label="Show" accessibilityLabel={`Show ${describe(image)} from ${image.host}`} icon="canWatch" onPress={() => { haptics.tap(); gallery.show(url); }} />;
 	}
 	if (failed) {

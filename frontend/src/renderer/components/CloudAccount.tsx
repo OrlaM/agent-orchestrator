@@ -69,7 +69,7 @@ export function CloudAccountMenuHeader() {
 	const plan = useCloudPlanBadge();
 	const openProfile = useOpenProfile();
 	return (
-		<DropdownMenuItem data-telemetry-id="sidebar.profile" aria-label={t("profile.open")} onSelect={openProfile}>
+		<DropdownMenuItem aria-label={t("profile.open")} onSelect={openProfile}>
 			<AccountAvatar size="lg" user={user} />
 			<span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-medium text-foreground">
 				<span className="truncate">{firstName(accountName(user))}</span>

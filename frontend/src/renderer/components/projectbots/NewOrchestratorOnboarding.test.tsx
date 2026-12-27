@@ -263,27 +263,7 @@ describe("NewOrchestratorOnboarding", () => {
 		expect(addRepos).toHaveBeenCalledWith("orchestrator-3", false, ["/src/web", "/Users/me/ao/projects/agent-orchestrator"]);
 	});
 
-	it("asks a signed-out user to sign in on the repos step before Cloud can make it", async () => {
-		state.session = "unauthenticated";
-		await start();
-		await next();
-		await next();
-		await userEvent.click(screen.getByRole("radio", { name: "Cloud" }));
-		await userEvent.click(screen.getByRole("button", { name: "Sign in to Orchestrator Cloud" }));
-		expect(state.signIn).toHaveBeenCalled();
-		expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
-		expect(screen.getByRole("button", { name: "Add later" })).toBeDisabled();
-	});
 
-	it("offers an upgrade where the Cloud plan has no orchestrators", async () => {
-		await start();
-		await next();
-		await next();
-		await userEvent.click(screen.getByRole("radio", { name: "Cloud" }));
-		await userEvent.click(screen.getByRole("button", { name: "Upgrade plan" }));
-		expect(upgrade).toHaveBeenCalledWith("plan_refusal");
-		expect(createCloud).not.toHaveBeenCalled();
-	});
 
 	it("waits for the Cloud plan to load before offering an upgrade", async () => {
 		state.offeringLoading = true;

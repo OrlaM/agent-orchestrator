@@ -35,7 +35,6 @@ vi.mock("expo-file-system", () => {
 	}
 	return { Directory, File, Paths: { document: { path: "/docs" } } };
 });
-vi.mock("./account", () => ({ loadAccount: async () => store.account ? { id: store.account, email: "a@example.com" } : null }));
 vi.mock("./hosts", () => ({ loadHosts: async () => store.hosts.map((id) => ({ id })) }));
 
 import { CloudTaskFilesUncertainError } from "./cloud/actions";
@@ -508,11 +507,8 @@ describe("the New task draft", () => {
 	});
 
 	// A draft is the words of whoever was signed in: the next account must not find it.
-	it("is not restored once its account signed out or another signed in", async () => {
-		store.account = "user-1";
+	it("discards an old account-owned draft instead of exposing it to a paired host", async () => {
 		await saveSpawnDraft({ prompt: "Private", attachments: [log], owner: { hostId: "machine-a", accountId: "user-1" } });
-		expect((await loadSpawnDraft())?.prompt).toBe("Private");
-		store.account = "user-2";
 		expect(await loadSpawnDraft()).toBeNull();
 		expect(store.items.size).toBe(0);
 		expect(draftFiles()).toEqual([]);

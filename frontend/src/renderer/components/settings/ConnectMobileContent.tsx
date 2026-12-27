@@ -10,7 +10,6 @@ import { fetchDevices, mobileDevicesQueryKey } from "./MobileDevicesSection";
 import { useStayAwake } from "../../hooks/useStayAwake";
 import { useUiStore } from "../../stores/ui-store";
 import { aoBridge } from "../../lib/bridge";
-import { captureRendererEvent } from "../../lib/telemetry";
 import { ANDROID_PLAY_STORE_URL, IOS_APP_STORE_URL } from "./ConnectMobileGetApp";
 import { type SetupMode } from "./ConnectMobileSetup";
 import { PAIRING_QR_VERSION, QrCanvas } from "./QrCanvas";
@@ -423,7 +422,6 @@ export function ConnectMobileContent({ active }: { active: boolean }) {
 		}
 		if (initialEnabled === undefined || reportedOpen.current) return;
 		reportedOpen.current = true;
-		void captureRendererEvent("ao.mobile.connect_opened", { bridge_enabled: initialEnabled });
 	}, [active, initialEnabled]);
 
 	const keepAwakeStatus = query.data?.keepAwake;
@@ -445,7 +443,7 @@ export function ConnectMobileContent({ active }: { active: boolean }) {
 
 	const enable = useMutation({
 		mutationFn: async () => {
-			const { data, error } = await apiClient.POST("/api/v1/mobile/enable");
+			const { data, error } = await apiClient.POST("/api/v1/mobile/enable-lan-only");
 			if (error) throw apiErrorException(error);
 			return data;
 		},
@@ -482,15 +480,6 @@ export function ConnectMobileContent({ active }: { active: boolean }) {
 		onError: () => setOptimisticEnabled(null),
 	});
 
-	const setSecure = useMutation({
-		mutationFn: async (secureEnabled: boolean) => {
-			const { data, error } = await apiClient.POST("/api/v1/mobile/secure-pairing", { body: { enabled: secureEnabled } });
-			if (error) throw apiErrorException(error);
-			return data;
-		},
-		onSuccess: invalidate,
-	});
-
 	// Share wake ownership with the sidebar; mobile also opts into lid-closed wake.
 	const stayAwake = useStayAwake(active);
 
@@ -512,32 +501,6 @@ export function ConnectMobileContent({ active }: { active: boolean }) {
 		},
 		onSettled: invalidate,
 	});
-
-	// TLS turns itself on wherever Tailscale exists — it is not a switch, and it
-	// is deliberately not tied to the connection picker. iOS refuses cleartext
-	// to a 100.x address, so a Tailscale pairing without it works on Android and
-	// fails on iPhone with nothing on either side to say why. Keying this to a
-	// UI mode would mean hiding that picker also silently disables TLS, which is
-	// the opposite of what a hidden control should do.
-	//
-	// secureAttempted keeps it to one attempt per panel session: a tailnet with
-	// no certificates fails every time, and retrying on each status poll would
-	// hammer the daemon. secureReasonText surfaces the failure; reopening the
-	// panel is the retry.
-	const secureAttempted = useRef(false);
-	useEffect(() => {
-		if (!active) {
-			secureAttempted.current = false;
-			return;
-		}
-		// No tailnet address on this machine means nothing for TLS to serve.
-		if (!query.data?.tailscaleHost) return;
-		const secure = query.data?.securePairing;
-		if (!secure || secure.enabled || !secure.available) return;
-		if (secureAttempted.current || setSecure.isPending) return;
-		secureAttempted.current = true;
-		setSecure.mutate(true);
-	}, [active, query.data?.tailscaleHost, query.data?.securePairing, setSecure]);
 
 	const status = query.data;
 	const enabled = optimisticEnabled ?? status?.enabled ?? false;
@@ -599,7 +562,6 @@ export function ConnectMobileContent({ active }: { active: boolean }) {
 		startRemoteAccess.isPending ||
 		regenerate.isPending ||
 		disable.isPending ||
-		setSecure.isPending ||
 		setBrowserRemoteAccess.isPending ||
 		stayAwake.busy;
 
@@ -608,7 +570,6 @@ export function ConnectMobileContent({ active }: { active: boolean }) {
 		startRemoteAccess.reset();
 		regenerate.reset();
 		disable.reset();
-		setSecure.reset();
 		setBrowserRemoteAccess.reset();
 	};
 
@@ -626,21 +587,14 @@ export function ConnectMobileContent({ active }: { active: boolean }) {
 		}
 	};
 
-	const reportToggle = (next: boolean, outcome: "succeeded" | "failed") => {
-		void captureRendererEvent("ao.mobile.bridge_toggled", { enabled: next, outcome });
-	};
-
-	const turnOn = (report: boolean) => {
+	const turnOn = () => {
 		if (busy || enabled) return;
 		clearActionErrors();
 		setAnimateQr(true);
 		setOptimisticEnabled(true);
-		enable.mutate(undefined, report ? {
-			onSuccess: () => reportToggle(true, "succeeded"),
-			onError: () => reportToggle(true, "failed"),
-		} : undefined);
+		enable.mutate(undefined);
 	};
-	const startBridge = () => turnOn(true);
+	const startBridge = () => turnOn();
 
 	// From the sidebar, Connect Mobile turns on without a second click, once
 	// per opening, and only if a fresh read says it is off: every enable makes
@@ -650,7 +604,7 @@ export function ConnectMobileContent({ active }: { active: boolean }) {
 		if (!startPairing || pairingHandledFor === settingsModal) return;
 		if (!active || !query.isFetchedAfterMount || query.isFetching || query.isError || busy) return;
 		pairingHandledFor = settingsModal;
-		if (query.data?.enabled === false) turnOn(false);
+		if (query.data?.enabled === false) turnOn();
 	});
 
 	const actionError =
@@ -658,7 +612,6 @@ export function ConnectMobileContent({ active }: { active: boolean }) {
 		(startRemoteAccess.error instanceof Error && startRemoteAccess.error.message) ||
 		(regenerate.error instanceof Error && regenerate.error.message) ||
 		(disable.error instanceof Error && disable.error.message) ||
-		(setSecure.error instanceof Error && setSecure.error.message) ||
 		(setBrowserRemoteAccess.error instanceof Error && setBrowserRemoteAccess.error.message) ||
 		(pairingCodeFailed && pairing.error instanceof Error && pairing.error.message) ||
 		stayAwake.error ||
@@ -667,10 +620,7 @@ export function ConnectMobileContent({ active }: { active: boolean }) {
 	const turnOff = () => {
 		clearActionErrors();
 		setOptimisticEnabled(false);
-		disable.mutate(undefined, {
-			onSuccess: () => reportToggle(false, "succeeded"),
-			onError: () => reportToggle(false, "failed"),
-		});
+		disable.mutate(undefined);
 	};
 
 	// Each return is one or more direct children of the settings card: the

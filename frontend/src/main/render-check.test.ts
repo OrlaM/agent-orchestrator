@@ -169,7 +169,7 @@ describe("checkRender", () => {
 				contextIsolation: true,
 				nodeIntegration: false,
 				backgroundThrottling: false,
-				partition: "ao-render-check",
+				partition: "ao-render-check-offline",
 			},
 		});
 		const decide = vi.fn();
@@ -181,13 +181,13 @@ describe("checkRender", () => {
 		expect(f.window.destroy).toHaveBeenCalled();
 	});
 
-	it("routes the partition through the public-address proxy once, before the first load, with WebRTC UDP off", async () => {
+	it("routes the partition through the offline proxy once, before the first load, with WebRTC UDP off", async () => {
 		const f = fakes();
 		await checkRender(f as never, { url, width: 390 });
 		await checkRender(f as never, { url, width: 390 });
 		// Without <-loopback>, Chromium would reach loopback directly.
 		expect(f.contents.session.setProxy).toHaveBeenCalledTimes(1);
-		expect(f.contents.session.setProxy).toHaveBeenCalledWith({ proxyRules: "socks5://127.0.0.1:1080", proxyBypassRules: "<-loopback>" });
+		expect(f.contents.session.setProxy).toHaveBeenCalledWith({ proxyRules: "socks5://127.0.0.1:1081", proxyBypassRules: "<-loopback>" });
 		expect(f.contents.session.setProxy.mock.invocationCallOrder[0]).toBeLessThan(f.contents.loadURL.mock.invocationCallOrder[0]!);
 		expect(f.contents.setWebRTCIPHandlingPolicy).toHaveBeenCalledWith("disable_non_proxied_udp");
 	});
@@ -197,8 +197,8 @@ describe("checkRender", () => {
 		const result = await checkRender(f as never, { url: url.replace("127.0.0.1", "localhost"), width: 390 });
 		expect(allowRenderPage).toHaveBeenLastCalledWith("localhost", 3001, expect.any(Function));
 		expect(result.consoleMessages).toEqual([
-			{ level: "warning", text: "Orchestrator blocked a request to 192.168.1.1:80. A render check loads only public addresses." },
-			{ level: "warning", text: "Orchestrator blocked a request to [::1]:22. A render check loads only public addresses." },
+			{ level: "warning", text: "Orchestrator blocked a request to 192.168.1.1:80. Render checks run offline." },
+			{ level: "warning", text: "Orchestrator blocked a request to [::1]:22. Render checks run offline." },
 			{ level: "error", text: "Uncaught ReferenceError: d3 is not defined" },
 		]);
 	});
@@ -211,7 +211,7 @@ describe("checkRender", () => {
 		expect(f.cancelled).toEqual({ [url]: false, [linkPreview]: true, "https://cdn.example/d3.js": false });
 		expect(result.consoleMessages[0]).toEqual({
 			level: "warning",
-			text: "Orchestrator blocked a request to 127.0.0.1:3001/api/v1/link-preview. The agent has no network access, so the check loads no network resources.",
+			text: "Orchestrator blocked a request to 127.0.0.1:3001/api/v1/link-preview. Render checks run offline.",
 		});
 	});
 
@@ -311,7 +311,7 @@ describe("checkRender", () => {
 		expect(f.contents.session.setProxy).toHaveBeenCalledWith({ proxyRules: "socks5://127.0.0.1:1081", proxyBypassRules: "<-loopback>" });
 		expect(result.consoleMessages[0]).toEqual({
 			level: "warning",
-			text: "Orchestrator blocked a request to example.com:443. The agent has no network access, so the check loads no network resources.",
+			text: "Orchestrator blocked a request to example.com:443. Render checks run offline.",
 		});
 		await expect(checkRender(fakes() as never, { url, width: 390, network: "lan" })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
 	});

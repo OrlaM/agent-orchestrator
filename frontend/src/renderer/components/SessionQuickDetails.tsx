@@ -1290,7 +1290,7 @@ export function SessionQuickDetailsFloatingPanel({
 			// another session) must not turn it off for every session.
 			const area = cardRef.current?.closest(".session-split");
 			if (!area?.contains(target)) return;
-			if (target.closest('[data-testid="quick-details-trigger"], [data-telemetry-id="topbar.inspector"]')) return;
+			if (target.closest('[data-testid="quick-details-trigger"], [data-inspector-toggle="true"]')) return;
 			if (target.closest("[data-radix-popper-content-wrapper], [role='dialog'], [role='menu']")) return;
 			onDismiss();
 		};

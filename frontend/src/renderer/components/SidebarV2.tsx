@@ -1,6 +1,4 @@
 import { markNavRowPending, settleNavRowPending } from "../lib/optimistic-nav-row";
-import { useTelemetrySurface } from "../lib/ui-usage-telemetry";
-import { noteAddProjectClosed } from "./onboarding/FirstTaskFunnel";
 import { useQueryClient } from "@tanstack/react-query";
 import { projectAvatarKey, useProjectAvatars } from "../hooks/useProjectAvatars";
 import { useTranslation } from "react-i18next";
@@ -166,7 +164,6 @@ import { orchestratorReplyLabel, ReplyBadge } from "./OrchestratorReplyIcon";
 import { Badge } from "./ui/badge";
 import { cn } from "../lib/utils";
 import { sessionPRLine } from "../lib/session-pr-line";
-import { captureRendererException } from "../lib/telemetry";
 import { FooterDevicesMenu } from "./FooterDevicesMenu";
 import { SidebarToastSlot } from "./SidebarToastSlot";
 import { NotificationCenter } from "./NotificationCenter";
@@ -753,7 +750,6 @@ export const SidebarV2 = memo(function SidebarV2({
 	// icon rail only; toggling an offcanvas sidebar must not change any list.
 	const isIconRail = isCollapsed && collapsible === "icon";
 	const isCollapsedRail = isCollapsed && collapsible === "rail";
-	useTelemetrySurface("sidebar", !isCollapsed || isIconRail);
 	const [expandedChromeVisible, setExpandedChromeVisible] = useState(!isCollapsed);
 	// One IPC subscription for both footer variants of the restart-to-update prompt.
 	const updateStatus = useUpdateStatus();
@@ -1224,7 +1220,6 @@ export const SidebarV2 = memo(function SidebarV2({
 			aria-label={t("common.sidebar")}
 			collapsible={collapsible}
 			resizeScopeRef={resizeScopeRef}
-			data-telemetry-surface="sidebar"
 			data-expanded-chrome={expandedChromeVisible ? "visible" : "hidden"}
 			data-topbar-offset={underTopbar ? topbarOffset : undefined}
 			className={cn(
@@ -1260,7 +1255,7 @@ export const SidebarV2 = memo(function SidebarV2({
 										<MessagesSquare aria-hidden="true" />
 									</SidebarStripButton>
 								) : null}
-								<SidebarStripButton active={selection.isUsage} data-telemetry-id="sidebar.usage" label={t("usage.title")} onClick={selection.goUsage}>
+								<SidebarStripButton active={selection.isUsage} data-sidebar-usage="true" label={t("usage.title")} onClick={selection.goUsage}>
 									<Gauge aria-hidden="true" />
 								</SidebarStripButton>
 							</>
@@ -1271,7 +1266,6 @@ export const SidebarV2 = memo(function SidebarV2({
 								<Button
 									aria-label={t("shell.search")}
 									className="[&_svg]:size-icon-md"
-									data-telemetry-id="sidebar.search"
 									// Open after this click, not inside it: mounting the palette while the
 									// tooltip layer tears down from the same pointer sequence dismissed it.
 									onClick={() => queueMicrotask(() => setCommandPaletteOpen(true))}
@@ -1289,7 +1283,6 @@ export const SidebarV2 = memo(function SidebarV2({
 				<Tooltip>
 					<TooltipTrigger asChild>
 						<Button
-							data-telemetry-id="sidebar.collapse"
 							aria-label={isCollapsed ? t("shell.expandSidebar") : t("shell.collapseSidebar")}
 							className="hidden size-control-board rounded-lg group-data-[collapsible=icon]:inline-flex [&_svg]:size-icon-md"
 							onClick={toggleSidebar}
@@ -1360,7 +1353,7 @@ export const SidebarV2 = memo(function SidebarV2({
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<Pressable
-									data-telemetry-id="sidebar.usage"
+									data-sidebar-usage="true"
 									aria-current={selection.isUsage ? "page" : undefined}
 									aria-label={t("usage.title")}
 									className={FOOTER_RAIL_BUTTON_CLASS}
@@ -1627,7 +1620,7 @@ export const SidebarV2 = memo(function SidebarV2({
 							/>
 							<FooterDevicesMenu onOpenDevicesPage={selection.goMobileDevices} tabIndex={isCollapsed ? -1 : 0} />
 							{footerBell}
-							<SidebarStripButton data-telemetry-id="sidebar.settings" label={t("shell.settings")} onClick={() => selection.goGlobalSettings()} shortcut="open-settings" tooltipSide="top">
+							<SidebarStripButton data-sidebar-settings="true" label={t("shell.settings")} onClick={() => selection.goGlobalSettings()} shortcut="open-settings" tooltipSide="top">
 								<Settings aria-hidden="true" />
 							</SidebarStripButton>
 						</div>
@@ -1660,7 +1653,7 @@ export const SidebarV2 = memo(function SidebarV2({
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<Pressable
-									data-telemetry-id="sidebar.settings"
+									data-sidebar-settings="true"
 									aria-label={t("shell.settings")}
 									className={FOOTER_RAIL_BUTTON_CLASS}
 									onClick={() => selection.goGlobalSettings()}
@@ -1716,7 +1709,6 @@ export const SidebarV2 = memo(function SidebarV2({
 				style={noDragStyle}
 			/>
 			<SidebarRail
-				data-telemetry-id="sidebar.collapse"
 				aria-label={t("shell.expandSidebar")}
 				className="group-data-[state=expanded]:hidden hover:after:bg-transparent"
 				onClick={() => setOpen(true)}
@@ -2053,7 +2045,6 @@ const ProjectItem = memo(function ProjectItem({
 				goOrchestrator(sessionId);
 			} catch (err) {
 				console.error("Failed to spawn cloud orchestrator:", err);
-				void captureRendererException(err, { source: "orchestrator-open", operation: "open_orchestrator", surface: "sidebar" });
 			} finally {
 				setIsSpawning(false);
 			}
@@ -2072,7 +2063,6 @@ const ProjectItem = memo(function ProjectItem({
 				return;
 			}
 			console.error("Failed to spawn orchestrator:", err);
-			void captureRendererException(err, { source: "orchestrator-open", operation: "open_orchestrator", surface: "sidebar" });
 		} finally {
 			setIsSpawning(false);
 		}
@@ -2317,7 +2307,6 @@ const ProjectItem = memo(function ProjectItem({
 					>
 						<div className={cn("relative", projectIsDragging && "cursor-grabbing")}>
 								<SidebarMenuButton
-									data-telemetry-id="sidebar.project_row"
 									aria-label={isStandalone
 										? hostLabel ? t("shell.toggleProject", { name: nameWithHost }) : undefined
 										: clickOpensOrchestrator
@@ -2471,7 +2460,6 @@ const ProjectItem = memo(function ProjectItem({
 										if (!expanded) selection.setHighlightedGroup(projectKey);
 										toggleDisclosure();
 									}}
-									telemetryId="sidebar.project_row"
 									toggleLabel={t("shell.toggleProject", { name: nameWithHost })}
 								>
 							{/* Per-project actions: pin, new agent, and kebab menu. Outside the row's
@@ -2482,7 +2470,6 @@ const ProjectItem = memo(function ProjectItem({
 											<Button
 												size="icon-xs"
 												variant="quiet"
-												data-telemetry-id="sidebar.project_unpin"
 												aria-label={t("shell.unpinProject")}
 												className={HOVER_ACTION_CLASS}
 												data-project-pinned=""
@@ -2502,7 +2489,6 @@ const ProjectItem = memo(function ProjectItem({
 												<Button
 													size="icon-xs"
 													variant="quiet"
-													data-telemetry-id="sidebar.project_new_session"
 													aria-label={t("shell.openNewAgent")}
 													className={ROW_ACTION_BUTTON_CLASS}
 													disabled={isProjectRestarting}
@@ -2523,7 +2509,6 @@ const ProjectItem = memo(function ProjectItem({
 												<Button
 													size="icon-xs"
 													variant="quiet"
-													data-telemetry-id="sidebar.project_menu"
 													aria-label={t(v2Bot ? "shell.orchestratorActions" : "shell.projectActions", {
 																name: nameWithHost,
 													})}
@@ -2804,7 +2789,6 @@ function SidebarGroupHeader({
 	expanded,
 	onToggle,
 	toggleLabel,
-	telemetryId,
 	active = false,
 	icon,
 	marks,
@@ -2820,7 +2804,6 @@ function SidebarGroupHeader({
 	expanded: boolean;
 	onToggle: () => void;
 	toggleLabel?: string;
-	telemetryId: string;
 	active?: boolean;
 	/** What the group is, before its name: a project's avatar. */
 	icon?: ReactNode;
@@ -2849,7 +2832,6 @@ function SidebarGroupHeader({
 					buttonClassName,
 				)}
 				data-group-header=""
-				data-telemetry-id={telemetryId}
 				onClick={onToggle}
 				type="button"
 			>
@@ -2931,7 +2913,6 @@ function SessionsSectionHeader({
 					<Button
 						aria-label={t("shell.newSession")}
 						className={SECTION_HEADER_BUTTON_CLASS}
-						data-telemetry-id="sidebar.new_session"
 						onClick={() =>
 							openNewTask({
 								projectId: lastProjectId(projects.filter(takesNewSession)) ?? STANDALONE_WORKSPACE_ID,
@@ -3152,7 +3133,6 @@ const OrchestratorListRow = memo(function OrchestratorListRow({
 									reorder?.isDragging && "!cursor-grabbing",
 								)}
 								data-orchestrator-open=""
-								data-telemetry-id="sidebar.orchestrator_row"
 								{...(reorder?.listeners ?? {})}
 								onPointerDown={(event) => {
 									reorder?.listeners?.onPointerDown?.(event);
@@ -3471,7 +3451,6 @@ function ScratchpadSection({
 					expanded={!collapsed}
 					label={t("remote.standalone")}
 					onToggle={toggleCollapsed}
-					telemetryId="sidebar.no_project"
 				/>
 				{collapsed ? null : (<>
 				{startingTitle ? (
@@ -3510,7 +3489,6 @@ function ScratchpadSection({
 				{showArchivedRow ? (
 					<Pressable
 						type="button"
-						data-telemetry-id="sidebar.archived_sessions"
 						aria-label={t("shell.archivedSessionsAria", { count: archivedCount })}
 						className={cn(SECTION_ROW_CLASS, NAV_ROW_HIGHLIGHT_HOST_CLASS, "mb-1 shrink-0 rounded-lg pl-1.5 text-left text-muted-foreground")}
 						data-scratchpad-archived-row=""
@@ -3641,7 +3619,6 @@ function SessionsViewMenu({
 						<Button
 							size="none"
 							variant="quiet"
-							data-telemetry-id="sidebar.sessions_menu"
 							aria-label={t("shell.sessionsOptions")}
 							className={SECTION_HEADER_BUTTON_CLASS}
 							type="button"
@@ -4465,7 +4442,6 @@ const SessionRow = memo(function SessionRow({
 							data-testid={session.hostId ? "remote-session-row" : undefined}
 							aria-keyshortcuts="F2"
 							data-session-open=""
-							data-telemetry-id="sidebar.session_row"
 							aria-label={t("shell.openSession", { title: [session.title, hostLabel, cloud ? t("shell.cloudProjectBadge") : undefined].filter(Boolean).join(" · ") })}
 							className={cn(
 								"flex min-w-0 flex-1 gap-1.5 rounded-lg text-left text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring",
@@ -4678,7 +4654,6 @@ const SessionActions = memo(function SessionActions({
 		<Button
 			size="icon-xs"
 			variant="quiet"
-			data-telemetry-id="sidebar.session_pin"
 			aria-label={pinned ? t("shell.unpinSession") : t("shell.pinSession")}
 			className={SESSION_ACTION_CLASS}
 			onClick={(event) => {
@@ -4724,7 +4699,6 @@ const SessionActions = memo(function SessionActions({
 										<Button
 											size="icon-xs"
 											variant="quiet"
-											data-telemetry-id="sidebar.session_archive"
 											aria-label={t("shell.archiveSession")}
 											className={SESSION_ACTION_CLASS}
 											disabled={isKilling}
@@ -4748,7 +4722,6 @@ const SessionActions = memo(function SessionActions({
 							<Button
 								size="icon-xs"
 								variant="quiet"
-								data-telemetry-id="sidebar.session_more"
 								aria-label={t("shell.sessionActions")}
 								className={SESSION_ACTION_CLASS}
 								onClick={(event) => event.stopPropagation()}
@@ -4885,11 +4858,11 @@ function FooterAppMenu({
 						<DropdownMenuSeparator />
 					</>
 				) : null}
-				<DropdownMenuItem data-telemetry-id="sidebar.settings" onSelect={onOpenSettings}>
+				<DropdownMenuItem data-sidebar-settings="true" onSelect={onOpenSettings}>
 					<Settings aria-hidden="true" />
 					{t("shell.settings")}
 				</DropdownMenuItem>
-				<DropdownMenuItem data-telemetry-id="sidebar.usage" onSelect={onOpenUsage}>
+				<DropdownMenuItem data-sidebar-usage="true" onSelect={onOpenUsage}>
 					<Gauge aria-hidden="true" />
 					{t("usage.title")}
 				</DropdownMenuItem>
@@ -5279,8 +5252,6 @@ function SidebarProjectFlow({
 }) {
 	useNewOrchestratorEntry(true);
 	// Try Cloud (an in-app nudge) opens the same flow on its Cloud step.
-	const createCloudProjectNonce = useUiStore((state) => state.createCloudProjectNonce);
-	const cloudSourceSignal = useMemo(() => (createCloudProjectNonce > 0 ? { source: "cloud" as const, nonce: createCloudProjectNonce } : null), [createCloudProjectNonce]);
 	const folderDropRequest = useUiStore((state) =>
 		state.folderDropRequest && state.folderDropRequest.nonce !== state.folderDropHandledNonce ? state.folderDropRequest : null);
 	const consumeFolderDropRequest = useUiStore((state) => state.consumeFolderDropRequest);
@@ -5299,9 +5270,6 @@ function SidebarProjectFlow({
 			onSelectHost={setHostId}
 			onDismiss={() => {
 				setHostId(undefined);
-				// Onboarding opens this flow for a new install; closing it with no
-				// project is a signal for its funnel (FirstTaskFunnel).
-				noteAddProjectClosed();
 			}}
 			mode="choose"
 			onCloneProject={onCloneProject}
@@ -5314,7 +5282,6 @@ function SidebarProjectFlow({
 			onCreateStandaloneAgent={() => requestNewTask(STANDALONE_WORKSPACE_ID, hostId)}
 			onInitializeProject={(path) => hostId ? onInitializeRemoteProject(hostId, path) : onInitializeProject(path)}
 			onOpenExistingProject={onOpenExistingProject}
-			sourceSignal={cloudSourceSignal}
 		/>
 	);
 }
@@ -5328,7 +5295,6 @@ function CreateOrchestratorListItem() {
 			<Tooltip>
 				<TooltipTrigger asChild>
 					<Button
-						data-telemetry-id="sidebar.new_project"
 						aria-label={label}
 						className="h-control-board w-full rounded-lg"
 						onClick={openNewOrchestrator}

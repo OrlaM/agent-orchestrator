@@ -4,7 +4,7 @@ import { ActivityIndicator, AppState, StyleSheet, View } from "react-native";
 import { shouldPoll } from "../../lib/appStatePoll";
 import { ArchivedChatScreen } from "../../lib/chat/ArchivedChatScreen";
 import { ChatSessionScreen } from "../../lib/chat/ChatSessionScreen";
-import { CloudSessionScreen } from "../../lib/cloud/CloudSessionScreen";
+import { Redirect } from "expo-router";
 import { isCloudHost } from "../../lib/cloud/mapping";
 import { hostRouteMatches } from "../../lib/hostRoute";
 import { forgetSessionPageOpening, noteSessionPageOpening } from "../../lib/launchFrame";
@@ -22,7 +22,6 @@ import {
 	type KeyedSessionLookup,
 } from "../../lib/session/sessionRoute";
 import { HostScope, useAppSelector, useAppSnapshot } from "../../lib/store";
-import { useSessionLoading, useSessionSurface } from "../../lib/telemetry/useSessionSurface";
 import { useTheme, useThemedStyles } from "../../lib/ThemeProvider";
 import type { Theme } from "../../lib/theme";
 import { Button, EmptyState } from "../../lib/ui";
@@ -35,7 +34,7 @@ import { Button, EmptyState } from "../../lib/ui";
  * `sessionRouteView`, and when the route asks is `sessionLookupDue`.
  */
 export default function MobileSessionRoute() {
-	const { id, hostId, orgId } = useLocalSearchParams<{ id: string; hostId?: string; orgId?: string }>();
+	const { id, hostId } = useLocalSearchParams<{ id: string; hostId?: string; orgId?: string }>();
 	// A page a link or a notification opens before the app's first frame is
 	// under the launch, though its chat mounts only after that frame (see
 	// launchFrame). Noted on the first render, which is before that frame.
@@ -46,11 +45,9 @@ export default function MobileSessionRoute() {
 	const cloudKind = useAppSelector((state) => !isCloudHost(hostId) ? undefined
 		: state.cloud?.orchestrators.some((item) => item.id === id) ? "orchestrator" as const
 			: state.cloud?.sessions.some((item) => item.id === id) ? "worker" as const : undefined);
-	useSessionSurface(isCloudHost(hostId) ? "cloud" : null, `${hostId ?? ""}|${id ?? ""}`, cloudKind);
 	// Orchestrator Cloud sessions open the same route with the cloud host: their chat and
 	// terminal come from the control plane rather than a paired daemon.
-	// A session shared from another organization names it (`orgId`).
-	if (isCloudHost(hostId)) return <CloudSessionScreen key={String(id ?? "")} sessionId={String(id ?? "")} orgId={typeof orgId === "string" && orgId ? orgId : undefined} />;
+	if (isCloudHost(hostId)) return <Redirect href="/" />;
 	return hostId ? <HostScope key={hostId} hostId={hostId}><SessionRouteContent /></HostScope> : <SessionRouteContent />;
 }
 
@@ -178,8 +175,6 @@ function SessionRouteContent() {
 	const orchestrator = view.kind === "screen" && ("projectName" in view.session || view.session.kind === "orchestrator");
 	const surfaceHostId = routeHostId ?? currentHostId;
 	const surfaceKey = `${surfaceHostId ?? ""}|${id}`;
-	useSessionSurface(view.kind === "screen" ? view.session.mode : null, surfaceKey, orchestrator ? "orchestrator" : "worker");
-	useSessionLoading(view.kind !== "screen" && surfaceHostId ? surfaceKey : null);
 
 	switch (view.kind) {
 		case "screen":

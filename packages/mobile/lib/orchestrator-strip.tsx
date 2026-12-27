@@ -150,7 +150,7 @@ export const OrchestratorStrip = memo(function OrchestratorStrip({
 	onOpen: (row: OrchestratorProjectRow) => void;
 }) {
 	const styles = useThemedStyles(makeStyles);
-	const pictures = useProjectAvatars(rows.map((row) => row.project), SQUARE * 3);
+	const pictures = useProjectAvatars(rows.map((row) => row.project));
 	const items = useMemo(() => rows.map((row) => ({
 		key: hostedProjectKey(row.project),
 		cloud: isCloudHost(row.project.hostId),

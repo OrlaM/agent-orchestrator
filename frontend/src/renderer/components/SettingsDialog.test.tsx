@@ -6,8 +6,7 @@ import { useUiStore } from "../stores/ui-store";
 import { appShortcutBus } from "../test/app-shortcut-bus";
 import type { ProjectSettingsSaveState } from "./ProjectSettingsForm";
 import { SettingsDialog } from "./SettingsPageTestHarness";
-import { globalSettingsItemsFor, teamsPageFor, type TeamsPage, visibleGlobalSettings } from "./settings/settingsCatalog";
-import { CloudCpError } from "../lib/cloud-cp";
+import { globalSettingsItemsFor, visibleGlobalSettings } from "./settings/settingsCatalog";
 
 vi.mock("./NotificationCenter", () => ({ NotificationCenter: () => <button type="button" aria-label="Notifications" /> }));
 
@@ -170,14 +169,6 @@ describe("SettingsDialog", () => {
 		teamsGate.myTeamsAsked = [];
 	});
 
-	it("lists Teams where the workspace can share, in a build with Teams", async () => {
-		teamsGate.cloudEnabled = true;
-		useUiStore.getState().openGlobalSettings();
-		renderSettingsDialog();
-		const nav = await screen.findByRole("navigation", { name: "Settings sections" });
-		expect(within(nav).getByRole("button", { name: "Teams" })).toBeInTheDocument();
-		expect(teamsGate.myTeamsAsked).toContain(true);
-	});
 
 	it("has no Teams page in a build without Teams, and never asks for the person's teams", async () => {
 		teamsGate.cloudEnabled = true;
@@ -457,20 +448,6 @@ describe("SettingsDialog", () => {
 		expect(screen.queryByRole("button", { name: "Sharing" })).not.toBeInTheDocument();
 	});
 
-	it("shows a cloud project's Secrets by the offering of the project's own organization", async () => {
-		teamsGate.cloudEnabled = true;
-		teamsGate.secretsOrgs = ["org-2"];
-		cloudProjectsState.data = [{ id: "cloud-1", orgId: "org-1", displayName: "ao-landing" }];
-		useUiStore.getState().openProjectSettings("cloud-1");
-		const first = renderSettingsDialog();
-		expect(await screen.findByRole("button", { name: "Agents" })).toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: "Secrets" })).not.toBeInTheDocument();
-		first.unmount();
-
-		useUiStore.getState().openProjectSettings("cloud-2", { cloudOrgId: "org-2", section: "secrets" });
-		renderSettingsDialog();
-		expect(await screen.findByTestId("secrets-section")).toHaveTextContent("org-2/cloud-2");
-	});
 
 	it("opens a cloud project's Scripts page from the control plane", async () => {
 		cloudProjectsState.data = [{ id: "cloud-1", orgId: "org-1", displayName: "ao-landing" }];
@@ -780,20 +757,8 @@ describe("SettingsDialog", () => {
 		const pages = (context: { customCoder: boolean; selfServeBilling: boolean; cloudEnabled?: boolean }) =>
 			visibleGlobalSettings({ cloudEnabled: true, diagnostics: false, ...context }).map((item) => item.id);
 
-		it("a B2C self-serve org sees Upgrade and no Coder page", () => {
-			expect(pages({ customCoder: false, selfServeBilling: true })).toContain("billing");
-			expect(pages({ customCoder: false, selfServeBilling: true })).not.toContain("coder");
-		});
 
-		it("a B2B contract org sees the Coder page and no Upgrade", () => {
-			expect(pages({ customCoder: true, selfServeBilling: false })).toContain("coder");
-			expect(pages({ customCoder: true, selfServeBilling: false })).not.toContain("billing");
-		});
 
-		it("an org on both sees both, and Upgrade only while self-serve", () => {
-			expect(pages({ customCoder: true, selfServeBilling: true })).toEqual(expect.arrayContaining(["coder", "billing"]));
-			expect(pages({ customCoder: true, selfServeBilling: false })).not.toContain("billing");
-		});
 
 		it("shows neither cloud page with cloud off", () => {
 			const ids = pages({ customCoder: true, selfServeBilling: true, cloudEnabled: false });
@@ -801,23 +766,6 @@ describe("SettingsDialog", () => {
 			expect(ids).not.toContain("billing");
 		});
 
-		it("shows Teams only where sharing is on, or for teams the person is in elsewhere", () => {
-			const withTeams = (teams: TeamsPage, cloudEnabled = true) =>
-				visibleGlobalSettings({ cloudEnabled, diagnostics: false, customCoder: false, selfServeBilling: false, teams }).map((item) => item.id);
-			expect(withTeams("manage")).toContain("teams");
-			expect(withTeams("member")).toContain("teams");
-			expect(withTeams("none")).not.toContain("teams");
-			expect(withTeams("manage", false)).not.toContain("teams");
-
-			const elsewhere = { isPending: false, error: null, data: [{ orgId: "org-acme" }] };
-			const here = { isPending: false, error: null, data: [{ orgId: "org-north" }] };
-			expect(teamsPageFor({ share: true, orgId: "org-north", mine: here })).toBe("manage");
-			expect(teamsPageFor({ share: false, orgId: "org-north", mine: elsewhere })).toBe("member");
-			expect(teamsPageFor({ share: false, orgId: "org-north", mine: here })).toBe("none");
-			// Not shown until the person's teams are known, nor by a control plane from before teams.
-			expect(teamsPageFor({ share: true, orgId: "org-north", mine: { isPending: true, error: null } })).toBe("none");
-			expect(teamsPageFor({ share: true, orgId: "org-north", mine: { isPending: false, error: new CloudCpError("404 page not found", { status: 404 }) } })).toBe("none");
-		});
 	});
 
 	it("falls back to General when the Coder page is unavailable", async () => {

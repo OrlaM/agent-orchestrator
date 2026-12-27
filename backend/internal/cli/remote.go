@@ -59,21 +59,29 @@ func newRemoteCommand(ctx *commandContext) *cobra.Command {
 		Use:   "remote",
 		Short: "Let your other devices reach this machine",
 		Long: "Show how your other devices reach this machine.\n\n" +
-			"`ao remote on` turns remote access on. `ao remote off` turns it off.",
+			"Choose --lan-only or --tunnel to turn remote access on. `ao remote off` turns it off.",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return ctx.runRemoteStatus(cmd, showPassword) },
 	}
 	root.Flags().BoolVar(&showPassword, "show-password", false, "Print the pairing password")
 	markJSON(root)
 	var opts remoteOnOptions
+	var tunnel bool
 	on := &cobra.Command{
 		Use: "on", Args: noArgs,
 		Short: "Turn remote access on",
-		RunE:  func(cmd *cobra.Command, _ []string) error { return ctx.runRemoteOn(cmd, opts) },
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if !opts.lanOnly && !tunnel {
+				return usageError{errors.New("choose --lan-only for a trusted network or --tunnel for a managed Cloudflare tunnel")}
+			}
+			return ctx.runRemoteOn(cmd, opts)
+		},
 	}
+	on.Flags().BoolVar(&tunnel, "tunnel", false, "Start a managed Cloudflare tunnel")
 	on.Flags().BoolVar(&opts.lan, "lan", false, "Also open this machine on the local network")
 	on.Flags().BoolVar(&opts.lanOnly, "lan-only", false, "Open this machine on the local network only")
 	on.MarkFlagsMutuallyExclusive("lan", "lan-only")
+	on.MarkFlagsMutuallyExclusive("tunnel", "lan-only")
 	off := &cobra.Command{
 		Use: "off", Args: noArgs,
 		Short: "Turn remote access off",
@@ -120,9 +128,9 @@ func newRemoteHostAliasCommand(ctx *commandContext) *cobra.Command {
 			opts, now := remoteOnOptions{lanOnly: true}, "ao remote on --lan-only"
 			switch {
 			case tunnel:
-				opts, now = remoteOnOptions{lan: true}, "ao remote on --lan"
+				opts, now = remoteOnOptions{lan: true}, "ao remote on --tunnel --lan"
 			case tunnelOnly:
-				opts, now = remoteOnOptions{tunnelOnly: true}, "ao remote on"
+				opts, now = remoteOnOptions{tunnelOnly: true}, "ao remote on --tunnel"
 			}
 			noteRenamed(cmd, now)
 			return ctx.runRemoteOn(cmd, opts)
@@ -248,7 +256,7 @@ func (c *commandContext) printRemoteStatus(cmd *cobra.Command, status remoteHost
 	if !publicAddress && (view.tunnel || status.LoopbackOnly || status.Tunnel.Running || status.Tunnel.LastError != "" || status.Tunnel.Installing) {
 		message := "Tunnel: starting; run `ao remote` for the HTTPS address"
 		if !status.Tunnel.Supported {
-			message = "Tunnel unavailable: install cloudflared, then rerun `ao remote on`"
+			message = "Tunnel unavailable: install cloudflared, then rerun `ao remote on --tunnel`"
 			// AO downloads its own cloudflared where it has a pinned
 			// build; the tunnel starts by itself when it lands.
 			if status.Tunnel.Installing {

@@ -1,5 +1,5 @@
 import { AoError } from "../../../../packages/shared/telemetry/ao-error";
-import { getApiBaseUrl, reportingFetch } from "./api-client";
+import { getApiBaseUrl, daemonFetch } from "./api-client";
 import { baseUrlForHost } from "./host-clients";
 import { LOCAL_HOST, type HostId } from "./hosts";
 
@@ -35,7 +35,7 @@ function uploadBase(hostId?: HostId): string {
 async function postUpload(file: Blob, hostId: HostId | undefined, signal?: AbortSignal): Promise<string> {
 	// The File is the body: Chromium streams it from disk, so its bytes never
 	// enter JS memory. A raw fetch, because the local API client buffers bodies.
-	const response = await reportingFetch(new Request(`${uploadBase(hostId)}/api/v1/attachment-uploads`, {
+	const response = await daemonFetch(new Request(`${uploadBase(hostId)}/api/v1/attachment-uploads`, {
 		method: "POST",
 		headers: { "Content-Type": "application/octet-stream" },
 		body: file,

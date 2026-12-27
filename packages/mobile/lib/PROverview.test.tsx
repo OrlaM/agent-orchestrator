@@ -110,6 +110,9 @@ it("draws a description's HTML as its words, and loads no image from another hos
 
 it("shows GitHub's screenshots in place under their columns, and swipes only through drawn ones", () => {
 	draw(`| Before | After |\n| --- | --- |\n| <img src="${RAW}/b.png" alt="Old" width="260"> | ![](${RAW}/a.png) |\n\n![Diagram](https://img.example/d.png)`);
+	expect(loading()).toEqual([]);
+	press("Show Before, Old from raw.githubusercontent.com");
+	press("Show After from raw.githubusercontent.com");
 	expect(loading()).toEqual([`${RAW}/b.png`, `${RAW}/a.png`]);
 	expect(textOf(renderer!.root)).toMatch(/Before.*After.*Diagram.*img\.example/);
 	load(`${RAW}/b.png`);
@@ -123,6 +126,9 @@ it("shows GitHub's screenshots in place under their columns, and swipes only thr
 
 it("keeps the open viewer on its image when an earlier one loads", () => {
 	draw(`![One](${RAW}/1.png)\n\n![Two](${RAW}/2.png)`);
+	expect(loading()).toEqual([]);
+	press("Show One from raw.githubusercontent.com");
+	press("Show Two from raw.githubusercontent.com");
 	load(`${RAW}/2.png`);
 	press("Open Two");
 	load(`${RAW}/1.png`);
@@ -137,6 +143,8 @@ it("keeps the open viewer on its image when an earlier one loads", () => {
 
 it("sizes the same screenshot alike wherever it is drawn", () => {
 	draw(`![One](${RAW}/twice.png)\n\nAgain:\n\n![Two](${RAW}/twice.png)`);
+	expect(loading()).toEqual([]);
+	press("Show One from raw.githubusercontent.com");
 	act(() => { for (const node of all("ExpoImage")) node.props.onLoad({ source: { width: 600, height: 1200 } }); });
 	const boxes = ["Open One", "Open Two"].map((label) => { const { width, height } = Object.assign({}, ...button(label).props.style({ pressed: false }).filter(Boolean)); return { width, height }; });
 	expect(boxes[0]).toEqual({ width: 240, height: 480 });
@@ -145,6 +153,8 @@ it("sizes the same screenshot alike wherever it is drawn", () => {
 
 it("turns a screenshot that can't load into a link to the PR", () => {
 	draw("![Settings page](https://github.com/user-attachments/assets/0a1b)");
+	expect(loading()).toEqual([]);
+	press("Show Settings page from github.com");
 	act(() => all("ExpoImage")[0].props.onError());
 	expect(loading()).toEqual([]);
 	press("Settings page couldn't load. Open on GitHub");
@@ -155,6 +165,8 @@ it("loads a folded section's screenshots only once it is opened", () => {
 	draw(`Intro\n\n<details><summary>Screens</summary>\n\n![](${RAW}/a.png)\n\n</details>`);
 	expect(loading()).toEqual([]);
 	press("Screens");
+	expect(loading()).toEqual([]);
+	press("Show Image from raw.githubusercontent.com");
 	expect(loading()).toEqual([`${RAW}/a.png`]);
 });
 

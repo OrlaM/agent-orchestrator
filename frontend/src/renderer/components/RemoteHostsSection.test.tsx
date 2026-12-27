@@ -3,11 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-	cloudBaseUrl: "https://cloud.example.test",
-	removeRemoteHost: vi.fn(async (_host: { hostId: string; url: string }, _cloudBaseUrl: string) => undefined),
 	openGlobalSettings: vi.fn(),
+	removeRemoteHost: vi.fn(async (_host: { hostId: string; url: string }) => undefined),
 }));
-vi.mock("../hooks/useSettings", () => ({ useSettings: () => ({ settings: { cloudControlPlaneUrl: mocks.cloudBaseUrl } }) }));
 vi.mock("../lib/remote-host-removal", () => ({ removeRemoteHost: mocks.removeRemoteHost }));
 
 import { RemoteHostsSection } from "./RemoteHostsSection";
@@ -73,7 +71,6 @@ function renderHosts(hosts: RemoteHost[], onRetry: () => Promise<void> | void = 
 afterEach(() => {
 	vi.useRealTimers();
 	vi.clearAllMocks();
-	mocks.cloudBaseUrl = "https://cloud.example.test";
 });
 
 it("shows Connecting… for a Retry that fails at once, then says why it failed", async () => {
@@ -193,31 +190,29 @@ it("does not say a host that refused this device could not be reached", async ()
 	expect(screen.getByTestId("remote-host-failure")).toHaveTextContent(/^The host rejected this device\. Pair again/);
 });
 
-it("removes an offline host from its row, from the account when this desktop syncs with it", async () => {
+it("removes an offline host from its row", async () => {
 	const user = userEvent.setup();
 	renderHosts([dead]);
 	await user.click(screen.getByRole("button", { name: "Actions for Orchestrator" }));
 	await user.click(await screen.findByRole("menuitem", { name: "Remove Orchestrator" }));
 	const dialog = await screen.findByRole("dialog");
-	expect(dialog).toHaveTextContent("removes Orchestrator from your account");
 	await user.click(within(dialog).getByRole("button", { name: "Remove" }));
-	await waitFor(() => expect(mocks.removeRemoteHost).toHaveBeenCalledWith(dead, "https://cloud.example.test"));
+	await waitFor(() => expect(mocks.removeRemoteHost).toHaveBeenCalledWith(dead));
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
 it("keeps the dialog open with the reason when removing fails", async () => {
 	const user = userEvent.setup();
-	mocks.removeRemoteHost.mockRejectedValueOnce(new Error("Orchestrator Cloud host sync failed (503)."));
+	mocks.removeRemoteHost.mockRejectedValueOnce(new Error("Could not save remote hosts."));
 	renderHosts([dead]);
 	await user.click(screen.getByRole("button", { name: "Actions for Orchestrator" }));
 	await user.click(await screen.findByRole("menuitem", { name: "Remove Orchestrator" }));
 	const dialog = await screen.findByRole("dialog");
 	await user.click(within(dialog).getByRole("button", { name: "Remove" }));
-	expect(await within(dialog).findByText("Orchestrator Cloud host sync failed (503).")).toBeVisible();
+	expect(await within(dialog).findByText("Could not save remote hosts.")).toBeVisible();
 });
 
-it("says a removal only forgets the host here when this desktop does not sync with an account", async () => {
-	mocks.cloudBaseUrl = "";
+it("says a removal only forgets the host here", async () => {
 	const user = userEvent.setup();
 	renderHosts([dead]);
 	await user.click(screen.getByRole("button", { name: "Actions for Orchestrator" }));
@@ -240,7 +235,7 @@ it("offers no row menu while a host is connecting", () => {
 	expect(screen.queryByRole("button", { name: "Actions for Orchestrator" })).toBeNull();
 });
 
-it("says a removal only forgets a host saved before host IDs here, even with an account", async () => {
+it("says a removal only forgets a host saved before host IDs here", async () => {
 	const user = userEvent.setup();
 	renderHosts([{ ...dead, hostId: "" }]);
 	await user.click(screen.getByRole("button", { name: "Actions for Orchestrator" }));

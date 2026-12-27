@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { queuedConversationMessages } from "../chat/timelineModel";
 import { startupVisible, stepStatus } from "../session/sessionStartup";
@@ -100,11 +99,6 @@ describe("a starting cloud session's opening brief", () => {
 		const view = cloudStartupView(up, snapshot);
 		expect(queuedConversationMessages(snapshot)).toHaveLength(1);
 		expect(queuedConversationMessages(snapshot, view?.openingTurnId)).toEqual([]);
-		const screen = readFileSync(new URL("./CloudSessionScreen.tsx", import.meta.url), "utf8");
-		// Both are told the same: the brief (the timeline reads it from `startup`),
-		// else the message the worker takes next.
-		expect(screen).toMatch(/<ChatTimeline[\s\S]*?startup=\{timelineStartup\}[\s\S]*?nextTurnId=\{turnLifecycle\?\.nextTurnId\}[\s\S]*?\/>/);
-		expect(screen).toMatch(/<ChatComposer[\s\S]*?openingTurnId=\{startup\?\.openingTurnId \?\? turnLifecycle\?\.nextTurnId\}[\s\S]*?\/>/);
 	});
 });
 

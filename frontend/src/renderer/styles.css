@@ -10592,11 +10592,11 @@ html[data-new-desktop-ui] .center-panel-shell--floating-topbar [data-slot="inspe
 	overflow: hidden;
 }
 
-html[data-new-desktop-ui] .center-panel-shell--floating-topbar [data-slot="inspector-container"]:not([data-settled="true"]) .session-inspector [data-telemetry-surface^="inspector_"] {
+html[data-new-desktop-ui] .center-panel-shell--floating-topbar [data-slot="inspector-container"]:not([data-settled="true"]) .session-inspector [data-inspector-panel] {
 	border-radius: calc(var(--floating-panel-radius) - 1px);
 }
 
-html[data-new-desktop-ui] .center-panel-shell--floating-topbar [data-slot="inspector-container"]:not([data-settled="true"]) .session-inspector__toolbar + [data-telemetry-surface^="inspector_"] {
+html[data-new-desktop-ui] .center-panel-shell--floating-topbar [data-slot="inspector-container"]:not([data-settled="true"]) .session-inspector__toolbar + [data-inspector-panel] {
 	border-top-left-radius: 0;
 	border-top-right-radius: 0;
 }

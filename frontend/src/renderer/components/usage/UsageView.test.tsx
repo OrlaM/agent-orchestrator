@@ -7,7 +7,6 @@ import { TooltipProvider } from "../ui/tooltip";
 import { UsageView } from "./UsageView";
 
 vi.mock("../NotificationCenter", () => ({ NotificationCenter: () => null }));
-vi.mock("../nudges/Nudges", () => ({ UsageNudge: () => <p>Usage nudge content</p> }));
 
 const mocks = vi.hoisted(() => ({
 	report: vi.fn(),
@@ -89,7 +88,6 @@ describe("UsageView", () => {
 	it("keeps only the title in the topbar and switches views from pills", async () => {
 		const user = userEvent.setup();
 		renderView();
-		expect(screen.getByText("Usage nudge content")).toBeInTheDocument();
 		const title = screen.getByRole("heading", { name: "Usage", level: 1 });
 		expect(title.closest("header")?.querySelectorAll("button")).toHaveLength(0);
 		const views = screen.getByRole("group", { name: "Usage view" });
@@ -147,36 +145,6 @@ describe("UsageView", () => {
 		expect(mocks.cloudUsage).toHaveBeenLastCalledWith(7, 0, false);
 	});
 
-	it("switches to Cloud token usage with the same period, and back", async () => {
-		mocks.cloudAvailable = true;
-		const user = userEvent.setup();
-		renderView();
-		const scope = screen.getByRole("group", { name: "Where sessions ran" });
-		expect(within(scope).getAllByRole("button").map((button) => button.textContent)).toEqual(["Local", "Cloud"]);
-		expect(within(scope).getByRole("button", { name: "Local" })).toHaveAttribute("aria-pressed", "true");
-		expect(mocks.cloudUsage).toHaveBeenLastCalledWith(7, 0, false);
-
-		await user.click(within(scope).getByRole("button", { name: "Cloud" }));
-		expect(within(scope).getByRole("button", { name: "Cloud" })).toHaveAttribute("aria-pressed", "true");
-		// Cloud has Local's views; the project filter is Local's alone.
-		const cloudViews = screen.getByRole("group", { name: "Usage view" });
-		expect(within(cloudViews).getAllByRole("button").map((button) => button.textContent)).toEqual(["Limits", "Spend"]);
-		expect(within(cloudViews).getByRole("button", { name: "Limits" })).toHaveAttribute("aria-pressed", "true");
-		expect(screen.getByText("Cloud limits content")).toBeInTheDocument();
-		await user.click(within(cloudViews).getByRole("button", { name: "Spend" }));
-		expect(screen.getByText("Cloud usage content")).toBeInTheDocument();
-		expect(screen.getByText("Usage nudge content")).toBeInTheDocument();
-		expect(mocks.cloudUsage).toHaveBeenLastCalledWith(7, 0, true);
-		expect(screen.queryByRole("button", { name: "Filter" })).not.toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: "Previous period" }));
-		expect(mocks.cloudUsage).toHaveBeenLastCalledWith(7, 1, true);
-		await user.click(screen.getByRole("button", { name: "Refresh" }));
-		expect(mocks.cloudRefetch).toHaveBeenCalled();
-
-		await user.click(within(scope).getByRole("button", { name: "Local" }));
-		expect(screen.queryByText("Cloud usage content")).not.toBeInTheDocument();
-		expect(screen.getByRole("group", { name: "Usage view" })).toBeInTheDocument();
-	});
 
 	it("keeps Local Limits to this computer's logins", async () => {
 		mocks.cloudAvailable = true;

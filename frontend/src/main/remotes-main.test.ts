@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalIdentityUnavailableError, computerName, registerRemotesIpc, remotesFilePath, type RemotesIpcDeps } from "./remotes-main";
 import { RemoteRegistry } from "./remote-registry";
-import { setPasswordCipher } from "./remotes-store";
 import { createLocalHostIdentity, IncompatibleRemoteVersionError, type RemoteHealth } from "./remote-request";
 import { ExpectedIpcError, installIpcErrorCapture, resetMainErrorCaptureForTests, setMainErrorSink } from "./main-error-capture";
 
@@ -32,11 +31,10 @@ const signedIn = async () => {};
 
 function registerRemotes(
 	ipcMain: Parameters<typeof registerRemotesIpc>[0],
-	deps: Omit<RemotesIpcDeps, "getAccountId" | "localIdentity" | "cloudRequest"> & Partial<Pick<RemotesIpcDeps, "getAccountId" | "localIdentity" | "cloudRequest">>,
+	deps: Omit<RemotesIpcDeps, "getAccountId" | "localIdentity"> & Partial<Pick<RemotesIpcDeps, "getAccountId" | "localIdentity">>,
 ): ReturnType<typeof registerRemotesIpc> {
 	return registerRemotesIpc(ipcMain, {
 		localIdentity: async () => "h_this_mac",
-		cloudRequest: async () => ({ status: 200, body: '{"hosts":[]}' }),
 		pair: async () => ({ kind: "unsupported" }),
 		authErrorCode: async () => undefined,
 		deviceName: async () => "Test Mac",
@@ -46,10 +44,6 @@ function registerRemotes(
 }
 
 // AO Cloud's host directory, as the main process reads it.
-function cloudListing(...hosts: Array<{ hostId: string; label: string; url: string }>): RemotesIpcDeps["cloudRequest"] {
-	return async () => ({ status: 200, body: JSON.stringify({ hosts: hosts.map((host) => ({ ...host, token: "a".repeat(64) })) }) });
-}
-
 async function tempFile(): Promise<string> {
 	const dir = await mkdtemp(join(tmpdir(), "ao-remotes-main-"));
 	const path = join(dir, "remotes.json");
@@ -62,7 +56,7 @@ describe("remotesFilePath", () => {
 	it("keeps an isolated AO_DATA_DIR out of the real home credentials", () => {
 		vi.stubEnv("AO_DATA_DIR", "/tmp/ao-remote-proof");
 		try {
-			expect(remotesFilePath()).toBe("/tmp/ao-remote-proof/remotes.json");
+			expect(remotesFilePath()).toBe("/tmp/ao-remote-proof/local-remotes.json");
 		} finally {
 			vi.unstubAllEnvs();
 		}
@@ -89,7 +83,7 @@ describe("registerRemotesIpc", () => {
 			registerRemotes(ipc.ipcMain, {
 				file: await tempFile(),
 				registry: new RemoteRegistry(async () => { throw new Error("must not connect"); }),
-				requireAccount: async () => { if (state === "account-gate") throw new ExpectedIpcError("Sign in to Orchestrator Cloud to use remote hosts."); },
+				requireAccount: async () => { if (state === "account-gate") throw new ExpectedIpcError("Remote host storage is unavailable."); },
 				getAccountId: async () => state === "signed-out" ? "" : TEST_ACCOUNT,
 				identity: async () => "h_workbox",
 				probe: async () => {
@@ -102,7 +96,7 @@ describe("registerRemotesIpc", () => {
 				await expect(result).rejects.toBe(unexpected);
 				expect(capture).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ category: "ipc", reason: "handler", error: unexpected }));
 			} else {
-				await expect(result).rejects.toThrow(state === "signed-out" || state === "account-gate" ? "Sign in to Orchestrator Cloud" : `is ${state}`);
+				await expect(result).rejects.toThrow(state === "signed-out" || state === "account-gate" ? "Remote host storage is unavailable" : `is ${state}`);
 				expect(capture).not.toHaveBeenCalled();
 			}
 		} finally { resetMainErrorCaptureForTests(); }
@@ -132,18 +126,12 @@ describe("registerRemotesIpc", () => {
 		const ipc = fakeIpc();
 		registerRemotes(ipc.ipcMain, {
 			file, registry: new RemoteRegistry(async () => { throw new Error("unused"); }), requireAccount: signedIn, localIdentity: async () => "h_workbox",
-			cloudRequest: cloudListing({ hostId: "h_workbox", label: "New name", url: "https://rotated.example" }),
 		});
 		await expect(ipc.invoke("remotes:list")).resolves.toEqual([]);
 		expect(await readFile(file, "utf8")).toBe(original);
-		await ipc.invoke("remotes:syncAccountHosts", TEST_ACCOUNT);
-		await expect(ipc.invoke("remotes:list")).resolves.toEqual([]);
-		expect(JSON.parse(await readFile(file, "utf8")).remotes).toEqual([
-			{ hostId: "h_workbox", label: "New name", url: "https://rotated.example", password: "old", accountUserId: TEST_ACCOUNT },
-		]);
 	});
 
-	it.each(["remotes:add", "remotes:update", "remotes:connect", "remotes:linkAccountHost", "remotes:previewUrl", "remotes:previewUrls", "remotes:resolvePreviewUrl", "remotes:externalUrl", "remotes:hostUpdate", "remotes:startHostUpdate"])("rejects direct self access through %s before credentials or proxies", async (channel) => {
+	it.each(["remotes:add", "remotes:update", "remotes:connect", "remotes:previewUrl", "remotes:previewUrls", "remotes:resolvePreviewUrl", "remotes:externalUrl", "remotes:hostUpdate", "remotes:startHostUpdate"])("rejects direct self access through %s before credentials or proxies", async (channel) => {
 		const file = await tempFile();
 		const original = await readFile(file, "utf8");
 		const probe = vi.fn(async () => "online" as const);
@@ -198,7 +186,6 @@ describe("registerRemotesIpc", () => {
 		const ipc = fakeIpc();
 		registerRemotes(ipc.ipcMain, { file, registry: new RemoteRegistry(async () => { throw new Error("unused"); }), requireAccount: signedIn, identity: async () => "h_this_mac", probe });
 		await expect(ipc.invoke("remotes:update", "http://192.0.2.1:1", { url: "https://self.example" })).rejects.toThrow(/itself/);
-		await expect(ipc.invoke("remotes:linkAccountHost", "http://192.0.2.1:1")).rejects.toThrow(/itself/);
 		expect(probe).not.toHaveBeenCalled();
 	});
 
@@ -224,7 +211,7 @@ describe("registerRemotesIpc", () => {
 		expect(probe).toHaveBeenCalledOnce();
 	});
 
-	it.each(["remotes:add", "remotes:update", "remotes:linkAccountHost"])("defers %s without presenting a credential when local identity is unknown", async (channel) => {
+	it.each(["remotes:add", "remotes:update"])("defers %s without presenting a credential when local identity is unknown", async (channel) => {
 		const file = await tempFile();
 		const original = await readFile(file, "utf8");
 		const identity = vi.fn(async () => "h_workbox");
@@ -334,17 +321,17 @@ describe("registerRemotesIpc", () => {
 		expect(start).not.toHaveBeenCalled();
 	});
 
-	it("rejects remote-host access before sign-in without reading saved hosts", async () => {
+	it("rejects remote-host access without a storage identity before reading saved hosts", async () => {
 		const file = await tempFile();
 		const registry = new RemoteRegistry(async () => { throw new Error("proxy must not start"); });
 		const ipc = fakeIpc();
-		const requireAccount = vi.fn(async () => { throw new Error("Sign in to Orchestrator Cloud to use remote hosts."); });
+		const requireAccount = vi.fn(async () => { throw new Error("Remote host storage is unavailable."); });
 		registerRemotes(ipc.ipcMain, { file, registry, requireAccount });
-		await expect(ipc.invoke("remotes:list")).rejects.toThrow(/Sign in to Orchestrator Cloud/);
-		await expect(ipc.invoke("remotes:connect", "http://192.0.2.1:1")).rejects.toThrow(/Sign in to Orchestrator Cloud/);
-		await expect(ipc.invoke("remotes:previewUrl", "h_workbox", "s_1", "http://localhost:3000")).rejects.toThrow(/Sign in to Orchestrator Cloud/);
-		await expect(ipc.invoke("remotes:previewUrls", "h_workbox", [{ sessionId: "s_1", sourceUrl: "http://localhost:3000" }])).rejects.toThrow(/Sign in to Orchestrator Cloud/);
-		await expect(ipc.invoke("remotes:externalUrl", "h_workbox", "https://example.com/")).rejects.toThrow(/Sign in to Orchestrator Cloud/);
+		await expect(ipc.invoke("remotes:list")).rejects.toThrow(/Remote host storage is unavailable/);
+		await expect(ipc.invoke("remotes:connect", "http://192.0.2.1:1")).rejects.toThrow(/Remote host storage is unavailable/);
+		await expect(ipc.invoke("remotes:previewUrl", "h_workbox", "s_1", "http://localhost:3000")).rejects.toThrow(/Remote host storage is unavailable/);
+		await expect(ipc.invoke("remotes:previewUrls", "h_workbox", [{ sessionId: "s_1", sourceUrl: "http://localhost:3000" }])).rejects.toThrow(/Remote host storage is unavailable/);
+		await expect(ipc.invoke("remotes:externalUrl", "h_workbox", "https://example.com/")).rejects.toThrow(/Remote host storage is unavailable/);
 		expect(requireAccount).toHaveBeenCalledTimes(5);
 	});
 
@@ -524,196 +511,6 @@ describe("registerRemotesIpc", () => {
 		registerRemotes(ipc.ipcMain, { file: await tempFile(), registry, requireAccount: signedIn });
 		await ipc.invoke("remotes:remove", "http://192.0.2.1:1");
 		expect(closed).toHaveBeenCalledOnce();
-	});
-
-	it("imports only the signed-in account's hosts and prunes removed imports", async () => {
-		const file = await tempFile();
-		await writeFile(file, JSON.stringify({ remotes: [
-			{ hostId: "h_manual", label: "Manual", url: "https://manual.example", password: "password", accountUserId: "user-a" },
-			{ hostId: "h_other", label: "Other", url: "https://other.example", password: "password", accountUserId: "user-b" },
-		] }));
-		let account = "user-a";
-		let listing = cloudListing({ hostId: "h_cloud", label: "Cloud", url: "https://cloud.example" });
-		const ipc = fakeIpc();
-		registerRemotes(ipc.ipcMain, {
-			file, registry: new RemoteRegistry(async () => { throw new Error("unused"); }),
-			requireAccount: signedIn, getAccountId: async () => account,
-			cloudRequest: (...args) => listing(...args),
-		});
-		await ipc.invoke("remotes:syncAccountHosts", "user-a");
-		await expect(ipc.invoke("remotes:list")).resolves.toEqual([
-			{ hostId: "h_manual", label: "Manual", url: "https://manual.example" },
-			{ hostId: "h_cloud", label: "Cloud", url: "https://cloud.example" },
-		]);
-		listing = cloudListing();
-		await ipc.invoke("remotes:syncAccountHosts", "user-a");
-		await expect(ipc.invoke("remotes:list")).resolves.toEqual([
-			{ hostId: "h_manual", label: "Manual", url: "https://manual.example" },
-		]);
-		account = "user-b";
-		listing = cloudListing({ hostId: "h_leak", label: "Leak", url: "https://leak.example" });
-		await expect(ipc.invoke("remotes:syncAccountHosts", "user-a")).rejects.toThrow(/Account changed/);
-		await expect(ipc.invoke("remotes:list")).resolves.toEqual([
-			{ hostId: "h_other", label: "Other", url: "https://other.example" },
-		]);
-	});
-
-	it("preserves and shows a legacy pairing when its host is discovered in the account", async () => {
-		const file = await tempFile();
-		await writeFile(file, JSON.stringify({ remotes: [
-			{ hostId: "h_legacy", label: "Old", url: "https://old.example", password: "pairing-password" },
-		] }));
-		const ipc = fakeIpc();
-		registerRemotes(ipc.ipcMain, {
-			file, registry: new RemoteRegistry(async () => { throw new Error("unused"); }),
-			requireAccount: signedIn, getAccountId: async () => "user-a",
-			cloudRequest: cloudListing({ hostId: "h_legacy", label: "Discovered", url: "https://new.example" }),
-		});
-
-		await ipc.invoke("remotes:syncAccountHosts", "user-a");
-		await expect(ipc.invoke("remotes:list")).resolves.toEqual([
-			{ hostId: "h_legacy", label: "Discovered", url: "https://new.example" },
-		]);
-		const saved = JSON.parse(await readFile(file, "utf8")) as { remotes: Array<{ password: string }> };
-		expect(saved.remotes[0]?.password).toBe("pairing-password");
-	});
-
-	it("links a paired host to the account without returning its token", async () => {
-		const token = "b".repeat(64);
-		const server = createServer((req, res) => {
-			res.setHeader("Content-Type", "application/json");
-			res.end(JSON.stringify(req.url === "/api/v1/remote-host/account-token" && req.headers.authorization === "Bearer old"
-				? { hostId: "h_workbox", token, hostKey: "k".repeat(43) } : {}));
-		});
-		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-		try {
-			const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-			const file = await tempFile();
-			await writeFile(file, JSON.stringify({ remotes: [{ hostId: "h_workbox", label: "workbox", url, password: "old", accountUserId: TEST_ACCOUNT }] }));
-			const requests: Array<{ method: string; path: string; body?: unknown; deadline: boolean }> = [];
-			let finishRegistration = () => {};
-			const ipc = fakeIpc();
-			registerRemotes(ipc.ipcMain, {
-				file, registry: new RemoteRegistry(async () => { throw new Error("unused"); }), requireAccount: signedIn, identity: async () => "h_workbox",
-				cloudRequest: async (method, path, options) => {
-					requests.push({ method, path, body: options?.body, deadline: options?.signal !== undefined });
-					if (method === "PUT") await new Promise<void>((resolve) => { finishRegistration = resolve; });
-					return { status: 200, body: method === "GET" ? '{"hosts":[],"hostKeys":true}' : "" };
-				},
-			});
-			const linked = ipc.invoke("remotes:linkAccountHost", url);
-			await vi.waitFor(() => expect(requests).toHaveLength(2));
-			// AO Cloud may take more than a minute to register; other handlers do not wait for it.
-			await expect(ipc.invoke("remotes:list")).resolves.toHaveLength(1);
-			finishRegistration();
-			await expect(linked).resolves.toBeUndefined();
-			expect(requests).toEqual([
-				{ method: "GET", path: "/api/cloud/v1/me/hosts", body: undefined, deadline: true },
-				{ method: "PUT", path: "/api/cloud/v1/me/hosts/h_workbox", body: { label: "workbox", url, token, hostKey: "k".repeat(43) }, deadline: false },
-			]);
-		} finally {
-			server.close();
-		}
-	});
-
-	it("lists saved hosts while AO Cloud is slow to list the account's machines", async () => {
-		let answer: (response: { status: number; body: string }) => void = () => {};
-		const cloudRequest = vi.fn<RemotesIpcDeps["cloudRequest"]>(() => new Promise((resolve) => { answer = resolve; }));
-		const ipc = fakeIpc();
-		registerRemotes(ipc.ipcMain, { file: await tempFile(), registry: new RemoteRegistry(async () => { throw new Error("unused"); }), requireAccount: signedIn, cloudRequest });
-		const synced = ipc.invoke("remotes:syncAccountHosts", TEST_ACCOUNT);
-		await vi.waitFor(() => expect(cloudRequest).toHaveBeenCalledOnce());
-		expect(cloudRequest.mock.calls[0][2]?.signal).toBeInstanceOf(AbortSignal);
-		await expect(ipc.invoke("remotes:list")).resolves.toHaveLength(1);
-		answer({ status: 200, body: JSON.stringify({ hosts: [{ hostId: "h_cloud", label: "Cloud", url: "https://cloud.example", token: "a".repeat(64) }] }) });
-		await synced;
-		await expect(ipc.invoke("remotes:list")).resolves.toHaveLength(2);
-	});
-
-	// The Cloud proxy rejects an unreachable Cloud as an expected IPC error
-	// carrying fetch's own "fetch failed". Host sync still shows its own message,
-	// while an expected error that is not a dropped connection passes through.
-	it.each([
-		["unreachable", new ExpectedIpcError("fetch failed", { cause: Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } }) }), "Orchestrator Cloud did not answer the host sync."],
-		["expected", new ExpectedIpcError("Sign in to Orchestrator Cloud to use remote hosts."), "Sign in to Orchestrator Cloud to use remote hosts."],
-	])("explains a host sync the Cloud proxy rejected as %s", async (_name, rejection, message) => {
-		const ipc = fakeIpc();
-		registerRemotes(ipc.ipcMain, {
-			file: await tempFile(), registry: new RemoteRegistry(async () => { throw new Error("unused"); }), requireAccount: signedIn,
-			cloudRequest: () => Promise.reject(rejection),
-		});
-		for (const channel of ["remotes:syncAccountHosts", "remotes:linkAccountHost"]) {
-			const error = await ipc.invoke(channel, channel.endsWith("Hosts") ? TEST_ACCOUNT : "http://192.0.2.1:1").then(() => null, (cause: unknown) => cause);
-			expect(error).toBeInstanceOf(ExpectedIpcError);
-			expect((error as Error).message).toBe(message);
-		}
-	});
-
-	it.each(["silent", "unreachable"])("gives up on an AO Cloud that is %s without holding other handlers", async (state) => {
-		let signal: AbortSignal | undefined;
-		const ipc = fakeIpc();
-		registerRemotes(ipc.ipcMain, {
-			file: await tempFile(), registry: new RemoteRegistry(async () => { throw new Error("unused"); }), requireAccount: signedIn,
-			accountDirectoryTimeoutMs: 20,
-			cloudRequest: (_method, _path, options) => {
-				signal = options?.signal;
-				return state === "silent" ? new Promise(() => {}) : Promise.reject(new TypeError("fetch failed"));
-			},
-		});
-		for (const channel of ["remotes:syncAccountHosts", "remotes:linkAccountHost"]) {
-			await expect(ipc.invoke(channel, channel.endsWith("Hosts") ? TEST_ACCOUNT : "http://192.0.2.1:1")).rejects.toBeInstanceOf(ExpectedIpcError);
-			if (state === "silent") expect(signal?.aborted).toBe(true);
-		}
-		await expect(ipc.invoke("remotes:list")).resolves.toHaveLength(1);
-	});
-
-	it("applies only the newest of two overlapping syncs", async () => {
-		const answers: Array<(response: { status: number; body: string }) => void> = [];
-		const listing = (label: string) => ({ status: 200, body: JSON.stringify({ hosts: [{ hostId: "h_cloud", label, url: "https://cloud.example", token: "a".repeat(64) }] }) });
-		const ipc = fakeIpc();
-		registerRemotes(ipc.ipcMain, {
-			file: await tempFile(), registry: new RemoteRegistry(async () => { throw new Error("unused"); }), requireAccount: signedIn,
-			cloudRequest: () => new Promise((resolve) => { answers.push(resolve); }),
-		});
-		const older = ipc.invoke("remotes:syncAccountHosts", TEST_ACCOUNT);
-		const newer = ipc.invoke("remotes:syncAccountHosts", TEST_ACCOUNT);
-		await vi.waitFor(() => expect(answers).toHaveLength(2));
-		answers[1](listing("Newer"));
-		await newer;
-		answers[0](listing("Older"));
-		await older;
-		await expect(ipc.invoke("remotes:list")).resolves.toContainEqual({ hostId: "h_cloud", label: "Newer", url: "https://cloud.example" });
-	});
-
-	it.each([
-		["a keychain that cannot decrypt them", { encrypt: (text: string) => `sealed:${text}`, decrypt: (): string => { throw new Error("another keychain"); } }],
-		["no keychain", null],
-	])("syncs over saved passwords it cannot read with %s", async (_name, cipher) => {
-		setPasswordCipher(() => cipher);
-		try {
-			const file = await tempFile();
-			await writeFile(file, JSON.stringify({ remotes: [
-				{ hostId: "h_paired", label: "Paired", url: "https://paired.example", sealedPassword: "sealed-pairing", accountUserId: TEST_ACCOUNT },
-				{ hostId: "h_token", label: "Token", url: "https://token.example", sealedPassword: "sealed-token", accountToken: true, accountUserId: TEST_ACCOUNT },
-				{ hostId: "h_gone", label: "Gone", url: "https://gone.example", sealedPassword: "sealed-gone", accountToken: true, accountUserId: TEST_ACCOUNT },
-			] }));
-			const ipc = fakeIpc();
-			registerRemotes(ipc.ipcMain, {
-				file, registry: new RemoteRegistry(async () => { throw new Error("unused"); }), requireAccount: signedIn,
-				cloudRequest: cloudListing(
-					{ hostId: "h_paired", label: "Renamed", url: "https://moved.example" },
-					{ hostId: "h_token", label: "Token", url: "https://token.example" },
-				),
-			});
-			await ipc.invoke("remotes:syncAccountHosts", TEST_ACCOUNT);
-			// Neither password is replaced by the account token, and the host the account dropped goes.
-			expect(JSON.parse(await readFile(file, "utf8")).remotes).toEqual([
-				{ hostId: "h_paired", label: "Renamed", url: "https://moved.example", sealedPassword: "sealed-pairing", accountUserId: TEST_ACCOUNT },
-				{ hostId: "h_token", label: "Token", url: "https://token.example", sealedPassword: "sealed-token", accountToken: true, accountUserId: TEST_ACCOUNT },
-			]);
-		} finally {
-			setPasswordCipher(() => null);
-		}
 	});
 
 	describe("device tokens", () => {
@@ -964,36 +761,6 @@ describe("registerRemotesIpc", () => {
 			expect(onLendChange).toHaveBeenCalledTimes(1);
 		});
 
-		it("tells the lent links when the account sync moves a host paired here", async () => {
-			const file = await tempFile();
-			await writeFile(file, JSON.stringify({ remotes: [{ hostId: "h_box", label: "box", url: "http://192.0.2.9:1", password: "pairing-password", accountUserId: TEST_ACCOUNT, lend: { browser: true } }] }), "utf8");
-			const ipc = fakeIpc();
-			const onLendChange = vi.fn();
-			registerRemotes(ipc.ipcMain, {
-				file, requireAccount: signedIn, onLendChange,
-				registry: new RemoteRegistry(async () => { throw new Error("must not connect"); }),
-				cloudRequest: cloudListing({ hostId: "h_box", label: "box", url: "https://moved.example" }),
-			});
-			await ipc.invoke("remotes:syncAccountHosts", TEST_ACCOUNT);
-			expect((await saved(file))[0]).toMatchObject({ url: "https://moved.example", password: "pairing-password", lend: { browser: true } });
-			expect(onLendChange).toHaveBeenCalled();
-		});
-
-		it("keeps an account host's rows when the account sync refreshes it, and tells the lent links", async () => {
-			const file = await tempFile();
-			await writeFile(file, JSON.stringify({ remotes: [{ hostId: "h_box", label: "box", url: "http://192.0.2.9:1", password: "a".repeat(64), accountUserId: TEST_ACCOUNT, lend: { browser: true } }] }), "utf8");
-			const ipc = fakeIpc();
-			const onLendChange = vi.fn();
-			registerRemotes(ipc.ipcMain, {
-				file, requireAccount: signedIn, onLendChange,
-				registry: new RemoteRegistry(async () => { throw new Error("must not connect"); }),
-				cloudRequest: cloudListing({ hostId: "h_box", label: "box", url: "https://moved.example" }),
-			});
-			await ipc.invoke("remotes:syncAccountHosts", TEST_ACCOUNT);
-			expect((await saved(file))[0]).toMatchObject({ url: "https://moved.example", lend: { browser: true } });
-			expect(onLendChange).toHaveBeenCalled();
-		});
-
 		it("records a move to another Mac with both rows off, and clears it when a row is turned on again", async () => {
 			const { file, remotes } = await registered();
 			await remotes.setLend("h_workbox", "browser", true);
@@ -1152,7 +919,7 @@ describe("registerRemotesIpc", () => {
 				const ipc = fakeIpc();
 				const remotes = registerRemotes(ipc.ipcMain, {
 					file: await tempFile(),
-					requireAccount: async () => { if (!signedInNow) throw new ExpectedIpcError("Sign in to Orchestrator Cloud to use remote hosts."); },
+					requireAccount: async () => { if (!signedInNow) throw new ExpectedIpcError("Remote host storage is unavailable."); },
 					registry: new RemoteRegistry(async () => { throw new Error("must not connect"); }),
 					localDaemonBase: () => (daemonUp ? "http://127.0.0.1:3001" : null),
 					daemonFetch: daemonWithTarget(calls, "h_workbox"),
@@ -1172,7 +939,7 @@ describe("registerRemotesIpc", () => {
 });
 
 it.each([
-	new ExpectedIpcError("Sign in to Orchestrator Cloud"),
+	new ExpectedIpcError("Remote host storage is unavailable"),
 	new LocalIdentityUnavailableError(),
 ])("marks expected remotes:list failures even when the subclass has its own code", async (error) => {
 	const ipc = fakeIpc();

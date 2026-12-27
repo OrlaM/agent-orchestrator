@@ -486,13 +486,21 @@ func TestLoadAllowNewerSchemaRejectsGarbage(t *testing.T) {
 }
 
 func TestLoadHarnessUpdateChecksToggle(t *testing.T) {
+	t.Setenv("AO_PRICING_REFRESH", "")
+	t.Setenv("AO_BACKGROUND_AGENT_PROBES", "")
 	t.Setenv("AO_HARNESS_UPDATE_CHECKS", "")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.HarnessUpdateChecks {
-		t.Fatal("harness update checks are off by default")
+	if cfg.HarnessUpdateChecks || cfg.PricingRefresh || cfg.BackgroundAgentProbes {
+		t.Fatal("background network checks enabled by default")
+	}
+	t.Setenv("AO_HARNESS_UPDATE_CHECKS", "on")
+	t.Setenv("AO_PRICING_REFRESH", "on")
+	t.Setenv("AO_BACKGROUND_AGENT_PROBES", "on")
+	if cfg, err = Load(); err != nil || !cfg.HarnessUpdateChecks || !cfg.PricingRefresh || !cfg.BackgroundAgentProbes {
+		t.Fatalf("background network opt-ins ignored: %v", err)
 	}
 	t.Setenv("AO_HARNESS_UPDATE_CHECKS", "off")
 	if cfg, err = Load(); err != nil || cfg.HarnessUpdateChecks {

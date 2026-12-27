@@ -56,10 +56,6 @@ const mocks = vi.hoisted(() => ({
 	providerConnections: undefined as Array<{ provider: string; validationState: string }> | undefined,
 }));
 
-vi.mock("../lib/telemetry", async (importOriginal) => ({
-	...await importOriginal<typeof import("../lib/telemetry")>(),
-	captureRendererEvent: mocks.capture,
-}));
 
 vi.mock("../lib/platform", async (importOriginal) => ({
 	...await importOriginal<typeof import("../lib/platform")>(),
@@ -200,7 +196,7 @@ async function choose(user: Clicker, dialog: HTMLElement, row: "Agent" | "Model"
 }
 
 describe("AutomationsView", () => {
-	beforeEach(() => { mocks.workspaces = [{ id: "demo", name: "Demo" }]; mocks.defaultWorker = "codex"; mocks.defaultsLoaded = true; mocks.fallbackAmp = false; mocks.workerTuning = {}; mocks.baseTuning = {}; mocks.automations = []; mocks.runsError = null; mocks.runs = []; mocks.catalogWarning = ""; mocks.cachedWarning = ""; mocks.lookupProjects = []; mocks.create.mockReset(); mocks.update.mockReset(); mocks.capture.mockReset(); });
+	beforeEach(() => { mocks.workspaces = [{ id: "demo", name: "Demo" }]; mocks.defaultWorker = "codex"; mocks.defaultsLoaded = true; mocks.fallbackAmp = false; mocks.workerTuning = {}; mocks.baseTuning = {}; mocks.automations = []; mocks.runsError = null; mocks.runs = []; mocks.catalogWarning = ""; mocks.cachedWarning = ""; mocks.lookupProjects = []; mocks.create.mockReset(); mocks.update.mockReset();  });
 
 	it("shows a discoverable empty state and create action", () => {
 		renderView();
@@ -670,7 +666,6 @@ describe("AutomationsView", () => {
 		const user = userEvent.setup();
 		renderView();
 		await openBlankCreate(user);
-		expect(mocks.capture).toHaveBeenCalledWith("ao.automations.create_opened");
 
 		const dialog = screen.getByRole("dialog", { name: "New automation" });
 		await user.click(within(dialog).getByRole("button", { name: /^Project:/ }));
@@ -679,10 +674,6 @@ describe("AutomationsView", () => {
 		await user.type(within(dialog).getByRole("textbox", { name: "Prompt" }), "Review the board");
 		await user.click(within(dialog).getByRole("button", { name: "Create automation" }));
 
-		const funnel = { project_id: "demo", schedule_preset: "daily", prompt_length_bucket: "xs" };
-		expect(mocks.capture).not.toHaveBeenCalledWith("ao.renderer.automation_create_requested", expect.anything());
-		expect(mocks.capture).toHaveBeenCalledWith("ao.renderer.automation_create_succeeded", funnel);
-		expect(mocks.capture).not.toHaveBeenCalledWith("ao.renderer.automation_create_failed", expect.anything());
 	});
 
 	it("reports a failed create and keeps the dialog open with its error", async () => {
@@ -698,8 +689,6 @@ describe("AutomationsView", () => {
 		await user.type(within(dialog).getByRole("textbox", { name: "Prompt" }), "Review the board");
 		await user.click(within(dialog).getByRole("button", { name: "Create automation" }));
 
-		expect(mocks.capture).toHaveBeenCalledWith("ao.renderer.automation_create_failed", expect.objectContaining({ project_id: "demo" }));
-		expect(mocks.capture).not.toHaveBeenCalledWith("ao.renderer.automation_create_succeeded", expect.anything());
 		expect(screen.getByRole("dialog", { name: "New automation" })).toBeInTheDocument();
 	});
 
@@ -711,7 +700,6 @@ describe("AutomationsView", () => {
 		await user.click(screen.getByRole("button", { name: "Edit Nightly" }));
 
 		expect(screen.getByRole("dialog", { name: "Edit automation" })).toBeInTheDocument();
-		expect(mocks.capture).not.toHaveBeenCalled();
 	});
 
 	it("creates a custom weekly automation on the chosen weekday", async () => {
@@ -961,7 +949,6 @@ describe("AutomationsView", () => {
 		await user.type(time, "0815");
 		await user.click(within(dialog).getByRole("button", { name: "Create automation" }));
 		expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ rrule: "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=8;BYMINUTE=15;BYSECOND=0" }));
-		expect(mocks.capture).toHaveBeenCalledWith("ao.renderer.automation_create_succeeded", expect.objectContaining({ schedule_preset: "custom" }));
 	});
 
 	it("puts the caret in the name from its pencil", async () => {
@@ -1287,7 +1274,7 @@ describe("AutomationsView", () => {
 });
 
 describe("automation starters", () => {
-	beforeEach(() => { mocks.automations = []; mocks.create.mockReset(); mocks.update.mockReset(); mocks.capture.mockReset(); });
+	beforeEach(() => { mocks.automations = []; mocks.create.mockReset(); mocks.update.mockReset();  });
 	it.each([
 		["PR review inbox", 0], ["Daily issue triage", 1], ["Weekly release notes", 2],
 	] as const)("prefills %s and saves only the edited form", async (label, index) => {
@@ -1400,7 +1387,7 @@ describe("AO Cloud automations", () => {
 	beforeEach(() => {
 		mocks.workspaces = [{ id: "demo", name: "Demo" }, { id: "cloud-1", name: "Cloud app", kind: "cloud", cloudOrgId: "org-1" }];
 		mocks.automations = []; mocks.runs = []; mocks.runsError = null; mocks.defaultWorker = "codex"; mocks.defaultsLoaded = true; mocks.fallbackAmp = false;
-		mocks.create.mockReset(); mocks.update.mockReset(); mocks.capture.mockReset();
+		mocks.create.mockReset(); mocks.update.mockReset();
 	});
 
 	/** Picks Runs on: AO Cloud in an open create form. */

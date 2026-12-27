@@ -201,7 +201,7 @@ export function ShareSheet({ share, workers, orchestrators, projectNameFor, show
 		const needle = query.trim().toLocaleLowerCase();
 		return needle ? orchestrators.filter((row) => row.project.name.toLocaleLowerCase().includes(needle)) : orchestrators;
 	}, [orchestrators, query]);
-	const pictures = useProjectAvatars(useMemo(() => squares.map((row) => row.project), [squares]), THUMB * 3);
+	const pictures = useProjectAvatars(useMemo(() => squares.map((row) => row.project), [squares]));
 	const twinNames = useMemo(() => {
 		const counts = new Map<string, number>();
 		for (const row of orchestrators) counts.set(row.project.name, (counts.get(row.project.name) ?? 0) + 1);

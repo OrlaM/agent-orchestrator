@@ -5,9 +5,15 @@ import (
 	stderrors "errors"
 	"fmt"
 	"testing"
-
-	"github.com/getsentry/sentry-go"
 )
+
+func errorStack(err error) []uintptr {
+	var stack interface{ StackTrace() []uintptr }
+	if stderrors.As(err, &stack) {
+		return stack.StackTrace()
+	}
+	return nil
+}
 
 func TestStackAndWrapping(t *testing.T) {
 	root := New("private root")
@@ -18,7 +24,7 @@ func TestStackAndWrapping(t *testing.T) {
 	if Unwrap(wrapped) != root { //nolint:errorlint // Verify direct cause identity rather than transitive matching.
 		t.Fatal("lost chain")
 	}
-	if len(sentry.ExtractStacktrace(root).Frames) == 0 || len(sentry.ExtractStacktrace(wrapped).Frames) == 0 {
+	if len(errorStack(root)) == 0 || len(errorStack(wrapped)) == 0 {
 		t.Fatal("lost stacks")
 	}
 	canceled := Errorf("cancel: %w", context.Canceled)
@@ -57,7 +63,7 @@ func sentinelFromInitializationHelper(depth int) error {
 }
 
 func TestInitializationSentinelsHaveNoStack(t *testing.T) {
-	if sentry.ExtractStacktrace(sentinelFromInitializationHelper(64)) == nil {
+	if errorStack(sentinelFromInitializationHelper(64)) == nil {
 		t.Fatal("deep runtime error lost its failure stack")
 	}
 	for name, sentinel := range map[string]error{
@@ -66,14 +72,14 @@ func TestInitializationSentinelsHaveNoStack(t *testing.T) {
 		"deep helper": deepInitializationSentinel,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if sentry.ExtractStacktrace(sentinel) != nil {
+			if errorStack(sentinel) != nil {
 				t.Fatal("initialization sentinel carries an initialization stack")
 			}
 			wrapped := Errorf("runtime wrap: %w", sentinel)
 			if !Is(wrapped, sentinel) {
 				t.Fatal("runtime wrap lost sentinel matching")
 			}
-			if sentry.ExtractStacktrace(wrapped) == nil {
+			if errorStack(wrapped) == nil {
 				t.Fatal("runtime wrap lost its failure stack")
 			}
 		})
@@ -92,7 +98,7 @@ func TestWithStackKeepsTheErrorAndAddsWhereItWasReturned(t *testing.T) {
 	if !Is(wrapped, bare) || Unwrap(wrapped) != bare { //nolint:errorlint // Verify direct cause identity.
 		t.Fatal("lost the wrapped error")
 	}
-	if len(sentry.ExtractStacktrace(wrapped).Frames) == 0 {
+	if len(errorStack(wrapped)) == 0 {
 		t.Fatal("no stack")
 	}
 	stacked := New("already stacked")

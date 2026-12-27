@@ -98,9 +98,6 @@ type turnAutoResumeService interface {
 // ConversationsController owns the Chat routes and the explicit Stop turn route.
 type ConversationsController struct {
 	Svc ConversationService
-	// UserMessages counts accepted human steers for product telemetry. Nil
-	// counts nothing.
-	UserMessages UserMessageRecorder
 	// Renders serves agent HTML renders. Nil answers the render route 501.
 	Renders *attachmentstore.Store
 	// Search serves chat search. Nil answers the search route 501.

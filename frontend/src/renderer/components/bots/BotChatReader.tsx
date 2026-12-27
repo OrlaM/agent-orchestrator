@@ -9,7 +9,6 @@ import type { SideChatsState } from "../../lib/side-chats";
 import type { WorkspaceSession } from "../../types/workspace";
 import { BubbleReplies, ChatBotIdentity, HideLiveStartup, HideSubagentLaunches, LiveWorkingMarkOverride, ReportChatSetUp, TurnActionsCopyOnly } from "../chat/ChatTimelineItems";
 import { SendsDirectly } from "../chat/chatBubble";
-import { CloudSessionChatSurface } from "../chat/CloudSessionChatSurface";
 import { SessionChatSurface } from "../chat/SessionChatSurface";
 import { BotLookPopover } from "./BotLookPopover";
 import { BotMascot } from "./BotMascot";
@@ -82,11 +81,7 @@ export function BotChatReader({ style, bot, hostId, home, assistantMessageTimes,
 					<SendsDirectly.Provider value>
 						{/* Text here can be selected, but nothing is picked up and dragged: not a selection, a link or a worker's card. A row made to be dragged, such as a queued message, still is. */}
 						<div className="contents" data-testid="bot-chat-no-drag" data-bot-bubbles={style === "bubbles" && botBubbleColorVar(bot.color) ? "" : undefined} style={{ "--bot-bubble": botBubbleColorVar(bot.color) } as CSSProperties} onDragStart={keepInPlace}>
-						{home.cloud ? (
-							// An orchestrator in Orchestrator Cloud: the Cloud chat, changed the same way.
-							<CloudSessionChatSurface key={home.id} session={home} {...chat} />
-						) : (
-							<SessionChatSurface
+						{(<SessionChatSurface
 								key={home.id}
 								session={home}
 								hostId={hostId}

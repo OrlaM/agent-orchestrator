@@ -58,8 +58,8 @@ type Refresher struct {
 
 // NewRefresher validates dependencies and applies production timing defaults.
 func NewRefresher(config RefreshConfig) (*Refresher, error) {
-	if config.Cache == nil || config.Fetcher == nil || config.Manager == nil {
-		return nil, errors.New("pricing refresher requires cache, fetcher, and manager")
+	if config.Cache == nil || config.Manager == nil {
+		return nil, errors.New("pricing refresher requires cache and manager")
 	}
 	if config.OnActivate == nil {
 		config.OnActivate = func(context.Context, []ProviderActivation) {}
@@ -115,6 +115,15 @@ func (r *Refresher) Wait() {
 
 func (r *Refresher) run(ctx context.Context, cacheAvailable bool, pending []ProviderActivation) {
 	defer close(r.done)
+	if r.config.Fetcher == nil {
+		if ctx.Err() == nil && len(pending) > 0 {
+			r.config.OnActivate(ctx, pending)
+		}
+		if ctx.Err() == nil {
+			r.config.AfterInitialAttempt(ctx)
+		}
+		return
+	}
 	retryDelay := RetryInitial
 	firstAttempt := true
 	for {

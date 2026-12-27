@@ -211,6 +211,21 @@ func TestCatalogFreshnessUsesMachineLocalDateAndTimezone(t *testing.T) {
 	}
 }
 
+func TestPassiveCatalogReadsDoNotStartProviderDiscovery(t *testing.T) {
+	discoverer := successfulModelDiscoverer()
+	svc := newService([]agentregistry.HarnessAgent{harnessAgent("codex", "Codex", nil)}, &fakeModelCache{}, discoverer)
+	svc.readiness.localDisplayOnly = true
+	for _, refresh := range []bool{false, true, false} {
+		catalog, err := svc.Models(t.Context(), "codex", "", refresh)
+		if err != nil || catalog.RefreshRecommended {
+			t.Fatalf("refresh=%t: recommended=%t err=%v", refresh, catalog.RefreshRecommended, err)
+		}
+	}
+	if got := discoverer.discoverCalls.Load(); got != 1 {
+		t.Fatalf("discoveries=%d, want only the explicit refresh", got)
+	}
+}
+
 func TestStartupPrefetchCreatesOneGlobalCatalogPerInstalledAgentWithoutAuthentication(t *testing.T) {
 	discoverer := successfulModelDiscoverer()
 	cache := &fakeModelCache{}

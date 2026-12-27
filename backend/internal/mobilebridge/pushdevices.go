@@ -38,6 +38,7 @@ var (
 // uninstall/reinstall, since it's stored in AsyncStorage, which uninstall
 // wipes.
 type PushDevice struct {
+	ExpoOptIn  bool      `json:"expoOptIn,omitempty"`
 	InstallID  string    `json:"installId"`
 	Token      string    `json:"token,omitempty"`
 	Platform   string    `json:"platform,omitempty"`
@@ -191,6 +192,9 @@ func (r *DeviceRegistry) Upsert(dev PushDevice) error {
 		return ErrPushRegistryFull
 	}
 
+	if dev.Token == "" {
+		dev.ExpoOptIn = merged.ExpoOptIn
+	}
 	dev.CreatedAt, dev.Token = carryOver(merged, dev)
 	return r.commitLocked(func() {
 		if hasToken {
@@ -236,6 +240,7 @@ func mergeIdentities(primary, other PushDevice) PushDevice {
 	}
 	if out.Token == "" {
 		out.Token = other.Token
+		out.ExpoOptIn = other.ExpoOptIn
 	}
 	if out.DeviceName == "" {
 		out.DeviceName = other.DeviceName
@@ -309,6 +314,7 @@ func (r *DeviceRegistry) UnregisterToken(token string) error {
 			return r.commitLocked(func() { delete(r.devices, key) })
 		}
 		dev.Token = ""
+		dev.ExpoOptIn = false
 		return r.commitLocked(func() { r.devices[key] = dev })
 	}
 	return nil

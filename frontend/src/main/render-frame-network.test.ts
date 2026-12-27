@@ -1,12 +1,20 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { isAgentPageUrl, isCloudRenderPageUrl } from "../shared/agent-page-url";
-import { agentPageRequestAllowed, nearestAgentPage } from "./render-frame-network";
+import { agentPageRequestAllowed, nearestAgentPage, shellRequestAllowed } from "./render-frame-network";
 
 const render = "http://127.0.0.1:3042/api/v1/sessions/p-1/renders/r1";
 const artifact = "http://127.0.0.1:3042/api/v1/sessions/p-1/artifact-files/q3/report.html";
 const inline = "http://ao-inline-artifact.x.localhost:3042/q3/report.html";
-const resolveTo = (address: string, family = 4) => async () => [{ address, family }];
+
+it("limits shell traffic to local resources and loopback proxies", () => {
+	for (const url of [render, inline, "app://renderer/index.html", "ws://127.0.0.1:1234/events", "http://[::1]:3456"]) {
+		expect(shellRequestAllowed(url)).toBe(true);
+	}
+	for (const url of ["https://localhost.example/image", "https://127.0.0.1@example.org", "wss://example.org", "http://10.1.2.3", "https://notlocalhost"]) {
+		expect(shellRequestAllowed(url)).toBe(false);
+	}
+});
 
 describe("isAgentPageUrl", () => {
 	it("knows the frames that hold agent pages", () => {
@@ -26,9 +34,9 @@ describe("isAgentPageUrl", () => {
 });
 
 describe("agentPageRequestAllowed", () => {
-	it("lets a page load public addresses, data and blob URLs", async () => {
-		expect(await agentPageRequestAllowed("https://cdn.example/chart.js", render, resolveTo("93.184.216.34"))).toBe(true);
-		expect(await agentPageRequestAllowed("https://93.184.216.34/x.png", render)).toBe(true);
+	it("blocks public addresses and keeps data and blob URLs", async () => {
+		expect(await agentPageRequestAllowed("https://cdn.example/chart.js", render)).toBe(false);
+		expect(await agentPageRequestAllowed("https://93.184.216.34/x.png", render)).toBe(false);
 		expect(await agentPageRequestAllowed("data:image/png;base64,iVBORw0KGgo=", render)).toBe(true);
 		expect(await agentPageRequestAllowed("blob:http://ao-inline-artifact.x.localhost:3042/1", inline)).toBe(true);
 	});
@@ -63,8 +71,8 @@ describe("agentPageRequestAllowed", () => {
 	});
 
 	it("refuses a name that resolves to this computer or its network, even on the daemon's port", async () => {
-		expect(await agentPageRequestAllowed("http://router.lan/", render, resolveTo("192.168.1.1"))).toBe(false);
-		expect(await agentPageRequestAllowed("http://localtest.example:3042/api/v1/sessions/p-1/renders/r1", render, resolveTo("127.0.0.1"))).toBe(false);
+		expect(await agentPageRequestAllowed("http://router.lan/", render)).toBe(false);
+		expect(await agentPageRequestAllowed("http://localtest.example:3042/api/v1/sessions/p-1/renders/r1", render)).toBe(false);
 	});
 
 	it("refuses other schemes", async () => {
@@ -93,13 +101,13 @@ describe("a cloud session's render page", () => {
 		expect(nearestAgentPage(app)).toBeUndefined();
 	});
 
-	it("may load public addresses, but nothing on this computer or its network", async () => {
-		expect(await agentPageRequestAllowed("https://cdn.example/chart.js", cloud, resolveTo("93.184.216.34"))).toBe(true);
+	it("refuses public and private addresses", async () => {
+		expect(await agentPageRequestAllowed("https://cdn.example/chart.js", cloud)).toBe(false);
 		expect(await agentPageRequestAllowed("http://127.0.0.1:3042/api/v1/sessions", cloud)).toBe(false);
 		expect(await agentPageRequestAllowed("http://127.0.0.1:3042/api/v1/sessions/p-1/renders/r1", cloud)).toBe(false);
 		expect(await agentPageRequestAllowed("http://localhost:8080/", cloud)).toBe(false);
 		expect(await agentPageRequestAllowed("http://192.168.1.1/admin", cloud)).toBe(false);
-		expect(await agentPageRequestAllowed("http://router.lan/", cloud, resolveTo("10.0.0.1"))).toBe(false);
+		expect(await agentPageRequestAllowed("http://router.lan/", cloud)).toBe(false);
 	});
 
 	it("on a control plane on this computer, reaches only its own document there", async () => {

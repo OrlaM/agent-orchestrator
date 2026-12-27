@@ -42,27 +42,15 @@ import {
 	type OpenDialogOptions,
 } from "electron";
 import {
-	setRendererSink,
-	startAutoUpdates,
-	ensureUpdatePrefs,
-	checkForUpdatesNow,
-	downloadUpdateNow,
-	quitAndInstallUpdate,
 	isUpdateRestartRequested,
 	clearUpdateRestartRequest,
 	setUpdateRestartFailureHandler,
-	getUpdateStatus,
 	recordUpdateDiagnostic,
-	setUpdateSettings,
-	setMacDifferentialUpdates,
-	returnToHome,
-	getMacInstallBlocker,
 	type UpdateCheckOptions,
 } from "./main/auto-updater";
-import { REMOTE_APP_UPDATE_ACTION, runRemoteAppUpdate } from "./main/remote-app-update";
-import { listFeatureBuilds, getActiveFeatureBuild } from "./main/feature-builds";
+import { REMOTE_APP_UPDATE_ACTION } from "./main/remote-app-update";
 import { resolveDesktopDataDir } from "./main/data-dir";
-import { readUpdateSettings, type UpdateSettings, type UpdateStatus } from "./main/update-settings";
+import type { UpdateSettings, UpdateStatus } from "./main/update-settings";
 import { readKeybindingOverrides, writeKeybindingOverrides } from "./main/keybinding-settings";
 import { readEditorSettings, writeEditorPreference } from "./main/editor-settings";
 import { createEditorHandoff } from "./main/editor-handoff";
@@ -79,7 +67,7 @@ import { createLaunchTiming } from "./main/launch-timing";
 import type { LaunchTimingStart } from "./shared/performance-telemetry";
 import { readNativeAppIcon } from "./main/native-app-icon";
 import { blocksRenderFrameNavigation, cloudArtifactPrefix, createCloudArtifactFrameRegistry } from "./main/render-frame-guard";
-import { agentPageRequestAllowed, nearestAgentPage } from "./main/render-frame-network";
+import { agentPageRequestAllowed, nearestAgentPage, shellRequestAllowed } from "./main/render-frame-network";
 import { isAgentPageUrl } from "./shared/agent-page-url";
 import {
 	decideRelocation,
@@ -322,6 +310,10 @@ process.stderr.on("error", ignoreStdStreamError);
 // The name shown in window titles, the menu bar, the dock, and the About panel.
 // Packaged bundle and installer filenames are unchanged.
 const APP_DISPLAY_NAME = "Orchestrator.inc";
+app.commandLine.appendSwitch("disable-background-networking");
+app.commandLine.appendSwitch("disable-component-update");
+app.commandLine.appendSwitch("dns-prefetch-disable");
+app.commandLine.appendSwitch("disable-domain-reliability");
 
 // Must run before app ready so the About panel and default-menu role labels use it.
 // Unpackaged runs get a distinct name so the dev window, dock menu, and About
@@ -1366,14 +1358,10 @@ async function createWindowInternal(): Promise<void> {
 		shellWebContents.send("cloudArtifact:frameNavigated", { url, status: httpResponseCode, frameName });
 	});
 
-	// Agent pages framed in the chat (renders, HTML artifacts) stay off this
-	// computer and its network, as the render check's window does: they may
-	// load public addresses and their own files. A request is judged by the
-	// nearest agent page around its frame; the app's own pass untouched. Pages
-	// cannot start workers (their CSP has worker-src 'none'), whose requests
-	// carry no frame.
 	const blockedPageHosts = new Set<string>();
+	shellWebContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
 	shellWebContents.session.webRequest.onBeforeRequest((details, callback) => {
+		if (!shellRequestAllowed(details.url)) return callback({ cancel: true });
 		// Loading an agent page into a frame is always allowed: the page's own
 		// CSP sandboxes it, and it is judged by its own rule from then on. Not a
 		// cloud render page: that route is matched on any origin, so a page
@@ -2062,6 +2050,8 @@ function daemonEnv(forceKeep = keepDaemonAlive(process.env)): NodeJS.ProcessEnv 
 	const AO_OWNER = forceKeep ? "persistent" : "app";
 	const bundledTmuxBinary = stagedBundledTmuxBinary;
 	const ownerTag = {
+		GH_NO_UPDATE_NOTIFIER: "1",
+		GH_NO_EXTENSION_UPDATE_NOTIFIER: "1",
 		AO_OWNER,
 		AO_DATA_DIR: desktopDataDir,
 		AO_APP_RUN_ID: appRunId,
@@ -2249,15 +2239,7 @@ function establishBrowserRuntimeLink(): void {
 		token,
 		execute: (command, signal) => {
 			if (command.action === REMOTE_APP_UPDATE_ACTION) {
-				return runRemoteAppUpdate({
-					packaged: app.isPackaged,
-					hasUnsavedDrafts: () => chatDraftRisks.length > 0,
-					installBlocker: getMacInstallBlocker,
-					check: () => checkForUpdatesNow(path.dirname(rfp)),
-					download: () => downloadUpdateNow(),
-					status: getUpdateStatus,
-					install: quitAndInstallUpdate,
-				}, command.args ?? {});
+				throw new ExpectedIpcError("This build does not install upstream releases.");
 			}
 			const host = browserViewHost;
 			if (!host) {
@@ -4033,9 +4015,7 @@ const remotesLocalIdentity = createLocalHostIdentity(() => daemonStatus.state ==
 const remotesIpc = registerRemotesIpc(ipcMain, {
 	file: remotesFilePath(),
 	registry: remoteRegistry,
-	requireAccount: async () => { throw new ExpectedIpcError("Account access is unavailable."); },
-	getAccountId: async () => "",
-	cloudRequest: async () => ({ status: 404, body: "" }),
+	getAccountId: async () => "local",
 	localIdentity: remotesLocalIdentity,
 	onLendChange: () => void refreshLentLinks(),
 	localDaemonBase: () => daemonStatus.state === "ready" && daemonStatus.port ? `http://127.0.0.1:${daemonStatus.port}` : null,
@@ -4168,15 +4148,6 @@ ipcMain.handle("app:getGitHubLogin", async (_event, repoPath?: string) => {
 		await gitConfig(["config", "--global", "--get", "github.user"]),
 		process.env.AO_GITHUB_LOGIN?.trim() ?? "",
 	];
-	try {
-		const { stdout } = await execFileAsync("gh", ["api", "user", "--jq", ".login"], {
-			env: daemonEnv(),
-			timeout: 5000,
-		});
-		candidates.push(stdout.trim());
-	} catch {
-		// GitHub CLI may not be installed or authenticated yet; keep the editable fallback.
-	}
 	const gitNames = [
 		typeof repoPath === "string" && repoPath.trim() ? await gitConfig(["-C", repoPath.trim(), "config", "--get", "user.name"]) : "",
 		await gitConfig(["config", "--global", "--get", "user.name"]),
@@ -4377,22 +4348,14 @@ ipcMain.handle("appState:markFirstRunProjectPromptSeen", async () => {
 	await markFirstRunProjectPromptSeen(path.dirname(runFile));
 });
 
-ipcMain.handle("updateSettings:get", async (): Promise<UpdateSettings> => {
-	const runFile = runFilePath();
-	if (!runFile) return { enabled: false, channel: "latest", nightlyAck: false, feature: null, macDifferentialUpdates: false };
-	return readUpdateSettings(path.dirname(runFile));
-});
-ipcMain.handle("updateSettings:set", async (_event, settings: UpdateSettings) => {
-	const runFile = runFilePath();
-	if (!runFile) return;
-	await setUpdateSettings(path.dirname(runFile), settings);
-});
-ipcMain.handle("updateSettings:setMacDifferentialUpdates", async (_event, enabled: unknown) => {
-	if (typeof enabled !== "boolean") return;
-	const runFile = runFilePath();
-	if (!runFile) return;
-	await setMacDifferentialUpdates(path.dirname(runFile), enabled);
-});
+ipcMain.handle("updateSettings:get", (): UpdateSettings => ({
+	enabled: false, channel: "latest", nightlyAck: false, feature: null, macDifferentialUpdates: false,
+}));
+function rejectUpstreamUpdate(): never {
+	throw new ExpectedIpcError("This build does not install upstream releases.");
+}
+ipcMain.handle("updateSettings:set", rejectUpstreamUpdate);
+ipcMain.handle("updateSettings:setMacDifferentialUpdates", rejectUpstreamUpdate);
 
 ipcMain.handle("uiSettings:get", async (): Promise<UiSettings> => {
 	const runFile = runFilePath();
@@ -4426,33 +4389,16 @@ ipcMain.handle("keybindings:setRecording", (event, active: unknown): void => {
 	keybindingRecordingActive = active;
 });
 
-ipcMain.handle("featureBuilds:list", () => listFeatureBuilds());
-ipcMain.handle("featureBuilds:getActive", () => getActiveFeatureBuild());
-
-ipcMain.handle("updates:getStatus", (): UpdateStatus => getUpdateStatus());
-ipcMain.handle("updates:check", async (_event, options?: UpdateCheckOptions) => {
-	const runFile = runFilePath();
-	if (!runFile) return;
-	await checkForUpdatesNow(path.dirname(runFile), options);
+ipcMain.handle("featureBuilds:list", () => []);
+ipcMain.handle("featureBuilds:getActive", () => null);
+ipcMain.handle("updates:getStatus", (): UpdateStatus => ({ state: "unsupported" }));
+ipcMain.handle("updates:check", (_event, options?: UpdateCheckOptions) => {
+	getShellWebContents()?.send("updates:status", { state: "unsupported", requestId: options?.requestId });
 });
-ipcMain.handle("updates:returnHome", async (_event, requestId?: string) => {
-	const runFile = runFilePath();
-	if (!runFile) return;
-	await returnToHome(path.dirname(runFile), requestId);
-});
-ipcMain.handle("updates:download", async (_event, requestId?: string) => {
-	await downloadUpdateNow(requestId);
-});
-ipcMain.handle("updates:install", (_event, confirmedVersion?: string) => quitAndInstallUpdate(confirmedVersion));
-// Retry after a failed macOS preparation: Squirrel can't reset a stalled staging
-// in-process, so restart AO like a manual quit-and-reopen. install-on-quit is
-// already off on the failed path, so quitting can't apply a half-prepared build.
-ipcMain.handle("updates:relaunch", () => {
-	recordUpdateDiagnostic("retry-relaunch-requested");
-	preserveAgentsOnQuit = true;
-	app.relaunch();
-	desktopQuit.quitCompletely();
-});
+ipcMain.handle("updates:returnHome", rejectUpstreamUpdate);
+ipcMain.handle("updates:download", rejectUpstreamUpdate);
+ipcMain.handle("updates:install", rejectUpstreamUpdate);
+ipcMain.handle("updates:relaunch", rejectUpstreamUpdate);
 
 // Whether THIS boot is a post-update relaunch, so the startup loader can show
 // "Updating / Restarting" copy instead of the normal "Connecting" phrases. The
@@ -4925,23 +4871,6 @@ app.on("second-instance", (_event, argv) => {
 	showWindow(window);
 	window.focus();
 });
-// (see forge.config.ts publishers). In dev there is no feed, so it is skipped.
-// A live updater additionally requires a signed + notarized build — see
-// frontend/docs/desktop-release.md.
-function initAutoUpdates(): void {
-	if (!app.isPackaged) return;
-	const runFile = runFilePath();
-	if (!runFile) return;
-	const stateDir = path.dirname(runFile);
-	// Route update pushes at the shell WebContents, the same target daemon status
-	// uses. The shell is a BaseWindow + WebContentsView (#3750), which
-	// BrowserWindow.getAllWindows() does not return, so the updater cannot find
-	// the renderer on its own. Resolved lazily so a recreated window still gets
-	// pushes.
-	setRendererSink(() => getShellWebContents());
-	void ensureUpdatePrefs(stateDir).then(() => startAutoUpdates(stateDir));
-}
-
 // Resolve the bundle path `ao start` will later `open` and stat as a usable app.
 // On macOS process.execPath is .../Agent Orchestrator.app/Contents/MacOS/<exe>;
 // the thing `ao start` opens is the enclosing `.app` directory, so walk up three
@@ -5162,19 +5091,6 @@ app.whenReady().then(async () => {
 	if (daemonStartsWithWindow) void startDaemon();
 	await createWindow();
 	if (browserQuitRequested) return;
-	// Not awaited: launch must not wait on this network fetch (up to 10 s). It
-	// runs once the window exists so its dialogs attach to it.
-	if (app.isPackaged) {
-		void import("./main/desktop-version-floor")
-			.then(({ checkDesktopVersionFloor }) => checkDesktopVersionFloor({
-					parent: () => mainWindow,
-					quit: () => {
-						preserveAgentsOnQuit = true;
-						desktopQuit.quitCompletely();
-					},
-				}))
-			.catch((err) => console.warn("desktop version floor check failed:", err));
-	}
 	// A pre-fix bundle cannot be patched retroactively. After the maintained
 	// /Applications build runs, offer to retire older AO copies that can still
 	// overwrite it if Finder, Spotlight, or an old Dock tile launches them.
@@ -5225,7 +5141,6 @@ app.whenReady().then(async () => {
 			.catch((err) => console.warn("stale AO copy cleanup failed:", err));
 	}
 	if (!daemonStartsWithWindow) void startDaemon();
-	initAutoUpdates();
 
 	// Windows/Linux: on first launch, the deep-link URL may arrive as a
 	// process.argv entry (e.g. ao-app://callback?token=...).

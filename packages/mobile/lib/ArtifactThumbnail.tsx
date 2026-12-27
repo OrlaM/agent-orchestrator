@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 import { WebView } from "react-native-webview";
-import { CARD_PAGE_LIMITS } from "./artifactPageInliner";
+import { CARD_PAGE_LIMITS, offlineArtifactHtml } from "./artifactPageInliner";
 import { artifactViewKind, isTextArtifact, looksBinary, type SessionArtifact } from "./artifacts";
 import { cachedThumbnailText, MAX_THUMBNAIL_TEXT_BYTES, THUMBNAIL_PAGE_WIDTH, THUMBNAIL_TEXT_CHARS, thumbnailPageHtml, thumbnailScale } from "./artifactThumbnailModel";
 import { ChatMarkdown } from "./chat/ChatMarkdown";
@@ -84,7 +84,7 @@ function PageThumbnail({ backend, sessionId, artifact, visible, width, height, o
 		// defaults, under which nothing plays with sound until a tap.
 		<WebView
 			ref={web}
-			source={{ html }}
+			source={{ html: offlineArtifactHtml(html) }}
 			style={[styles.page, paper && styles.paper, frame, !loaded && styles.hidden]}
 			scrollEnabled={false}
 			bounces={false}

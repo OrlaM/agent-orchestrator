@@ -35,9 +35,7 @@ import { Button } from "./ui/button";
 import { TopbarActionError } from "./TopbarActionError";
 import { SessionArchiveDialog, type SessionArchiveChoice } from "./SessionArchiveDialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
-import { captureTopbarAction } from "../lib/topbar-telemetry";
 import { SessionOwnerTag } from "./SessionOwnerTag";
-import { FreeCloudChip } from "./FreeCloud";
 
 // The action cluster a session's tab strip hosts: the orchestrator / board /
 // new-task launchers. The page frame itself is SessionTabsTopbar (PageTopbar.tsx);
@@ -105,10 +103,7 @@ export function SessionTopbarActions({
 	const orchestratorTooltip = isProjectRestarting ? t("shell.restarting") : isSpawning
 		? t("shell.spawning") : orchestrator ? t("shell.openOrchestrator") : t("shell.spawnOrchestrator");
 	const orchestratorTooltipShortcut = !isProjectRestarting && !isSpawning && orchestrator ? "open-orchestrator" : undefined;
-
-	const view = isOrchestrator ? "orchestrator" : "worker";
 	const openBoard = () => {
-		captureTopbarAction("open_board", view);
 		void navigate(projectId ? projectNavigateTarget(projectId, hostId) : { to: "/" });
 	};
 	const archiveTarget = !isOrchestrator && session && canArchiveWorkerSession(session) ? session : undefined;
@@ -125,7 +120,6 @@ export function SessionTopbarActions({
 		>
 			{session ? <SessionOwnerTag session={session} /> : null}
 			{/* While the org runs on the free hour, the minutes it has left. */}
-			{session?.cloud && !hostId ? <FreeCloudChip session={session} /> : null}
 			{isOrchestrator ? <ProjectTerminationFeedback projectId={projectId} hostId={hostId} /> : null}
 			{/* A worker's way back to its orchestrator leads the row. */}
 			{!isOrchestrator && supportsProjectActions ? (
@@ -133,12 +127,10 @@ export function SessionTopbarActions({
 					<TooltipTrigger asChild>
 						<span className="inline-flex" style={noDragStyle}>
 							<Button type="button" size="sm"
-								data-telemetry-id="topbar.open_orchestrator"
 								aria-label={orchestratorReplyLabel(t("shell.openOrchestrator"), orchestratorReply, t)}
 								data-priority="secondary"
 								disabled={isSpawning || isProjectRestarting || isProvisioning}
 								onClick={() => {
-									captureTopbarAction("open_orchestrator", view);
 									void openOrchestrator();
 								}}
 								variant="quiet"
@@ -204,7 +196,6 @@ export function SessionTopbarActions({
 					<Tooltip>
 						<TooltipTrigger asChild>
 							<Button type="button" size="sm"
-								data-telemetry-id="topbar.open_board"
 								aria-label={t("shell.board")}
 								data-priority="secondary"
 								disabled={startingOrchestrator}
@@ -222,12 +213,10 @@ export function SessionTopbarActions({
 						<TooltipTrigger asChild>
 							<span className="inline-flex" style={noDragStyle}>
 								<Button type="button" size="sm"
-									data-telemetry-id="topbar.new_task"
 									aria-label={t("shell.newTask")}
 									data-priority="primary"
 									disabled={startingOrchestrator || isProjectRestarting || isProvisioning}
 									onClick={() => {
-										captureTopbarAction("new_task", view);
 										openNewTask();
 									}}
 									variant="primary"

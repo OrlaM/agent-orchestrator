@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -43,7 +42,6 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/runtime/ptyexec"
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/runtime/runtimeselect"
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/systemexec"
-	telemetryadapter "github.com/aoagents/agent-orchestrator/backend/internal/adapters/telemetry"
 	"github.com/aoagents/agent-orchestrator/backend/internal/agentlaunch"
 	"github.com/aoagents/agent-orchestrator/backend/internal/attachmentstore"
 	"github.com/aoagents/agent-orchestrator/backend/internal/attention"
@@ -68,7 +66,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/mcpserver"
 	"github.com/aoagents/agent-orchestrator/backend/internal/mobilebridge"
 	"github.com/aoagents/agent-orchestrator/backend/internal/notify"
-	"github.com/aoagents/agent-orchestrator/backend/internal/observe/sentryobs"
+	"github.com/aoagents/agent-orchestrator/backend/internal/observe/faults"
 	usagepipeline "github.com/aoagents/agent-orchestrator/backend/internal/observe/usage"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/presence"
@@ -145,38 +143,6 @@ const workspaceCleanupSweepTick = 10 * time.Minute
 const usageLimitIdleRescan = 30 * time.Second
 const usageLimitIdleStartOffset = 9 * time.Second
 
-// sentryEnvironment maps the daemon's app version to a Sentry environment so a
-// nightly/edge build's issues do not mix with stable release health.
-func sentryEnvironment(version string) string {
-	v := strings.ToLower(strings.TrimSpace(version))
-	switch {
-	case v == "":
-		return "unknown"
-	case strings.Contains(v, "nightly"):
-		return "nightly"
-	case strings.Contains(v, "edge") || strings.Contains(v, "pr"):
-		return "development"
-	default:
-		return "stable"
-	}
-}
-
-// publishedVersion matches a release-stamped stable (0.14.10), release
-// candidate (0.15.8-rc.1) or nightly (0.14.11-nightly.202611100625) version,
-// the same pattern as the desktop app (frontend/src/shared/sentry-config.ts).
-// A release candidate reports as stable (sentryEnvironment).
-var publishedVersion = regexp.MustCompile(`^\d+\.\d+\.\d+(?:-nightly\.\d{12}|-rc\.\d+)?$`)
-
-// publishedSentryDSN keeps Sentry off for any version that is not a published
-// stable, release candidate or nightly build (an edge, PR, forked or unversioned copy). The
-// desktop app also withholds the DSN from self-built copies.
-func publishedSentryDSN(dsn, version string) string {
-	if publishedVersion.MatchString(strings.TrimSpace(version)) {
-		return dsn
-	}
-	return ""
-}
-
 // Session Manager asserts the terminal input gate's optional capabilities at
 // runtime: a signature drift compiles but silently turns the send guard's
 // keystroke fence off (#5711).
@@ -199,9 +165,6 @@ func daemonShutdownContext() (ctx context.Context, cancelWorkers, stopSignals co
 // Run starts the daemon and blocks until it exits. SIGINT/SIGTERM drive
 // graceful shutdown through the HTTP server and background workers.
 func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr error) {
-	// ao.daemon.ready's steps start here, so config loading and data
-	// directory preparation count toward the prepare step.
-	steps := newStartupSteps(time.Now(), time.Now)
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -211,6 +174,8 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		appVersion = ""
 	}
 	config.ScrubTelemetryEnv()
+	_ = os.Setenv("GH_NO_UPDATE_NOTIFIER", "1")
+	_ = os.Setenv("GH_NO_EXTENSION_UPDATE_NOTIFIER", "1")
 	// A daemon started from an AO shell tab must not pass that tab's marker to
 	// the agents it launches, or none of them would name itself to the daemon.
 	// Shell tabs set it again explicitly.
@@ -309,18 +274,15 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	//     chat StopAll, LAN listener; the harness installer gets I;
 	//   - fixed caps: 5s agent-switch fault enqueue, 3s `tailscale serve off`,
 	//     5s closed-lid lease release plus 3s caffeinate exit (keep-awake), and
-	//     a 2s Sentry flush.
 	// Wait 8T+I+18s (382s by default), one stage of margin. Run's uncapped waits
 	// (startup reconcile, preview servers, chat side stops, usage, pricing,
 	// lifecycle stack) are not covered: a predecessor stuck in one past the
 	// wait still makes this daemon exit 75.
 	installerShutdownTimeout := max(cfg.ShutdownTimeout, cmp.Or(cfg.InstallerShutdownTimeout, systeminstall.DefaultShutdownTimeout()))
-	steps.done(stepPrepare)
 	dataDirLock, err := lockDataDir(context.Background(), cfg.DataDir, dataDirTakeoverWait(cfg.ShutdownTimeout, installerShutdownTimeout), log)
 	if err != nil {
 		return err
 	}
-	steps.done(stepLockWait)
 	openLogFile(cfg.DataDir)
 	defer func() { _ = dataDirLock.Release() }()
 
@@ -335,7 +297,6 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	if _, err := store.RequeueClaimedReports(context.Background()); err != nil {
 		return errors.Errorf("recover report delivery claims: %w", err)
 	}
-	steps.done(stepStoreOpen)
 	// Warm the first session list's pages while the rest of boot runs. Stopped
 	// and waited for before the store closes (defers run in reverse order).
 	warmCtx, stopWarm := context.WithTimeout(context.Background(), sessionListWarmupTimeout)
@@ -359,8 +320,6 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	if err := agentlaunch.UseStableExecutable(cfg.DataDir, os.Getenv); err != nil {
 		log.Warn("link a stable ao for sessions of this AppImage", "err", err)
 	}
-
-	telemetrySink := telemetryadapter.NoopSink{}
 
 	// signal.NotifyContext cancels ctx on SIGINT/SIGTERM, which drives the
 	// graceful shutdown inside Server.Run and stops the background goroutines.
@@ -454,8 +413,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	webhooks.SetBotActive(func(context.Context, string) bool { return false })
 	notificationWriter.OnRepeatedQuestion(webhooks.QuestionRepeated)
 	webhookEvents, stopWebhookEvents := notificationHub.Subscribe("")
-	lcStack := startLifecycle(ctx, cfg.DataDir, store, runtimeAdapter, lifecycleMessenger, notificationWriter, webhooks, telemetrySink, agents, log, cdcPipe.sessionChanges())
-	steps.done(stepLifecycleSetup)
+	lcStack := startLifecycle(ctx, cfg.DataDir, store, runtimeAdapter, lifecycleMessenger, notificationWriter, webhooks, nil, agents, log, cdcPipe.sessionChanges())
 	// Wire the controller-facing session service over the same store + LCM, the
 	// selected runtime, routed git/scratch workspaces, the per-session agent
 	// resolver (AO_AGENT validated here for compatibility), and the agent
@@ -490,7 +448,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	recheckSessionAccount := func(sessionID domain.SessionID, harness domain.AgentHarness) {
 		if accounts := agentAccountSvc; accounts != nil {
 			go func() {
-				defer sentryobs.RecoverBackground()
+				defer faults.RecoverBackground()
 				accounts.RecheckSessionAccount(ctx, sessionID, harness)
 			}()
 		}
@@ -716,8 +674,9 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	}
 	codexOperationGate := codexops.NewGate()
 	agentDeps := agentsvc.Deps{
-		DataDir: cfg.DataDir,
-		Cache:   store, Discoverer: modelDiscoverer, Sessions: store, Context: ports.WithAgentAuthDataDir(ctx, cfg.DataDir), Logger: log,
+		LocalDisplayOnly: !cfg.BackgroundAgentProbes,
+		DataDir:          cfg.DataDir,
+		Cache:            store, Discoverer: modelDiscoverer, Sessions: store, Context: ports.WithAgentAuthDataDir(ctx, cfg.DataDir), Logger: log,
 		ModelDiscoveryDir:      filepath.Join(cfg.DataDir, "model-discovery"),
 		CodexAccountRoot:       filepath.Join(cfg.StateDir, "harnesses", "codex", "accounts"),
 		CodexPendingRoot:       filepath.Join(cfg.StateDir, "harnesses", "codex", "pending-accounts"),
@@ -749,8 +708,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		}
 		return errors.Errorf("reviewer resolver: %w", err)
 	}
-	steps.done(stepChatSetup)
-	sessionSvc, reviewSvc, wiredSessMgr, err := startSession(ctx, cfg, runtimeAdapter, store, lcStack.LCM, lcStack.ArtifactVersions, messenger, telemetrySink, notificationWriter, agents, agentSvc, managedPreview, browserLifecycle, browserAuthority, chatLauncher{svc: chatSvc, persistentHostReconcileDone: persistentHostsReconciled}, reviewerChatsRecovered, settingsSvc, tracker, codexOperationGate, reviewers, reviewRefresher, log)
+	sessionSvc, reviewSvc, wiredSessMgr, err := startSession(ctx, cfg, runtimeAdapter, store, lcStack.LCM, lcStack.ArtifactVersions, messenger, nil, notificationWriter, agents, agentSvc, managedPreview, browserLifecycle, browserAuthority, chatLauncher{svc: chatSvc, persistentHostReconcileDone: persistentHostsReconciled}, reviewerChatsRecovered, settingsSvc, tracker, codexOperationGate, reviewers, reviewRefresher, log)
 	if err != nil {
 		stop()
 		lcStack.Stop()
@@ -815,14 +773,13 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	}
 	agentAccountSvc = newAgentAccounts(cfg, store, codexHome, agentDeps.CodexAccounts, log)
 	agentAccountSvc.SetLimitLog(store)
-	go agentAccountSvc.KeepReadingLimits(ctx, time.Minute)
+	agentAccountSvc.SetLocalDisplayOnly(!cfg.BackgroundAgentProbes)
+	if cfg.BackgroundAgentProbes {
+		go agentAccountSvc.KeepReadingLimits(ctx, time.Minute)
+	}
 	// The mode-aware messenger, so a Chat original is told as a chat message.
 	sessionForkSvc := wireSessionFork(cfg.DataDir, store, sessionSvc, wiredSessMgr, chatSvc, chatDrivers, agentAccountSvc, lcStack.ArtifactVersions, lifecycleMessenger, log)
 	chatSvc.SetUsageLimitAccounts(agentAccountSvc)
-	chatSvc.SetTelemetryObserver(&chatLimitTelemetry{
-		sink: telemetrySink, sessions: store, grouping: lcStack.LCM.DeliveryTelemetry(),
-		readiness: agentSvc, accounts: agentAccountSvc, log: log, now: time.Now,
-	})
 	if mover, ok := wiredSessMgr.(chatsvc.AccountHandoffMover); ok {
 		chatSvc.SetAccountHandoff(settingsSvc.AccountHandoffEnabled, agentAccountSvc, mover)
 	}
@@ -842,7 +799,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	// of its own account finds the login working again, however it came back.
 	agentAccountSvc.SetLoginConfirmed(func(account domain.AgentAccount, at time.Time) {
 		go func() {
-			defer sentryobs.RecoverBackground()
+			defer faults.RecoverBackground()
 			waiting, err := store.ConversationsAwaitingLogin(ctx)
 			if err != nil {
 				log.Warn("list chats awaiting sign-in", "error", err)
@@ -867,7 +824,9 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 				agentSvc.InvalidateAgentAuthentication(string(harness))
 			}
 		})
-		agentSvc.WarmModelCatalogs(ctx)
+		if cfg.BackgroundAgentProbes {
+			agentSvc.WarmModelCatalogs(ctx)
+		}
 	}
 	if runner, ok := sessMgr.(interface {
 		RunBackgroundTask(context.Context, domain.SessionID, string, string) (string, error)
@@ -1004,7 +963,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	if githubRepos != nil {
 		sessionSvc.SetGitHubRepositoryResolver(githubRepos)
 	}
-	projectSvc := projectsvc.NewWithDeps(projectsvc.Deps{Store: store, Sessions: sessionSvc, DefaultHarness: domain.AgentHarness(cfg.Agent), PreferredAgent: preferredProjectAgent(agentSvc), Telemetry: telemetrySink, Logger: log, GitHubRepos: githubRepos, DataDir: cfg.DataDir, ProjectFiles: sessMgr, SupportsChat: chatDrivers.SupportsChat, OrchestratorMode: settingsSvc.LoadOrchestratorMode})
+	projectSvc := projectsvc.NewWithDeps(projectsvc.Deps{Store: store, Sessions: sessionSvc, DefaultHarness: domain.AgentHarness(cfg.Agent), PreferredAgent: preferredProjectAgent(agentSvc), Logger: log, DataDir: cfg.DataDir, ProjectFiles: sessMgr, SupportsChat: chatDrivers.SupportsChat, OrchestratorMode: settingsSvc.LoadOrchestratorMode})
 	sessMgr.SetOwnedRootRepairer(projectSvc)
 	// Neither project creation nor session start saves an uninstalled fallback:
 	// when no launchable agent is found, empty roles stay empty so the next
@@ -1013,7 +972,6 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	sessionSvc.SetStandaloneDefaultAgent(func(ctx context.Context) domain.AgentHarness {
 		return settingsSvc.StandaloneDefault(ctx).Agent
 	})
-	go projectSvc.WarmCanonicalRepos(ctx)
 	sessionSvc.SetProjectIntake(projectSvc)
 	reportSessions, ok := sessMgr.(reportSemanticSession)
 	if !ok {
@@ -1102,7 +1060,6 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		PrivateNPMPrefixes:        privateNPMPrefixes,
 		PrivateInstallerHomes:     privateInstallerHomes,
 	})
-	steps.done(stepSessionSetup)
 	if err := systemInstall.Recover(ctx); err != nil {
 		stop()
 		lcStack.Stop()
@@ -1111,7 +1068,6 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		}
 		return errors.Errorf("recover harness install jobs: %w", err)
 	}
-	steps.done(stepInstallRecovery)
 	sessMgr.SetHarnessUseGate(systemInstall)
 	systemInstall.SetHarnessUpdateObserver(sessMgr)
 	systemInstall.SetIdleUpdateCoordinator(sessMgr)
@@ -1139,8 +1095,6 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	// and it turns on only with Cua Driver installed.
 	computerUse.SetEnabled(settingsSvc.ComputerUseEnabled)
 	settingsSvc.SetCuaDriverInstalled(computerUse.Installed)
-	systemInstall.SetTelemetry(telemetrySink)
-	sessMgr.SetVersionTelemetry(telemetrySink)
 	// "Let agents use this computer" gives new chat sessions the computer-use
 	// tools, and so does choosing another computer to run computer use on.
 	sessMgr.SetComputerUseEnabled(func(ctx context.Context) bool {
@@ -1284,6 +1238,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		usagePricing   *usagePricingRuntime
 	)
 	if pricingRuntime, pricingErr := newUsagePricingRuntime(usagePricingRuntimeConfig{
+		Refresh: cfg.PricingRefresh,
 		DataDir: cfg.DataDir,
 		Store:   store,
 		Logger:  log,
@@ -1346,7 +1301,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		// continuation transcripts) and rebuilds the watch set. Survives
 		// coordinator restarts because the pipeline forwards to the live instance.
 		go func() {
-			defer sentryobs.RecoverBackground()
+			defer faults.RecoverBackground()
 			ticker := time.NewTicker(usageReconcileTick)
 			defer ticker.Stop()
 			for {
@@ -1363,7 +1318,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		// Termination finalizes through the queue to record those signals first.
 		usageHookQueue = usagesvc.NewHookQueue(usageCollector, log)
 		go func() {
-			defer sentryobs.RecoverBackground()
+			defer faults.RecoverBackground()
 			usageHookQueue.Run(ctx)
 		}()
 		lcStack.LCM.SetUsageFinalizer(usageHookQueue)
@@ -1383,7 +1338,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 			wired.SetUsageFlusher(usagePipeline)
 		}
 	}
-	lcStack.scmDone = startSCMObserver(ctx, store, lcStack.LCM, sessionSvc, cfg.GitLab, reviewRefresher, telemetrySink, prWatchWiring{
+	lcStack.scmDone = startSCMObserver(ctx, store, lcStack.LCM, sessionSvc, cfg.GitLab, reviewRefresher, nil, prWatchWiring{
 		allowed: cfg.PRWatch,
 		enabled: func(ctx context.Context) bool {
 			return settingsSvc.OrchestratorMode(ctx).WithDefault() == domain.OrchestratorModeV2
@@ -1429,11 +1384,9 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 
 	// Codex switch recovery is best effort and never blocks unrelated daemon
 	// startup. Its own credential gate still protects any local mutation.
-	steps.done(stepServicesSetup)
 	if reconcileErr := agentSvc.ReconcileCodexAccountSwitches(ctx); reconcileErr != nil {
 		log.Warn("Codex account switch recovery deferred", "err", reconcileErr)
 	}
-	steps.done(stepCodexRecovery)
 
 	// Durable interface-transition recovery is the startup
 	// safety boundary. The in-memory input fence disappeared with the previous
@@ -1449,15 +1402,16 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		}
 		return errors.Errorf("reconcile sessions on boot: %w", reconcileErr)
 	}
-	steps.done(stepStartupReconcile)
 	go func() {
-		defer sentryobs.RecoverBackground()
+		defer faults.RecoverBackground()
 		if err := sessMgr.RefreshReposFiles(ctx); err != nil {
 			log.Warn("refresh REPOS.md on boot", "error", err)
 		}
 	}()
-	agentSvc.WarmCodexAccounts()
-	automationSvc, automationDone := startAutomations(ctx, store, sessionSvc, sessMgr, telemetrySink, log)
+	if cfg.BackgroundAgentProbes {
+		agentSvc.WarmCodexAccounts()
+	}
+	automationSvc, automationDone := startAutomations(ctx, store, sessionSvc, sessMgr, nil, log)
 	lcStack.automationDone = automationDone
 	autoReview := autoreview.New(store, reviewSvc, autoreview.Config{Logger: log})
 	lcStack.autoReviewDone = autoReview.Start(ctx)
@@ -1539,12 +1493,12 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		dispatcher := push.NewDispatcher(notificationHub, pushDevices, push.NewExpoClient(os.Getenv("EXPO_ACCESS_TOKEN")), hostIdentity.HostID, log).
 			WithAttention(desktopAttention)
 		go func() {
-			defer sentryobs.RecoverBackground()
+			defer faults.RecoverBackground()
 			dispatcher.Run(ctx)
 		}()
 	}
 	go func() {
-		defer sentryobs.RecoverBackground()
+		defer faults.RecoverBackground()
 		defer stopWebhookEvents()
 		webhooks.Run(ctx, webhookEvents)
 	}()
@@ -1662,7 +1616,6 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		SessionSteps:       lcStack.LCM,
 		LatestMessages:     store,
 		SessionReads:       store,
-		Telemetry:          telemetrySink,
 		DaemonVersion:      appVersion,
 		Mobile:             mc,
 		BrowserLive:        browserLive,
@@ -1713,7 +1666,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		}
 		log.Info("browser runtime: listening", "addr", addr)
 		go func() {
-			defer sentryobs.RecoverBackground()
+			defer faults.RecoverBackground()
 			if err := browserBroker.Serve(ctx, ln); err != nil {
 				log.Warn("browser runtime: serve stopped with error", "err", err)
 			}
@@ -1734,7 +1687,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		}
 		log.Info("browser stream: listening", "addr", addr)
 		go func() {
-			defer sentryobs.RecoverBackground()
+			defer faults.RecoverBackground()
 			if err := browserStreamBroker.Serve(ctx, ln); err != nil {
 				log.Warn("browser stream: serve stopped with error", "err", err)
 			}
@@ -1744,7 +1697,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 
 	// Late-bind: the LAN listener shares the exact loopback router instance so
 	// the LAN surface and loopback surface never drift apart.
-	lan := httpd.NewMobileLAN(srv.Handler(), hostIdentity.HostID, mobilebridge.DefaultPort, log, telemetrySink)
+	lan := httpd.NewMobileLAN(srv.Handler(), hostIdentity.HostID, mobilebridge.DefaultPort, log, nil)
 	lan.SetLender(lender)
 	lan.UseDeviceCredentials(accessDevices, pairingCodes)
 	lan.UseAgentTokens(agentTokens)
@@ -1782,7 +1735,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 			srv.RequestShutdownAfterDesktopExit()
 		}, log)
 		go func() {
-			defer sentryobs.RecoverBackground()
+			defer faults.RecoverBackground()
 			if err := sup.Serve(ctx, ln); err != nil {
 				log.Warn("supervisor: serve stopped with error", "err", err)
 			}
@@ -1792,8 +1745,6 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	var startupReconcileDone <-chan struct{}
 	var usageLimitResumeDone <-chan struct{}
 	runErr := srv.RunWithReady(ctx, func() {
-		steps.done(stepListen)
-		emitStartupSteps(telemetrySink, daemonReadyEvent, steps, daemonReadyTotal)
 		// Agent-readiness warming is advisory and idempotent, and request paths
 		// lazily Ensure on demand. Kick it here, after the listener is live, so its
 		// bounded subprocess probes no longer contend with the synchronous
@@ -1801,7 +1752,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		readinessDone := agentSvc.WarmReadiness()
 		if cfg.HarnessUpdateChecks {
 			go func() {
-				defer sentryobs.RecoverBackground()
+				defer faults.RecoverBackground()
 				watchInstalledHarnessUpdates(ctx, readinessDone, cfg.HarnessUpdateInterval, agentSvc.EnsureInstallationReadiness, func(ctx context.Context, target systeminstall.Target, refresh bool) (systeminstall.UpdateAdvisory, error) {
 					return systemInstall.UpdateAdvisory(ctx, target, refresh)
 				}, log)
@@ -1810,21 +1761,18 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		done := make(chan struct{})
 		startupReconcileDone = done
 		go func() {
-			defer sentryobs.RecoverBackground()
+			defer faults.RecoverBackground()
 			defer close(done)
 			defer lcStack.StartReaperLoop()
-			restore := newStartupSteps(time.Now(), time.Now)
 			if reconcileErr := reconcilePersistentChatHosts(ctx, cfg.DataDir, store, cfg.AppRunID); reconcileErr != nil {
 				log.Error("persistent chat host reconciliation on boot failed", "err", reconcileErr)
-				sentryobs.CaptureBackground(ctx, reconcileErr, "chat", "reconcile", map[string]string{"reason": "chat_host"})
 			}
-			restore.done(stepChatHosts)
 			close(persistentHostsReconciled)
 			// Reviewer-owned Chat controllers wait for persistent host reconciliation.
 			// Recover them only after the listener is ready and the gate is closed, or
 			// startup can deadlock before the daemon binds its port.
 			go func() {
-				defer sentryobs.RecoverBackground()
+				defer faults.RecoverBackground()
 				defer close(reviewerChatsRecovered)
 				if reconcileErr := reviewSvc.RecoverChatReviewers(ctx); reconcileErr != nil {
 					log.Warn("reviewer chat recovery deferred", "err", reconcileErr)
@@ -1833,24 +1781,16 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 			if reconcileErr := sessMgr.ReconcileBackground(ctx); reconcileErr != nil {
 				log.Error("background session reconciliation on boot failed", "err", reconcileErr)
 			}
-			restore.done(stepSessions)
 			<-reviewerChatsRecovered
-			restore.done(stepReviewerRecovery)
 			if reconcileErr := lcStack.ReconcileRuntime(ctx); reconcileErr != nil {
 				log.Error("background agent-process reconciliation on boot failed", "err", reconcileErr)
-				sentryobs.CaptureBackground(ctx, reconcileErr, "lifecycle", "reconcile", map[string]string{"reason": "runtime"})
 			}
-			restore.done(stepRuntime)
 			if moveErr := sessMgr.MoveTerminalOrchestratorsToChat(ctx); moveErr != nil {
 				log.Warn("move terminal orchestrators to chat on boot", "err", moveErr)
 			}
-			// A restore cut short by shutdown is not a startup measurement.
-			if ctx.Err() == nil {
-				emitStartupSteps(telemetrySink, daemonStartupReconciledEvent, restore, daemonReconcileTotal)
-			}
 		}()
 		go func() {
-			defer sentryobs.RecoverBackground()
+			defer faults.RecoverBackground()
 			// The session operation gate skips reconciliation in progress, so
 			// a slow provider reconnect must not stall hibernation of others.
 			timer := time.NewTimer(chatHibernateSweepTick + 7*time.Second)
@@ -1873,7 +1813,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 			}
 		}()
 		go func() {
-			defer sentryobs.RecoverBackground()
+			defer faults.RecoverBackground()
 			// After boot reconciliation, so reattached providers are not
 			// restarted; then a change to Claude's own setting is picked up.
 			select {
@@ -1895,7 +1835,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 			}
 		}()
 		go func() {
-			defer sentryobs.RecoverBackground()
+			defer faults.RecoverBackground()
 			// Boot restore and reconciliation settle which terminated sessions
 			// are coming back before this pass looks at any of them.
 			select {
@@ -1926,7 +1866,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		resumeDone := make(chan struct{})
 		usageLimitResumeDone = resumeDone
 		go func() {
-			defer sentryobs.RecoverBackground()
+			defer faults.RecoverBackground()
 			defer close(resumeDone)
 			var sweeps sync.WaitGroup
 			defer sweeps.Wait()
@@ -1951,13 +1891,13 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 				// The service bounds overlapping scans and provider attempts. A wake
 				// must not stop the next tick discovering another session's deadline.
 				sweeps.Go(func() {
-					defer sentryobs.RecoverBackground()
+					defer faults.RecoverBackground()
 					if err := chatSvc.ResumeUsageLimitedTurns(ctx); err != nil && ctx.Err() == nil {
 						log.Warn("usage-limit auto-resume failed", "err", err)
 					}
 				})
 				sweeps.Go(func() {
-					defer sentryobs.RecoverBackground()
+					defer faults.RecoverBackground()
 					if err := chatSvc.HandoffUsageLimitedTurns(ctx); err != nil && ctx.Err() == nil {
 						log.Warn("usage-limit account handoff failed", "err", err)
 					}
@@ -1981,7 +1921,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 			}
 		}()
 		go func() {
-			defer sentryobs.RecoverBackground()
+			defer faults.RecoverBackground()
 			runVersionRefreshSweep(ctx, cfg, settingsSvc, sessMgr, systemInstall, startupReconcileDone, log)
 		}()
 	})

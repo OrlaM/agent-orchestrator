@@ -27,8 +27,7 @@ import type { Theme } from "../../../lib/theme";
 import { useTheme, useThemedStyles } from "../../../lib/ThemeProvider";
 import { useOrchestratorLauncher } from "../../../lib/useOrchestratorLauncher";
 import { useRefreshActions } from "../../../lib/useRefreshActions";
-import { useBoardFailure, useBoardFailureKind } from "../../../lib/useBoardFailure";
-import { useErrorShown } from "../../../lib/telemetry/useErrorShown";
+import { useBoardFailure } from "../../../lib/useBoardFailure";
 import { TabPageScroll } from "../../../lib/TabPageScroll";
 import { space } from "../../../lib/tokens";
 import { Button, EmptyState, ListSectionHeader } from "../../../lib/ui";
@@ -117,14 +116,9 @@ export default function ProjectsScreen() {
 	// the person's own, as the desktop lists them below its own projects.
 	const { entries: sharedEntries } = useSharedProjects();
 	const failure = useBoardFailure();
-	const failureKind = useBoardFailureKind();
 	// The same guards as the render below: nothing while unpaired or while the
 	// spinner stands in for the list.
 	const spinnerShown = (fleetLoading || cloudPending || cloudLoading) && allProjects.length === 0 && !cloudReady;
-	useErrorShown(unpaired || spinnerShown || rows.length > 0 || sharedEntries.length > 0 ? null
-		: cloudFailed ? "cloud_unavailable"
-			: fleetError && !cloud ? (hostStates.length > 1 ? "unreachable" : failureKind)
-				: null);
 
 	const openSharedProject = (entry: SharedProjectEntry) => {
 		router.push({ pathname: "/project/[id]", params: { id: entry.shared.project.id, hostId: CLOUD_HOST_ID, orgId: entry.shared.orgId } });

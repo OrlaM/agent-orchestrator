@@ -28,18 +28,15 @@ import { FirstRunOnboarding } from "../components/onboarding/FirstRunOnboarding"
 import { ProjectClickOrchestratorNotice } from "../components/ProjectClickOrchestratorNotice";
 import { ArchiveOnMergeNotice } from "../components/ArchiveOnMergeNotice";
 import { projectDefaultsConfig, readProjectDefaults, remoteProjectDefaults, type ProjectDefaults } from "../lib/project-defaults";
-import { FirstTaskFunnel } from "../components/onboarding/FirstTaskFunnel";
 import { ArchiveModalHost } from "../components/ArchiveModalHost";
 import { SidebarToastProvider } from "../components/SidebarToastSlot";
 import { GlobalToast } from "../components/GlobalToast";
 import { SettingsPane, SettingsProvider, useSettingsPage } from "../components/SettingsDialog";
-import { ShareLinkHost } from "../components/OpenShareLinkDialog";
 import { SharedArtifactLinkHost } from "../components/SharedArtifactLinkHost";
 import { KeyboardShortcutsDialog } from "../components/KeyboardShortcutsDialog";
 import { QuitConfirmDialog } from "../components/QuitConfirmDialog";
 import { chatDraftDialogCopy, flushAndGetWindowChatDraftRisks } from "../lib/chat-draft-boundary";
 import { unsavedFileQuitGuard } from "../lib/unsaved-file-guard";
-import { ExitFeedbackPrompt } from "../components/ExitFeedbackPrompt";
 import { PageTopbar } from "../components/PageTopbar";
 import { SessionTopbarProvider } from "../components/SessionTopbarPortal";
 import { OrchestratorReplacementDialog } from "../components/OrchestratorReplacementDialog";
@@ -67,7 +64,6 @@ import { scheduleIdle } from "../lib/idle";
 import { LazyChunkBoundary, LazyChunkErrorPanel } from "../components/LazyChunkBoundary";
 import { loadedSessionView, loadSessionView } from "../lib/session-view-chunk";
 import type { SessionView as LoadedSessionView } from "../components/SessionView";
-import { agentModelsQueryOptions } from "../hooks/useAgentModelsQuery";
 import { useDaemonStatus } from "../hooks/useDaemonStatus";
 import { useOpenShellTerminal } from "../hooks/useShellTerminals";
 import { useDocumentFlag } from "../hooks/useElementFlag";
@@ -83,13 +79,8 @@ import { cachedCloudBillingMode } from "../lib/cloud-offering";
 import { resolveCssColorToHex } from "../lib/css-color";
 import { refreshDaemonStatus } from "../lib/daemon-status";
 import { usesPreviewWorkspaceData } from "../lib/preview-mode";
-import { addRendererExceptionStep, captureRendererEvent, captureRendererException } from "../lib/telemetry";
-import { captureProjectAddFailed } from "../lib/project-lifecycle-telemetry";
-import { noteUpgradeSource } from "../lib/cloud-telemetry";
-import { reportOnboardingProjectAdded } from "../lib/onboarding-telemetry";
 import { ShellProvider } from "../lib/shell-context";
 import { restartProjectOrchestrator } from "../lib/restart-orchestrator";
-import { captureOrchestratorReplacementFailure } from "../lib/orchestrator-replacement-telemetry";
 import { applyDocumentTheme, applyDocumentThemeStyle } from "../lib/theme";
 import { applyPointerCursor } from "../lib/pointer-cursor";
 import { applyWindowTranslucency, useWindowTranslucencyRestartRequired } from "../lib/window-translucency";
@@ -132,7 +123,6 @@ import { buildSidebarSessionOrder, orderedSidebarProjects, sessionWantsAttention
 import { useSidebarOrderStore } from "../stores/sidebar-order-store";
 import { useAppMenuAvailable } from "../hooks/useAppMenuCommand";
 import { onDedicatedShortcut, useAppShortcut } from "../hooks/useAppShortcut";
-import { uiUsage } from "../lib/ui-usage-telemetry";
 
 const SHELL_LOADER_STALE_MS = 2_000;
 // The agent update notice checks every installed harness, and on a daemon that
@@ -231,7 +221,6 @@ function ShellLayoutWithSettings() {
 		<SettingsProvider useRoutedProjectIsCloud={useRoutedProjectIsCloud}>
 			<MemoShellLayout />
 			{/* Outside ShellLayout, so an open prompt survives the startup readiness swap. */}
-			<ExitFeedbackPrompt />
 			{/* Outside ShellLayout, so links it holds survive every route and the
 			    startup loader that replaces the shell while the daemon restarts. */}
 			<SharedArtifactLinkHost />
@@ -255,13 +244,8 @@ function ShellOutlet({ startingChat }: { startingChat: ReactNode }) {
 				{startingChat}
 			</div>
 			<SettingsPane />
-			<ShareLinkHost />
 		</>
 	);
-}
-
-function captureSessionViewCrash(error: Error) {
-	void captureRendererException(error, { source: "react-error-boundary", operation: "session_view" });
 }
 
 /**
@@ -294,7 +278,7 @@ function LocalSessionHost() {
 	);
 	if (!sessionId) return null;
 	return (
-		<CatchBoundary errorComponent={LazyChunkErrorPanel} getResetKey={() => sessionId} onCatch={captureSessionViewCrash}>
+		<CatchBoundary errorComponent={LazyChunkErrorPanel} getResetKey={() => sessionId}>
 			<Suspense fallback={null}>{view}</Suspense>
 		</CatchBoundary>
 	);
@@ -714,34 +698,7 @@ function ShellLayout() {
 		: undefined;
 	// Counts a switch to another session and where it started (sidebar, tab, Cmd+K…).
 	useEffect(() => {
-		if (scopedSession?.id) uiUsage.sessionViewed(sessionUiKey(scopedSession.id, routeParams.hostId));
 	}, [routeParams.hostId, scopedSession?.id]);
-	// Warms the New Task composer's model-catalog cache while the user is just
-	// looking at the project, so the picker never shows a loading flash the
-	// first time they actually open the dialog.
-	useEffect(() => {
-		if (!scopedProjectId || scopedProjectId === STANDALONE_WORKSPACE_ID) return;
-		const projectQueryKey = ["project", scopedProjectId];
-		void queryClient
-			.prefetchQuery({
-				queryKey: projectQueryKey,
-				queryFn: async () => {
-					const { data, error: apiError } = await apiClient.GET("/api/v1/projects/{id}", {
-						params: { path: { id: scopedProjectId } },
-					});
-					if (apiError) throw apiErrorException(apiError);
-					if (data?.status !== "ok") throw new Error("Project config unavailable");
-					return data.project as components["schemas"]["Project"];
-				},
-			})
-			.then(() => {
-				const project = queryClient.getQueryData<components["schemas"]["Project"]>(projectQueryKey);
-				const defaultWorkerAgent = project?.config?.worker?.agent || project?.agent || "";
-				if (defaultWorkerAgent) {
-					void queryClient.prefetchQuery(agentModelsQueryOptions(defaultWorkerAgent, ""));
-				}
-			});
-	}, [queryClient, scopedProjectId]);
 	// Home is the New session page with its recents.
 	const isHomeRoute = routeKind === "home";
 	// The new chat page is a session that does not exist yet, so it takes the
@@ -857,7 +814,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 		async (
 			workspace: WorkspaceSummary,
 			input: CreateProjectConfigInput,
-			source: "project_add" | "project_clone",
 		) => {
 		// Safety: a hung spawn must never wedge the board behind the
 		// provisioning gate. If it outlives this budget, release the gate and
@@ -892,10 +848,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 					: `Failed to spawn orchestrator (${spawnResponse.status})`;
 				throw new Error(message);
 			}
-			void captureRendererEvent("ao.orchestrators.spawned", {
-				project_id: workspace.id,
-				source,
-			});
 			const sessionId = spawnData.session.id;
 			// Publish before navigating so Chat does not wait for a list refresh.
 			await queryClient.cancelQueries({ queryKey: workspaceQueryKey });
@@ -923,10 +875,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 		} catch (spawnError) {
 			window.clearTimeout(provisioningGuard);
 			setProjectProvisioning(workspace.id, false);
-			void captureRendererEvent("ao.orchestrators.spawn_failed", {
-				project_id: workspace.id,
-				source,
-			});
 			const message = spawnError instanceof Error ? spawnError.message : "Could not start orchestrator";
 			const startupMessage = `Project added, but orchestrator did not start: ${message}`;
 			setOrchestratorStartupError(workspace.id, startupMessage);
@@ -939,9 +887,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 		async (
 			project: components["schemas"]["Project"],
 			input: CreateProjectConfigInput,
-			source: "project_add" | "project_clone",
-			// The onboarding tour's project source; a prepared clone is added as a project but came from a clone.
-			onboardingSource: "clone" | "local_folder" = source === "project_add" ? "local_folder" : "clone",
 		) => {
 			const workspace: WorkspaceSummary = {
 				id: project.id,
@@ -953,8 +898,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 				orchestratorAgent: input.orchestratorAgent as WorkspaceSummary["orchestratorAgent"],
 				sessions: [],
 			};
-			void captureRendererEvent(source === "project_add" ? "ao.projects.added" : "ao.renderer.project_clone_succeeded", { project_id: workspace.id });
-			reportOnboardingProjectAdded(onboardingSource, workspace.id);
 			// A pre-create list request must not erase the newly registered project.
 			await queryClient.cancelQueries({ queryKey: workspaceQueryKey });
 			// Ids come from the folder name: a folder removed and added again is the same id.
@@ -964,7 +907,7 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 			setOrchestratorStartupError(workspace.id, null);
 			setProjectProvisioning(workspace.id, true);
 			await navigate({ to: "/projects/$projectId", params: { projectId: workspace.id } });
-			void provisionOrchestrator(workspace, input, source);
+			void provisionOrchestrator(workspace, input);
 		},
 		[navigate, provisionOrchestrator, queryClient, setOrchestratorStartupError, setProjectProvisioning, updateWorkspaces],
 	);
@@ -979,18 +922,8 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 			asWorkspace?: boolean;
 			clonePreparationId?: string;
 		}) => {
-			void addRendererExceptionStep("Project add requested", {
-				source: "project-add",
-				operation: "project_add",
-				surface: "project_board",
-			});
-			const reportFailure = (code: string | undefined) => captureProjectAddFailed(
-				(event, properties) => { void captureRendererEvent(event, properties); },
-				code,
-			);
 			const status = await refreshDaemonStatus();
 			if (status.state !== "ready" || !status.port) {
-				reportFailure("DAEMON_NOT_READY");
 				throw new AoError("DAEMON_NOT_READY", status.message || "Daemon is not ready.");
 			}
 			const { data, error } = await apiClient.POST("/api/v1/projects", {
@@ -1001,7 +934,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 					config: createProjectConfig(input, readProjectDefaults()),
 				},
 			}).catch((requestError: unknown) => {
-				reportFailure("REQUEST_FAILED");
 				throw requestError;
 			});
 			if (error) {
@@ -1038,13 +970,12 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 					if (registeredWorkspace) {
 						if (input.clonePreparationId) {
 							// The clone registered before its response was lost: still a clone for the tour.
-							reportOnboardingProjectAdded("clone", registeredWorkspace.id);
 							setOrchestratorStartupError(registeredWorkspace.id, null);
 							setProjectProvisioning(registeredWorkspace.id, true);
 							await navigate({ to: "/projects/$projectId", params: { projectId: registeredWorkspace.id } });
 							// Registration may have committed before its response was lost.
 							// The daemon reuses an active orchestrator under its project lock.
-							void provisionOrchestrator(registeredWorkspace, input, "project_add");
+							void provisionOrchestrator(registeredWorkspace, input);
 							return;
 						}
 						showGlobalToast("Project already added", "Opened the registered project for this folder.");
@@ -1052,19 +983,12 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 						return;
 					}
 				}
-				reportFailure(failure.code);
-				void captureRendererException(failure, {
-					source: "project-add",
-					operation: "project_add",
-					surface: "project_board",
-				});
 				throw failure;
 			}
 			if (!data?.project) {
-				reportFailure("NO_PROJECT");
 				throw new Error("Project creation returned no project");
 			}
-			await completeProjectCreation(data.project, input, "project_add", input.clonePreparationId ? "clone" : "local_folder");
+			await completeProjectCreation(data.project, input);
 		},
 		[completeProjectCreation, navigate, provisionOrchestrator, queryClient, setOrchestratorStartupError, setProjectProvisioning, showGlobalToast],
 	);
@@ -1079,17 +1003,8 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 			trackerIntake?: components["schemas"]["TrackerIntakeConfig"];
 			signal?: AbortSignal;
 		}) => {
-			void addRendererExceptionStep("Project clone requested", {
-				source: "project-clone",
-				operation: "project_clone",
-				surface: "project_board",
-			});
-			const reportFailure = (code: string | undefined) => {
-				void captureRendererEvent("ao.projects.clone_failed", { error_code: code || "unknown" });
-			};
 			const status = await refreshDaemonStatus();
 			if (status.state !== "ready" || !status.port) {
-				reportFailure("DAEMON_NOT_READY");
 				throw new Error(status.message || "Daemon is not ready.");
 			}
 			const { data, error } = await apiClient.POST("/api/v1/projects/clone", {
@@ -1101,7 +1016,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 				},
 			}).catch((requestError: unknown) => {
 				// A clone the user cancelled is not a failure.
-				if (!input.signal?.aborted) reportFailure("REQUEST_FAILED");
 				throw requestError;
 			});
 			if (error) {
@@ -1113,19 +1027,12 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 				failure.code = apiErrorCode(error);
 				failure.details = apiErrorDetails(error);
 				failure.requestId = apiErrorRequestId(error);
-				reportFailure(failure.code);
-				void captureRendererException(failure, {
-					source: "project-clone",
-					operation: "project_clone",
-					surface: "project_board",
-				});
 				throw failure;
 			}
 			if (!data?.project) {
-				reportFailure("NO_PROJECT");
 				throw new Error("Project clone returned no project");
 			}
-			await completeProjectCreation(data.project, input, "project_clone");
+			await completeProjectCreation(data.project, input);
 		},
 		[completeProjectCreation],
 	);
@@ -1281,9 +1188,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 				setOrchestratorReplacementError,
 				mode,
 				approvalMode,
-				onError: (error) => {
-					captureOrchestratorReplacementFailure(error, projectId);
-				},
 			});
 		},
 		[navigate, queryClient, setOrchestratorReplacementError, setProjectRestarting],
@@ -1596,7 +1500,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 	useEffect(
 		() => aoBridge.app.onOpenSettingsShortcut((section) => {
 			const billing = section === "billing" && cachedCloudBillingMode(queryClient) === "self_serve";
-			if (billing) noteUpgradeSource("checkout_return");
 			useUiStore.getState().openGlobalSettings(billing ? "billing" : undefined);
 		}),
 		[queryClient],
@@ -1890,7 +1793,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 				{shellReady ? (<>
 				<ProjectClickOrchestratorNotice />
 				<ArchiveOnMergeNotice />
-				<FirstTaskFunnel />
 				<ArchiveModalHost />
 				<GlobalToast />
 				{onboardingCoversShell ? null : <RestartToUpdateDialog />}

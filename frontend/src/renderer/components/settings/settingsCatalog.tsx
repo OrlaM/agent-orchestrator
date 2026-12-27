@@ -1,18 +1,15 @@
 import { BrowserIcon, type AppIcon } from "../icons";
-import { Activity, Bell, Bot, CircleHelp, Cpu, CreditCard, Keyboard, Mic, KeyRound, Lock, MousePointerClick, Plug, RefreshCw, Server, Settings2, Smartphone, Users } from "@/components/app-icons";
+import { Activity, Bell, Bot, CircleHelp, Keyboard, Mic, MousePointerClick, Plug, Server, Settings2, Smartphone } from "@/components/app-icons";
 import { lazy, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import type { GlobalSettingsSection, HarnessDiagnosticsRequest } from "../../stores/ui-store";
-import { ApiKeysSection } from "./ApiKeysSection";
-import { BillingSection } from "./BillingSection";
 import { BrowserChromeSection } from "./BrowserChromeSection";
 import { BrowserDownloadsSection } from "./BrowserDownloadsSection";
 import { BrowserPasswordsSection } from "./BrowserPasswordsSection";
 import { BrowserProfilesSection } from "./BrowserProfilesSection";
+import { RemoteHostsSettings } from "./RemoteHostsSettings";
 import { OtherComputersSection } from "./OtherComputersSection";
-import { CoderSettingsSection } from "./CoderSettingsSection";
 import { DictationSection } from "./DictationSection";
-import { ComputeSettingsSection } from "./ComputeSettingsSection";
 import { ComputerUseSection } from "./ComputerUseSection";
 import { ConnectMobileContent } from "./ConnectMobileContent";
 import { ConnectorsSection } from "./ConnectorsSection";
@@ -23,21 +20,14 @@ import { MobileDevicesSection } from "./MobileDevicesSection";
 import { UseTailscaleSection } from "./UseTailscaleSection";
 import { NotificationsSection } from "./NotificationsSection";
 import { ReportProblemContent } from "./ReportProblemContent";
-import { PersonalSecretsSection } from "./PersonalSecretsSection";
 import { SettingsSection } from "./SettingsSection";
 import { teamsUnavailable } from "../../hooks/useTeams";
-import { TeamsSection } from "./TeamsSection";
 
 /** The memory window's own blocks, loaded only when the page is opened: it
  * samples the machine every two seconds while it is on screen. */
 const MemoryDiagnostics = lazy(async () => {
 	const module = await import("../SessionMemoryPanel");
 	return { default: module.MemoryDiagnostics };
-});
-
-const UpdatesSection = lazy(async () => {
-	const module = await import("./UpdatesSection");
-	return { default: module.UpdatesSection };
 });
 
 /** What Settings › Teams offers; see `teams` below. */
@@ -131,43 +121,12 @@ const globalSettingsCatalog: SettingsCatalogItem[] = [
 		render: (_t, titleHidden) => <ConnectorsSection titleHidden={titleHidden} />,
 	},
 	{
-		id: "teams",
-		icon: Users,
-		label: (t) => t("settings.teams"),
-		// Teams share cloud sessions and projects, so they need AO Cloud and an
-		// org that can share, like the Share button.
-		visible: ({ cloudEnabled, teams }) => cloudEnabled && (teams === "manage" || teams === "member"),
-		pageOnly: true,
-		render: (_t, titleHidden, { teams }) => <TeamsSection titleHidden={titleHidden} manage={teams === "manage"} />,
-	},
-	{
 		id: "notifications",
 		icon: Bell,
 		label: (t) => t("settings.notifications"),
 		// Always listed: this computer's notifications live here. The mention
 		// switches join them once a control plane with mentions answered.
 		render: (_t, titleHidden) => <NotificationsSection titleHidden={titleHidden} />,
-	},
-	{
-		id: "apiKeys",
-		icon: KeyRound,
-		label: (t) => t("settings.apiKeys.title"),
-		visible: ({ cloudEnabled, apiKeys, developerMode }) => cloudEnabled && apiKeys === true && developerMode === true,
-		render: (_t, titleHidden) => <ApiKeysSection titleHidden={titleHidden} />,
-	},
-	{
-		id: "secrets",
-		icon: Lock,
-		label: (t) => t("settings.secrets.title"),
-		visible: ({ cloudEnabled, secrets }) => cloudEnabled && secrets === true,
-		render: (_t, titleHidden) => <PersonalSecretsSection titleHidden={titleHidden} />,
-	},
-	{
-		id: "billing",
-		icon: CreditCard,
-		label: (t) => t("settings.billing.navLabel"),
-		visible: ({ cloudEnabled, selfServeBilling, signedOut }) => cloudEnabled && (selfServeBilling || signedOut === true),
-		render: (_t, titleHidden, { singlePage }) => <BillingSection titleHidden={titleHidden || Boolean(singlePage)} />,
 	},
 	{
 		id: "browserProfiles",
@@ -190,19 +149,10 @@ const globalSettingsCatalog: SettingsCatalogItem[] = [
 		render: (_t, titleHidden) => <ComputerUseSection titleHidden={titleHidden} />,
 	},
 	{
-		id: "coder",
+		id: "remoteHosts",
 		icon: Server,
-		label: (t) => t("settings.coder.navLabel"),
-		visible: ({ cloudEnabled, customCoder }) => cloudEnabled && customCoder,
-		render: (_t, titleHidden, { singlePage }) => <CoderSettingsSection titleHidden={titleHidden || Boolean(singlePage)} />,
-	},
-	{
-		id: "compute",
-		icon: Cpu,
-		label: (t) => t("settings.compute.navLabel"),
-		visible: ({ cloudEnabled, byoCompute }) => cloudEnabled && byoCompute === true,
-		// Its section heading (Connections) is not the page title, so it shows on its own page too.
-		render: (_t, titleHidden) => <ComputeSettingsSection titleHidden={titleHidden} />,
+		label: (t) => t("settings.remoteHosts"),
+		render: (_t, titleHidden) => <RemoteHostsSettings titleHidden={titleHidden} />,
 	},
 	{
 		id: "mobile",
@@ -243,12 +193,6 @@ const globalSettingsCatalog: SettingsCatalogItem[] = [
 				<MemoryDiagnostics />
 			</SettingsSection>
 		),
-	},
-	{
-		id: "updates",
-		icon: RefreshCw,
-		label: (t) => t("settings.updates"),
-		render: (_t, titleHidden) => <UpdatesSection titleHidden={titleHidden} />,
 	},
 	{
 		id: "help",

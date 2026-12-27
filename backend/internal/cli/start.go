@@ -82,12 +82,8 @@ func newStartCommand(ctx *commandContext) *cobra.Command {
 	opts := startOptions{}
 	cmd := &cobra.Command{
 		Use:   "start",
-		Short: "Fetch (if needed) and open the Orchestrator desktop app",
-		Long: "Fetch (if needed) and open the Orchestrator desktop app.\n\n" +
-			"The desktop app now owns the daemon, state, and updates. `ao start` no\n" +
-			"longer runs a daemon: it resolves the installed app (or downloads the\n" +
-			"latest release), opens it, and exits.",
-		Args: noArgs,
+		Short: "Open the installed Orchestrator desktop app",
+		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return ctx.runStart(cmd.Context(), cmd, opts)
 		},
@@ -97,9 +93,6 @@ func newStartCommand(ctx *commandContext) *cobra.Command {
 	return cmd
 }
 
-// runStart implements the spec §6.1 algorithm: resolve the installed app, fetch
-// it if absent, open it, then print the deprecation notice. It never blocks or
-// supervises the launched app.
 func (c *commandContext) runStart(ctx context.Context, cmd *cobra.Command, opts startOptions) error {
 	out := cmd.OutOrStdout()
 	res := startResult{}
@@ -107,15 +100,8 @@ func (c *commandContext) runStart(ctx context.Context, cmd *cobra.Command, opts 
 	appPath := c.resolveApp()
 	res.Resolved = appPath != ""
 
-	var err error
 	if appPath == "" {
-		// Progress for the fetch path goes to stderr so stdout stays pure JSON
-		// under --json. The resolve-and-launch fast path above stays quiet.
-		appPath, err = c.fetchApp(ctx, cmd.ErrOrStderr())
-		if err != nil {
-			return err
-		}
-		res.Fetched = true
+		return fmt.Errorf("desktop app not found: build and install this fork before running ao start")
 	}
 	res.AppPath = appPath
 
@@ -934,12 +920,12 @@ func (c *commandContext) printDeprecationNotice(w io.Writer, kind string) {
 	switch kind {
 	case "npm":
 		_, _ = fmt.Fprint(w, "Agent Orchestrator is now a desktop app, and the npm `ao` is just its launcher.\n"+
-			"The app is distributed from the website and GitHub Releases; it owns the daemon and updates itself.\n"+
-			"You can keep running `ao start` to fetch (if needed) and open it.\n")
+			"The app owns the daemon.\n"+
+			"Use an installed build from this fork.\n")
 	case "app":
-		_, _ = fmt.Fprint(w, "Opened the Orchestrator desktop app. It runs the daemon this `ao` talks to and updates itself.\n")
+		_, _ = fmt.Fprint(w, "Opened the Orchestrator desktop app. It runs the daemon this `ao` talks to.\n")
 	default:
-		_, _ = fmt.Fprint(w, "Opened the Orchestrator desktop app. It runs the daemon the `ao` CLI talks to and updates itself.\n")
+		_, _ = fmt.Fprint(w, "Opened the Orchestrator desktop app. It runs the daemon the `ao` CLI talks to.\n")
 	}
 }
 

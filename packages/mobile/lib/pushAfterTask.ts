@@ -1,8 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Alert } from "react-native";
 import { askForPushPermission, shouldOfferPushPrompt } from "./push";
-import { MOBILE_EVENTS } from "./telemetry/events";
-import { mobileTelemetry } from "./telemetry/runtime";
 
 // Once per install: a reinstall forgets the OS answer too, so it may ask again.
 export const ASKED_AFTER_TASK_KEY = "ao.push.askedAfterTask";
@@ -45,7 +43,6 @@ async function ask(): Promise<void> {
 		);
 	});
 	const granted = choice === "allow" ? await askForPushPermission().catch(() => false) : false;
-	mobileTelemetry()?.capture(MOBILE_EVENTS.pushPromptAnswered, { choice, granted, from: "first_task" });
 }
 
 function delay(ms: number): Promise<void> {

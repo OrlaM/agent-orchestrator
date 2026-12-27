@@ -65,7 +65,7 @@ export function describePushToggle(status: PushStatus | null, server: ServerTarg
 		return {
 			value: false,
 			disabled: true,
-			footer: "Pair a machine first — notifications turn on once connected.",
+			footer: "Pair a machine first, then enable notifications for it here.",
 			blocked: false,
 		};
 	}
@@ -89,14 +89,14 @@ export function describePushToggle(status: PushStatus | null, server: ServerTarg
 		return {
 			value: false,
 			disabled: false,
-			footer: "This phone isn't registered with the selected machine yet.",
+			footer: "This phone isn't registered with this machine. Enabling alerts sends notification content through Expo.",
 			blocked: false,
 		};
 	}
 	return {
 		value: false,
 		disabled: false,
-		footer: "Turn on alerts for agents that need input and PR updates.",
+		footer: "Enabling alerts sends agent and PR notification content through Expo.",
 		blocked: false,
 	};
 }

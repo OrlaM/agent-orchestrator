@@ -2,7 +2,7 @@ import * as Application from "expo-application";
 import * as Clipboard from "expo-clipboard";
 import * as Device from "expo-device";
 import Constants from "expo-constants";
-import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import * as Updates from "expo-updates";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { Alert, Linking, Platform, StyleSheet, View } from "react-native";
@@ -18,7 +18,6 @@ import { environmentStatus } from "../../lib/environmentView";
 import { useExperimentsState } from "../../lib/experiments/store";
 import { haptics } from "../../lib/haptics";
 import { activeHost, loadHosts, type Host as PairedHost } from "../../lib/hosts";
-import { checkStore, openOrStartUpdate } from "../../lib/inAppUpdates";
 import { MachineRow, machineStatusTone } from "../../lib/MachineRow";
 import { canRepairWithQr } from "../../lib/machineRecovery";
 import { machineRouteParams } from "../../lib/machineRoute";
@@ -40,25 +39,10 @@ import { Spinner } from "../../lib/Spinner";
 import { StackRootBack } from "../../lib/StackRootBack";
 import { tunnelMayHaveRotated } from "../../lib/staleTunnel";
 import { useApp } from "../../lib/store";
-import {
-	describeSoftwareUpdateRow,
-	describeStoreRow,
-	floorSignal,
-	floorTarget,
-	storeRowResult,
-	tierOf,
-	type StoreCheck,
-	type StoreRowResult,
-} from "../../lib/storeUpdate";
-import { promptStoreUpdate } from "../../lib/storeUpdatePrompt";
 import { useTheme, useThemeState } from "../../lib/ThemeProvider";
 import { preferenceLabel, type ThemePreference } from "../../lib/themePreference";
 import { ToastHost, type ToastController } from "../../lib/Toast";
-import { checkAndDownload, describeUpdateRow, type UpdateOutcome } from "../../lib/updates";
-import { applyUpdate } from "../../lib/updateScreenState";
-import { reloadIntoUpdate } from "../../lib/updateResumeStore";
 import { useToast } from "../../lib/useToast";
-import { VERSION_FLOOR } from "../../lib/versionFloor";
 import { getThemeDefinition } from "../../../shared/theme/palettes";
 
 // Light / Dark / System, in the desktop app's order and wording.
@@ -182,10 +166,6 @@ export default function SettingsScreen() {
 					<ColorThemeRow />
 					{notificationsRow}
 					<ExperimentalRow />
-				</SettingsSection>
-
-				<SettingsSection title="Updates">
-					<SoftwareUpdateRow />
 				</SettingsSection>
 
 				<SettingsSection title="Support" footer={`Orchestrator ${formatVersionLine(buildInfo())}`}>
@@ -336,88 +316,6 @@ function useNotificationsRow(): ReactElement | null {
 			disabled={toggle.disabled || pending !== null}
 			onValueChange={(next) => { void onToggle(next); }}
 			testID="settings-notifications"
-		/>
-	);
-}
-
-function SoftwareUpdateRow() {
-	const { isUpdatePending, isChecking, isDownloading } = Updates.useUpdates();
-	const [otaManual, setOtaManual] = useState<UpdateOutcome | null>(null);
-	const [manualBusy, setManualBusy] = useState(false);
-	const [storeChecking, setStoreChecking] = useState(false);
-	const [storeLast, setStoreLast] = useState<StoreRowResult | null>(null);
-	const [storeCheck, setStoreCheck] = useState<StoreCheck | null>(null);
-
-	const ota = describeUpdateRow({
-		enabled: Updates.isEnabled,
-		pending: isUpdatePending,
-		phase: isDownloading ? "downloading" : isChecking || manualBusy ? "checking" : "idle",
-		lastManual: otaManual,
-	});
-	const store = describeStoreRow({ enabled: !__DEV__, checking: storeChecking, last: storeLast });
-	const row = describeSoftwareUpdateRow({ ota, store });
-
-	// The same alert the launch check raises. Not now only closes it here: the
-	// launch nudge's snooze counts prompts nobody asked for, and this one was.
-	function presentStorePrompt(check: StoreCheck | null) {
-		const confirmed = check?.updateAvailable === true;
-		promptStoreUpdate({
-			version: confirmed && Platform.OS === "ios" ? check?.storeVersion : floorTarget(VERSION_FLOOR),
-			storeConfirmed: confirmed,
-			onUpdate: () => { void openOrStartUpdate(check); },
-		});
-	}
-
-	async function onPress() {
-		if (row.action === "store") {
-			presentStorePrompt(storeCheck);
-			return;
-		}
-		if (row.action === "restart") {
-			try { await applyUpdate({ reloadAsync: reloadIntoUpdate }); } catch (error) { console.warn("[updates] reload failed", error); }
-			return;
-		}
-		if (row.action !== "check") return;
-
-		setManualBusy(Updates.isEnabled);
-		setStoreChecking(!__DEV__);
-		setOtaManual(null);
-		setStoreLast(null);
-		try {
-			const [otaResult, nativeResult] = await Promise.all([
-				checkAndDownload(Updates),
-				__DEV__ ? Promise.resolve<StoreCheck | null>(null) : checkStore(),
-			]);
-			setOtaManual(otaResult);
-			if (!__DEV__) {
-				setStoreCheck(nativeResult);
-				const floor = floorSignal(Application.nativeApplicationVersion, VERSION_FLOOR);
-				const nativeOutcome = storeRowResult(nativeResult, tierOf(nativeResult, Platform.OS, floor));
-				setStoreLast(nativeOutcome);
-				if (nativeOutcome.kind === "available") presentStorePrompt(nativeResult);
-				else if (nativeOutcome.kind === "error" || otaResult.kind === "error") haptics.error();
-				else haptics.success();
-			} else if (otaResult.kind === "error") haptics.error();
-			else haptics.success();
-		} finally {
-			setManualBusy(false);
-			setStoreChecking(false);
-		}
-	}
-
-	// With nothing to do ("Automatic", or a check already running) it reads as
-	// a plain value rather than a dimmed button.
-	if (row.action === null) {
-		return <SettingsValueRow icon="update" label="Software update" value={row.busy ? undefined : row.value} tone={row.tone} loading={row.busy} testID="settings-software-update" />;
-	}
-	return (
-		<SettingsButtonRow
-			icon="update"
-			label="Software update"
-			value={row.value}
-			tone={row.tone}
-			onPress={() => { void onPress(); }}
-			testID="settings-software-update"
 		/>
 	);
 }

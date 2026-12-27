@@ -7,8 +7,7 @@ import { resetWorkerListOptionsForTests } from "../lib/worker-list-options";
 import type { PullRequestFacts, WorkspaceSession } from "../types/workspace";
 import { TooltipProvider } from "./ui/tooltip";
 
-const { captureRendererEvent, navigate, childrenQuery, killMutate, sendMutate } = vi.hoisted(() => ({
-	captureRendererEvent: vi.fn(),
+const { navigate, childrenQuery, killMutate, sendMutate } = vi.hoisted(() => ({
 	navigate: vi.fn(),
 	childrenQuery: {
 		data: undefined as OrchestratorChildView[] | undefined,
@@ -19,7 +18,6 @@ const { captureRendererEvent, navigate, childrenQuery, killMutate, sendMutate } 
 	sendMutate: vi.fn(),
 }));
 
-vi.mock("../lib/telemetry", () => ({ captureRendererEvent }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
 vi.mock("../hooks/useOrchestratorChildren", async (importOriginal) => ({
 	...(await importOriginal<object>()),
@@ -75,7 +73,6 @@ const row = (name: RegExp | string) => screen.getByRole("button", { name });
 
 describe("OrchestratorChildrenSection", () => {
 	beforeEach(() => {
-		captureRendererEvent.mockClear();
 		navigate.mockClear();
 		killMutate.mockReset();
 		sendMutate.mockReset();
@@ -174,7 +171,7 @@ describe("OrchestratorChildrenSection", () => {
 		expect(screen.getByRole("link", { name: "acme/app pull request #42, open, CI passing" })).toHaveTextContent(/^#42$/);
 	});
 
-	test("row click navigates to the worker and reports telemetry", async () => {
+	test("row click navigates to the worker", async () => {
 		childrenQuery.data = [childView({})];
 		renderSection();
 		await userEvent.click(screen.getByText("Fix CI"));
@@ -182,16 +179,8 @@ describe("OrchestratorChildrenSection", () => {
 			to: "/projects/$projectId/sessions/$sessionId",
 			params: { projectId: "project-1", sessionId: "child-1" },
 		});
-		expect(captureRendererEvent).toHaveBeenCalledWith("ao.renderer.cloud_worker_opened", { has_pr: false });
 	});
 
-	test("reports the workers-viewed event once with the count", () => {
-		childrenQuery.data = [childView({}), childView({ id: "child-2" })];
-		const { rerender } = renderSection();
-		rerender(<TooltipProvider><OrchestratorChildrenSection session={session} /></TooltipProvider>);
-		const viewed = captureRendererEvent.mock.calls.filter((c) => c[0] === "ao.renderer.cloud_workers_viewed");
-		expect(viewed).toEqual([["ao.renderer.cloud_workers_viewed", { worker_count: 2 }]]);
-	});
 
 	test("kill asks for confirmation before deleting the worker", async () => {
 		const user = userEvent.setup();

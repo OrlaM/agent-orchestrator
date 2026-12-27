@@ -1,6 +1,3 @@
-import { uiUsage } from "../lib/ui-usage-telemetry";
-import * as telemetry from "../lib/telemetry";
-import { toastMessageKey } from "../lib/toast-message-key";
 import type { ToastArt } from "../components/ui/toast-art";
 import { create } from "zustand";
 import { aoBridge } from "../lib/bridge";
@@ -367,7 +364,6 @@ export type UiState = {
 	developerMode: boolean;
 	/** Experimental: connect to AO daemons on other machines. Default off. */
 	remoteHosts: boolean;
-	autoUpdateRemoteHosts: boolean;
 	/** Memory and CPU monitoring (card chips, memory light, Diagnostics page). Only takes effect in Developer mode. Default off. */
 	diagnostics: boolean;
 	/** Voice dictation in the chat composer and Settings; off is the kill switch. Default on. */
@@ -470,8 +466,6 @@ export type UiState = {
 	/** Opens the sidebar's clone flow for another computer with the repository filled in. */
 	cloneElsewhereRequest: { hostId: string; remoteUrl: string; nonce: number } | null;
 	requestCloneElsewhere: (hostId: string, remoteUrl: string) => void;
-	/** Bumped by requestCreateCloudProject; the sidebar's Add Project flow starts on Cloud. */
-	createCloudProjectNonce: number;
 	// Transient "a folder was dropped onto the app window — open the
 	// create-project flow for this path" signal, mirroring newTaskRequest: the
 	// nonce always bumps so dropping the same folder twice in a row still
@@ -503,7 +497,6 @@ export type UiState = {
 	setThemeStyle: (style: ThemeStyle) => void;
 	setDeveloperMode: (enabled: boolean) => void;
 	setRemoteHosts: (enabled: boolean) => void;
-	setAutoUpdateRemoteHosts: (enabled: boolean) => void;
 	setDiagnostics: (enabled: boolean) => void;
 	setDictation: (enabled: boolean) => void;
 	setSplitPanes: (enabled: boolean) => void;
@@ -630,7 +623,6 @@ export type UiState = {
 	clearChatMessageFocusRequest: (nonce: number) => void;
 	requestCreateProject: () => void;
 	/** Opens Add Project on its Cloud step (Try Cloud): sign-in and the first Cloud project are part of that flow. */
-	requestCreateCloudProject: () => void;
 	requestCreateProjectFromPath: (path: string) => void;
 	/** The create-project flow took this drop, so a later mount does not replay it. */
 	consumeFolderDropRequest: (nonce: number) => void;
@@ -650,7 +642,6 @@ export type OrchestratorReplacementFailure = {
 const sidebarStorageKey = "ao.sidebar.open";
 const quickDetailsStorageKey = "ao.quickDetails.open";
 const remoteHostsStorageKey = "ao.remoteHosts";
-const autoUpdateRemoteHostsStorageKey = "ao.autoUpdateRemoteHosts";
 const diagnosticsStorageKey = "ao.diagnostics";
 const dictationStorageKey = "ao.dictation";
 const splitPanesStorageKey = "ao.splitPanes";
@@ -712,7 +703,7 @@ function initialTerminalCopyOnSelect() {
 }
 
 function initialProjectAvatars() {
-	return getLocalStorage()?.getItem(projectAvatarsStorageKey) !== "false";
+	return getLocalStorage()?.getItem(projectAvatarsStorageKey) === "true";
 }
 
 function initialChatSendKeyMode(): ChatSendKeyMode {
@@ -891,7 +882,6 @@ export const useUiStore = create<UiState>((set, get) => ({
 	themeStyle: initialThemeStyle,
 	developerMode: initialDeveloperModeValue,
 	remoteHosts: initialRemoteHosts(),
-	autoUpdateRemoteHosts: getLocalStorage()?.getItem(autoUpdateRemoteHostsStorageKey) === "true",
 	diagnostics: initialDiagnostics(),
 	dictation: getLocalStorage()?.getItem(dictationStorageKey) !== "false",
 	splitPanes: getLocalStorage()?.getItem(splitPanesStorageKey) === "true",
@@ -944,8 +934,7 @@ export const useUiStore = create<UiState>((set, get) => ({
 	createProjectNonce: 0,
 	cloneElsewhereRequest: null,
 	requestCloneElsewhere: (hostId, remoteUrl) =>
-		set((state) => ({ cloneElsewhereRequest: { hostId, remoteUrl, nonce: Math.max(state.cloneElsewhereRequest?.nonce ?? 0, state.createCloudProjectNonce) + 1 } })),
-	createCloudProjectNonce: 0,
+		set((state) => ({ cloneElsewhereRequest: { hostId, remoteUrl, nonce: (state.cloneElsewhereRequest?.nonce ?? 0) + 1 } })),
 	folderDropRequest: null,
 	folderDropHandledNonce: 0,
 	newShellTerminalNonce: 0,
@@ -1048,10 +1037,6 @@ export const useUiStore = create<UiState>((set, get) => ({
 		getLocalStorage()?.setItem(remoteHostsStorageKey, String(remoteHosts));
 		set({ remoteHosts });
 	},
-	setAutoUpdateRemoteHosts: (autoUpdateRemoteHosts) => {
-		getLocalStorage()?.setItem(autoUpdateRemoteHostsStorageKey, String(autoUpdateRemoteHosts));
-		set({ autoUpdateRemoteHosts });
-	},
 	setDiagnostics: (diagnostics) => {
 		getLocalStorage()?.setItem(diagnosticsStorageKey, String(diagnostics));
 		set({ diagnostics });
@@ -1103,7 +1088,6 @@ export const useUiStore = create<UiState>((set, get) => ({
 		} catch {
 			// Persistence is best-effort; always apply the choice in memory so the modal can dismiss.
 		}
-		telemetry.setProjectClickOpensOrchestratorSnapshot?.(openOrchestratorOnProjectClick);
 		set({ openOrchestratorOnProjectClick });
 	},
 	markProjectClickOrchestratorNoticeSeen: () => {
@@ -1738,7 +1722,6 @@ export const useUiStore = create<UiState>((set, get) => ({
 		});
 		// Every error toast in the app passes through here, so this one line counts them all.
 		// It is named by the catalog key of its title, never by what it says.
-		if (get().globalToast?.tone === "error") uiUsage.errorShown("toast", "toast", undefined, undefined, toastMessageKey(title));
 	},
 	dismissGlobalToast: (nonce) =>
 		set((state) => ({
@@ -1800,7 +1783,6 @@ export const useUiStore = create<UiState>((set, get) => ({
 			? { chatMessageFocusRequest: null }
 			: state),
 	requestCreateProject: () => set((state) => ({ createProjectNonce: state.createProjectNonce + 1 })),
-	requestCreateCloudProject: () => set((state) => ({ createCloudProjectNonce: Math.max(state.createCloudProjectNonce, state.cloneElsewhereRequest?.nonce ?? 0) + 1 })),
 	requestCreateProjectFromPath: (path) =>
 		set((state) => ({
 			folderDropRequest: { path, nonce: (state.folderDropRequest?.nonce ?? 0) + 1 },

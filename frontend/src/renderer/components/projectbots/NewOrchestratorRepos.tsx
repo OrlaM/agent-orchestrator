@@ -21,8 +21,6 @@ import { sameRepository } from "../../lib/cloud-project-repos";
 import { repositoryOwnerAvatar } from "../../lib/repository-avatar";
 import { savedRemoteHosts, subscribeSavedRemoteHosts } from "../../lib/saved-remote-hosts";
 import { useCloudSession } from "../../lib/cloud-session";
-import { noteSignInSource } from "../../lib/cloud-telemetry";
-import { openCloudUpgrade } from "../../lib/cloud-upgrade";
 import { cn } from "../../lib/utils";
 import { CLOUD_PROJECT_KIND, STANDALONE_WORKSPACE_ID, type WorkspaceSummary } from "../../types/workspace";
 import { BotRepoSetupQueue, type BotRepoToSetUp } from "../bots/BotRepoSetup";
@@ -218,13 +216,8 @@ export function NewOrchestratorRepos({ draft, onDraft, name, look, creating, mad
 	const [working, setWorking] = useState(false);
 	const [toSetUp, setToSetUp] = useState<BotRepoToSetUp[]>();
 	const [stepError, setStepError] = useState<string>();
-	const [signInStarted, setSignInStarted] = useState(false);
 	const clone = usePreparedClone(hostId);
 	useEffect(() => setAdding(false), [cloud]);
-	useEffect(() => {
-		if (session.status === "authenticated") setSignInStarted(false);
-	}, [session.status]);
-
 	// Every project of the machine it is made on, as folders to pick; never a folder Orchestrator owns.
 	const local = useWorkspaceQuery({ enabled: !hostId });
 	const remote = useRemoteHostWorkspacesQuery(hostId ?? "", { enabled: Boolean(hostId) && hostReady });
@@ -425,42 +418,6 @@ export function NewOrchestratorRepos({ draft, onDraft, name, look, creating, mad
 		}
 		await onCreate(false, picked);
 	};
-
-	const signInCard = (
-		<CloudGate text={t("createProject.cloudSignInPrompt")}>
-			<Button
-				variant="primary"
-				disabled={session.status === "loading"}
-				onClick={() => {
-					noteSignInSource("onboarding");
-					setSignInStarted(true);
-					session.signIn();
-				}}
-			>
-				{t("shell.signInToAOCloud")}
-			</Button>
-			{signInStarted ? <p className="mt-2.5 text-xs text-muted-foreground" aria-live="polite">{t("cloudSuggest.signingIn")}</p> : null}
-		</CloudGate>
-	);
-
-	const upgradeCard = (
-		<CloudGate text={t("projectBots.create.cloudUpgrade")}>
-			<Button
-				variant="primary"
-				onClick={() => {
-					// One already made is finished first, with no repos, so leaving for billing can't strand it.
-					if (made) {
-						void onCreate(cloud, []).then(() => openCloudUpgrade("plan_refusal"));
-						return;
-					}
-					onClose();
-					openCloudUpgrade("plan_refusal");
-				}}
-			>
-				{t("cloud.planLimit.upgrade")}
-			</Button>
-		</CloudGate>
-	);
 
 	const errorCard = (
 		<CloudGate text={t("projectBots.create.cloudLoadFailed")}>
@@ -676,12 +633,8 @@ export function NewOrchestratorRepos({ draft, onDraft, name, look, creating, mad
 						}}
 					/>
 				</div>
-			) : cloudState === "signIn" ? (
-				signInCard
 			) : cloudState === "error" ? (
 				errorCard
-			) : cloudState === "upgrade" ? (
-				upgradeCard
 			) : cloudState === "loading" ? (
 				<div className="mt-3 flex justify-center py-6"><Spinner /></div>
 			) : cloud && sources.asking && !busy ? (

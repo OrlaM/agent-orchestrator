@@ -144,6 +144,7 @@ type ModelGate func(ctx context.Context, agentID string, catalog ports.AgentMode
 
 // Deps contains optional durable dependencies for the agent catalog service.
 type Deps struct {
+	LocalDisplayOnly       bool
 	DataDir                string
 	Cache                  ports.AgentModelCatalogCache
 	Discoverer             ports.AgentModelDiscoverer
@@ -205,6 +206,7 @@ func NewWithDeps(deps Deps) *Service {
 		// login must rediscover it without anyone pressing refresh.
 		OnAuthenticationRecovered: svc.InvalidateModelCatalogs,
 	})
+	svc.readiness.localDisplayOnly = deps.LocalDisplayOnly
 	if svc.codexAccounts != nil {
 		svc.codexAccounts.onAuthenticationChanged = func() {
 			svc.readiness.Invalidate(string(domain.HarnessCodex), readinessInvalidateAuthentication)
@@ -477,6 +479,18 @@ func (s *Service) modelCatalog(ctx context.Context, agentID, scope string, refre
 		cached, ok, err := s.cachedCatalog(ctx, agentID, projectID)
 		if err != nil {
 			return ports.AgentModelCatalog{}, err
+		}
+		if s.readiness.localDisplayOnly && !pendingRefresh {
+			policy := s.discoverer.Manual(agentID)
+			if !ok {
+				return policy, nil
+			}
+			catalog := applyCustomModelEntryPolicy(cached.Catalog, policy)
+			catalog.RefreshRecommended = false
+			if catalog.RefreshState == "refreshing" || catalog.RefreshState == "queued" {
+				catalog.RefreshState = ""
+			}
+			return catalog, nil
 		}
 		if ok {
 			// Claude provider model IDs are credential-scoped. The cache is served

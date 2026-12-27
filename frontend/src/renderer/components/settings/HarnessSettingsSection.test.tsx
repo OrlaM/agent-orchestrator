@@ -1801,109 +1801,11 @@ describe("HarnessSettingsSection", () => {
 		}
 	});
 
-	it("keeps the local view free of cloud logins", async () => {
-		cloudMocks.cloudEnabled = true;
-		cloudMocks.org = { id: "org-1" };
-		renderSection();
 
-		const claudeRow = await findListRow("claude-code");
-		expect(screen.getByRole("button", { name: "Runs on" })).toHaveTextContent("This computer");
-		expect(screen.queryByRole("button", { name: "Login" })).toBeNull();
-		expect(within(claudeRow).queryByText(/Cloud/)).toBeNull();
-		expect(screen.getByText("Goose")).toBeInTheDocument();
-	});
 
-	it("logs cloud harnesses in from the cloud view", async () => {
-		cloudMocks.cloudEnabled = true;
-		cloudMocks.org = { id: "org-1" };
-		cloudMocks.connections = [{ provider: "codex", label: "default", validationState: "valid" }];
-		const user = userEvent.setup();
-		renderSection();
-		await screen.findByText("Goose");
 
-		await user.click(screen.getByRole("button", { name: "Runs on" }));
-		await user.click(screen.getByRole("menuitem", { name: "Cloud" }));
-		// Only cloud-supported harnesses, listed like the local view.
-		expect(screen.queryByText("Goose")).toBeNull();
-		const claudeListRow = await findListRow("claude-code");
-		expect(within(claudeListRow).getByText("Not connected")).toBeInTheDocument();
-		expect(within(claudeListRow).queryByRole("button", { name: "Login" })).toBeNull();
 
-		// Its page has only Account and Models tabs, and no local install controls.
-		const claudePage = await findAgentRow("claude-code");
-		expect(within(claudePage).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Account", "Models"]);
-		expect(within(claudePage).queryByRole("button", { name: "Install" })).toBeNull();
-		expect(within(claudePage).getByText("Not connected")).toBeInTheDocument();
-		// The version sits in its own Installation card, as on the local Account tab.
-		expect(within(claudePage).getByRole("heading", { name: "Installation" })).toBeInTheDocument();
-		expect(within(claudePage).getByText("Installed version")).toBeInTheDocument();
-		expect(within(claudePage).getByText("Version unavailable")).toBeInTheDocument();
-		await user.click(within(claudePage).getByRole("button", { name: "Login" }));
-		expect(within(claudePage).getByTestId("cloud-harness-login")).toBeInTheDocument();
-		expect(within(claudePage).queryByRole("button", { name: "Login" })).toBeNull();
-		await user.click(within(claudePage).getByRole("button", { name: "Cancel" }));
-		expect(within(claudePage).queryByTestId("cloud-harness-login")).toBeNull();
 
-		const codexPage = await findAgentRow("codex");
-		expect(within(codexPage).getByText("Connected")).toBeInTheDocument();
-		expect(within(codexPage).queryByRole("button", { name: "Login" })).toBeNull();
-		await user.click(within(codexPage).getByRole("button", { name: "Log in again" }));
-		expect(within(codexPage).getByRole("button", { name: "Log in with ChatGPT" })).toBeInTheDocument();
-	});
-
-	it("switches between this computer and Cloud from the one Runs on menu", async () => {
-		cloudMocks.cloudEnabled = true;
-		cloudMocks.org = { id: "org-1" };
-		const onViewChange = vi.fn();
-		const user = userEvent.setup();
-		render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><TooltipProvider><HarnessSettingsSection onViewChange={onViewChange} /></TooltipProvider></QueryClientProvider>);
-		await screen.findByText("Goose");
-
-		await user.click(screen.getByRole("button", { name: "Runs on" }));
-		await user.click(screen.getByRole("menuitem", { name: "Cloud" }));
-		await waitFor(() => expect(screen.queryByText("Goose")).toBeNull());
-		expect(screen.getByRole("button", { name: "Runs on" })).toHaveTextContent("Cloud");
-
-		await user.click(screen.getByRole("button", { name: "Runs on" }));
-		await user.click(screen.getByRole("menuitem", { name: "This computer" }));
-		expect(await screen.findByText("Goose")).toBeInTheDocument();
-		expect(onViewChange.mock.calls).toEqual([["cloud"], ["local"]]);
-	});
-
-	it("reads a harness as connected only from its valid default connection", async () => {
-		cloudMocks.cloudEnabled = true;
-		cloudMocks.org = { id: "org-1" };
-		// Several connections for one provider: whichever comes last must not decide.
-		cloudMocks.connections = [
-			{ provider: "codex", label: "default", validationState: "valid" },
-			{ provider: "codex", label: "secondary", validationState: "invalid" },
-			{ provider: "claude-code", label: "default", validationState: "invalid" },
-			{ provider: "claude-code", label: "secondary", validationState: "valid" },
-		];
-		renderSection(undefined, undefined, "cloud");
-
-		expect(within(await findListRow("codex")).getByText("Connected")).toBeInTheDocument();
-		expect(within(await findListRow("claude-code")).getByText("Not connected")).toBeInTheDocument();
-	});
-
-	it("opens straight into the cloud view when asked", async () => {
-		cloudMocks.cloudEnabled = true;
-		cloudMocks.org = { id: "org-1" };
-		renderSection(undefined, undefined, "cloud");
-
-		expect(await screen.findByRole("button", { name: "Runs on" })).toHaveTextContent("Cloud");
-		expect(await findListRow("claude-code")).toBeInTheDocument();
-		expect(screen.queryByText("Goose")).toBeNull();
-	});
-
-	it("asks to sign in to AO Cloud in the cloud view when signed out", async () => {
-		cloudMocks.cloudEnabled = true;
-		cloudMocks.org = undefined;
-		renderSection(undefined, undefined, "cloud");
-
-		expect(await screen.findByText(/Sign in to Orchestrator Cloud/)).toBeInTheDocument();
-		expect(screen.queryByText("Claude Code")).toBeNull();
-	});
 
 	it("offers no cloud view while the cloud feature is off", async () => {
 		cloudMocks.cloudEnabled = false;

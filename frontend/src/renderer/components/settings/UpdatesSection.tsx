@@ -18,7 +18,7 @@ import { DesktopReleaseNotes } from "../DesktopReleaseNotes";
 import { SettingsOptionMenu } from "./SettingsOptionMenu";
 import { SettingsRow } from "./SettingsRow";
 import { SettingsSection } from "./SettingsSection";
-import { captureRendererEvent, releaseChannelFrom, setReleaseChannelContext } from "../../lib/telemetry";
+import { releaseChannelFrom } from "../../lib/diagnostic-context";
 
 export const updateSettingsQueryKey = ["update-settings"] as const;
 
@@ -198,8 +198,6 @@ export function UpdatesSection({ titleHidden }: { titleHidden?: boolean } = {}) 
 			// Reported on the switch rather than inferred later, because someone who
 			// moves to nightly and does not update yet is on nightly by intent while
 			// still running a stable build.
-			setReleaseChannelContext(to);
-			void captureRendererEvent("ao.renderer.update_channel_changed", { from_channel: from, to_channel: to });
 		}
 		const requestId = nextUpdateRequestId("channel-update");
 		setChannelSwitch({ channel: value, requestId });

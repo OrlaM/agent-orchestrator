@@ -20,7 +20,6 @@ const screenHosts = [
 	"lib/NativePickerList.tsx",
 	"lib/SettingsForm.tsx",
 	"lib/chat/ConversationActionsPage.tsx",
-	"lib/cloud/NewProjectForm.tsx",
 	"lib/files/QueuedComments.tsx",
 	"lib/localProject/LocalProjectForm.tsx",
 	"lib/review-actions-sheet.ios.tsx",

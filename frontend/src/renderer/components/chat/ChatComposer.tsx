@@ -1,7 +1,4 @@
-import { uiUsage, useTelemetrySurface } from "../../lib/ui-usage-telemetry";
 import { CloudErrorDetails } from "../CloudErrorDetails";
-import type { SendInput } from "../../lib/ui-usage-registry";
-import { surfaceOf } from "../../lib/ui-surfaces";
 import { isMacPlatform } from "../../lib/platform";
 import { excerptSizeError, fitExcerptContext, LOCAL_CHAT_MESSAGE_BYTES } from "../../../shared/chat-excerpt";
 import { upgradeExcerpt } from "../../lib/chat-excerpt-snapshot";
@@ -1707,11 +1704,7 @@ export const ChatComposer = memo(function ChatComposer({
 	const skillsNote = (skillsLoading || skillsFailed) && trigger?.kind === "skill" && trigger.key !== dismissedKey;
 	const filesNote = filePathsLoading && trigger?.kind === "file" && trigger.key !== dismissedKey;
 	const menuShown = menuOpen || skillsNote || filesNote;
-	const markSlashPick = useTelemetrySurface("slash_menu", Boolean(menuShown && trigger?.kind === "skill"), { choice: true });
-	const markMentionPick = useTelemetrySurface("mention_menu", Boolean(menuShown && trigger?.kind === "file"), { choice: true });
-	useTelemetrySurface("composer");
 	useEffect(() => {
-		if (sendError) uiUsage.errorShown("composer_send_failed", "inline", "composer", sendError.code);
 	}, [sendError]);
 	// Clamped rather than trusted: the list re-ranks on every keystroke, so the
 	// index from the previous list can point past the end of this one.
@@ -2662,7 +2655,6 @@ export const ChatComposer = memo(function ChatComposer({
 			draftWorthDiscarding.current = true;
 		} else if (!trimmed && previousText.trim() && draftWorthDiscarding.current) {
 			draftWorthDiscarding.current = false;
-			if (surfaceOf(document.activeElement) === "composer") uiUsage.draftDiscarded();
 		}
 		onQueuedDraftChange?.(snapshot.text);
 		if (snapshot.text !== previousText && !historyBrowse.current) {
@@ -2789,8 +2781,8 @@ export const ChatComposer = memo(function ChatComposer({
 		}
 		// While another file stages, an artifact cannot attach yet: the `@` stays.
 		if (chosen.artifact && !acceptsFilesRef.current()) return;
-		if (currentTrigger.kind === "skill") markSlashPick();
-		else markMentionPick();
+		if (currentTrigger.kind === "skill") {}
+		else {}
 		const clearsContext = offersClearCommand && currentTrigger.kind === "skill" && value === "clear";
 		const opensModelMenu = currentTrigger.kind === "skill" && value === MODEL_COMMAND && modelMenuUsable();
 		if (clearsContext || opensModelMenu || chosen.artifact) editor.current?.removeTrigger(currentTrigger);
@@ -2805,7 +2797,7 @@ export const ChatComposer = memo(function ChatComposer({
 		setDismissedKey(null);
 		if (clearsContext) stageReset();
 		if (opensModelMenu) openModelMenu();
-	}, [goToLevel, levelFor, markMentionPick, markSlashPick, modelMenuUsable, offersClearCommand, openModelMenu, stageReset, suggestionsFor]);
+	}, [goToLevel, levelFor, modelMenuUsable, offersClearCommand, openModelMenu, stageReset, suggestionsFor]);
 
 	useEffect(() => {
 		if (isComposing || !trigger || trigger.kind !== "skill" || trigger.key === dismissedKey) return;
@@ -2860,8 +2852,8 @@ export const ChatComposer = memo(function ChatComposer({
 				return KEEP_TRIGGER;
 			}
 			if (chosen.artifact && !acceptsFilesRef.current()) return KEEP_TRIGGER;
-			if (currentTrigger.kind === "skill") markSlashPick();
-			else markMentionPick();
+			if (currentTrigger.kind === "skill") {}
+			else {}
 			triggerRef.current = currentTrigger;
 			highlightedRef.current = 0;
 			dismissedKeyRef.current = null;
@@ -2890,24 +2882,13 @@ export const ChatComposer = memo(function ChatComposer({
 			}
 			return chosen.feature ?? chosen.mention ?? chosen.reference ?? chosen.value;
 		},
-		[goToLevel, levelFor, markMentionPick, markSlashPick, modelMenuUsable, offersClearCommand, onCompact, openModelMenu, skills, stageReset, suggestionsFor],
+		[goToLevel, levelFor, modelMenuUsable, offersClearCommand, onCompact, openModelMenu, skills, stageReset, suggestionsFor],
 	);
 
-	function submit(event?: FormEvent, forceSteer?: boolean, input?: SendInput): Promise<void> {
+	function submit(event?: FormEvent, forceSteer?: boolean): Promise<void> {
 		event?.preventDefault();
 		flushPendingDraftPersist();
 		if (sendBlockedReason) return Promise.resolve();
-		// Only a person's Enter or click on a new message is counted: never a held
-		// draft sent later, a repeat Enter on the message already sending, /model, /compact
-		// or saving an edit to a queued message, which sends nothing new.
-		const countSend = () => {
-			if (savingQueuedEdit) return;
-			const draft = textRef.current.trim();
-			if (draft === "/compact" && onCompact) return;
-			if (input && !typingLocked && (draft || fileAttachments.attachments.length > 0 || contextReferences.length > 0)) {
-				uiUsage.messageSent(input, forceSteer && canSteerDraft ? "steer" : queuesDraft ? "queue" : "send", fileAttachments.attachments.length > 0);
-			}
-		};
 		if (submitInFlight.current) {
 			// React cannot publish the next busy prop until after this event returns. A
 			// repeat Enter on the message being sent joins that submission instead of
@@ -2920,10 +2901,7 @@ export const ChatComposer = memo(function ChatComposer({
 				(textRef.current.trim() || fileAttachments.hasPendingReads() ||
 					(draftScope && readChatSessionDraft(draftScope).composer.attachments.length > 0))
 			) {
-				// A repeat Enter re-holds the same draft; count it only once.
-				const alreadyHeld = heldDuringSubmit.current?.text === textRef.current;
 				heldDuringSubmit.current = { text: textRef.current, steer: Boolean(forceSteer), own: false, unsentId: parkedUnsentId() };
-				if (!alreadyHeld) countSend();
 			}
 			return submitInFlight.current;
 		}
@@ -2958,7 +2936,6 @@ export const ChatComposer = memo(function ChatComposer({
 		editorClearsAtSubmit.current = editorClears.current;
 		// Sending waits for dictation to finish, so the message carries the final words.
 		const dictationCompletion = dictation.finish("send");
-		if (!dictationCompletion) countSend();
 		// Sending a recalled message makes it the message, not a history position.
 		historyBrowse.current = null;
 		restoreFocusAfterSubmission.current =
@@ -2968,7 +2945,6 @@ export const ChatComposer = memo(function ChatComposer({
 		const pending = dictationCompletion
 			? dictationCompletion.then((completed) => {
 					if (!completed) return undefined;
-					countSend();
 					return performSubmit(forceSteer);
 				})
 			: performSubmit(forceSteer);
@@ -3580,7 +3556,7 @@ export const ChatComposer = memo(function ChatComposer({
 				return true;
 			}
 			const wantsSteer = canSteerDraft && (!sendsDirectly && enterSends && (event.metaKey || event.ctrlKey) ? !defaultSteers : defaultSteers);
-			void submit(undefined, wantsSteer, "keyboard");
+			void submit(undefined, wantsSteer);
 			return true;
 		},
 		[canSteerDraft, canSteerNext, contextOnly, defaultSteers, enterSends, sendsDirectly, fileAttachments, messageByteLimit, onCompact, pick, suggestionsFor],
@@ -3740,7 +3716,6 @@ export const ChatComposer = memo(function ChatComposer({
 	function attachArtifacts(rows: ArtifactRow[], read: ArtifactFileReader): Promise<boolean> | undefined {
 		if (rows.length === 0) return undefined;
 		if (disabled || !acceptsFiles()) return Promise.resolve(false);
-		uiUsage.attachmentAdded("picker");
 		setArtifactReadError(null);
 		setArtifactReads((count) => count + rows.length);
 		setReadingArtifacts((current) => [...current, ...rows]);
@@ -3798,7 +3773,6 @@ export const ChatComposer = memo(function ChatComposer({
 		// A copy carrying both an image and text still pastes its text, unless that
 		// text becomes a file.
 		if (text === "" || textAsFile) event.preventDefault();
-		uiUsage.attachmentAdded("paste");
 		if (!textAsFile) {
 			void attachFiles(files);
 			return;
@@ -3824,7 +3798,6 @@ export const ChatComposer = memo(function ChatComposer({
 
 	function acceptDroppedFiles(files: File[]): boolean {
 		if (!acceptsFiles() || files.length === 0) return false;
-		uiUsage.attachmentAdded("drop");
 		void attachFiles(files);
 		return true;
 	}
@@ -4061,9 +4034,8 @@ export const ChatComposer = memo(function ChatComposer({
 			// Cmd/Ctrl steering remains available as a quiet power-user action.
 			onSubmit={(event) => {
 				const submitSteers = canSteerDraft && (!sendsDirectly && enterSends && modifierHeldRef.current ? !defaultSteers : defaultSteers);
-				void submit(event, submitSteers, "button");
+				void submit(event, submitSteers);
 			}}
-			data-telemetry-surface="composer"
 				onDragOver={(event) => {
 					if (!canAttach || (submitInFlight.current && !takesNextFiles)) return;
 					event.preventDefault();
@@ -4406,7 +4378,6 @@ export const ChatComposer = memo(function ChatComposer({
 									disabled={Boolean(disabled || (submitting && !takesNextFiles))}
 									onChange={(event) => {
 										if (!disabled && acceptsFiles()) {
-											if (event.target.files?.length) uiUsage.attachmentAdded("picker");
 											void attachFiles(Array.from(event.target.files ?? []));
 										}
 										// Cleared so picking the same file twice still fires a change.
@@ -4523,7 +4494,6 @@ export const ChatComposer = memo(function ChatComposer({
 										shape="pill"
 										disabled={Boolean(disabled) || queuedEditRecovery || attachBlocked}
 										onClick={() => filePicker.current?.click()}
-										data-telemetry-id="composer.attach"
 										aria-label="Attach a file"
 										className="shrink-0"
 									>
@@ -4543,7 +4513,7 @@ export const ChatComposer = memo(function ChatComposer({
 								variant="ghost"
 								size="sm"
 								disabled={!sendActionEnabled}
-								onClick={() => void submit(undefined, !defaultSteers, "button")}
+								onClick={() => void submit(undefined, !defaultSteers)}
 								aria-label={defaultSteers ? "Queue for next turn" : "Steer into running turn"}
 							>
 								{defaultSteers ? "Queue" : "Steer"}
@@ -4594,7 +4564,6 @@ export const ChatComposer = memo(function ChatComposer({
 												else void dictationUpgrade.requestStart(dictation.toggle);
 											}}
 											data-shortcut-target="dictate"
-											data-telemetry-id="composer.dictation"
 											aria-label={
 												dictating
 													? "Stop dictation"
@@ -4646,7 +4615,6 @@ export const ChatComposer = memo(function ChatComposer({
 										disabled={!canStopTurn && !canContinueTurn && !sendActionEnabled}
 										onClick={canStopTurn ? onInterrupt : canContinueTurn ? continueTurn : undefined}
 										aria-label={canStopTurn ? (stopping ? "Stopping turn" : "Stop turn") : canContinueTurn ? "Continue turn" : sendActionLabel}
-										data-telemetry-id={canStopTurn ? "composer.stop" : "composer.send"}
 									>
 										{canStopTurn ? (
 											<Square aria-hidden="true" className="size-icon-glyph fill-current" />

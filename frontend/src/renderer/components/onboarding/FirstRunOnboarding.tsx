@@ -19,7 +19,6 @@ import { useTranslation } from "react-i18next";
 import { useAgentAuthPlans, useStartAgentAuth } from "../../hooks/useAgentAuth";
 import { useDocumentFlag } from "../../hooks/useElementFlag";
 import {
-	type AgentReadiness,
 	agentReadinessQueryKey,
 	cacheAgentReadiness,
 	ensureAgentReadiness,
@@ -40,16 +39,6 @@ import { toReviewerHarnessId } from "../../lib/reviewer-harnesses";
 import { readProjectDefaults, saveProjectDefaults } from "../../lib/project-defaults";
 import { freshMachineSimActive, setFreshMachineSim } from "../../lib/fresh-machine-sim";
 import { aoBridge } from "../../lib/bridge";
-import {
-	apiErrorCode,
-	completeOnboardingRun,
-	finishOnboardingAction,
-	onboardingActionAttempt,
-	onboardingActionWatched,
-	startOnboardingAction,
-	supersedeOnboardingRun,
-} from "../../lib/onboarding-telemetry";
-import type { OnboardingRunKind } from "../../lib/onboarding-telemetry-schema";
 import { usesPreviewWorkspaceData } from "../../lib/preview-mode";
 import { useShell } from "../../lib/shell-context";
 import { cn } from "../../lib/utils";
@@ -58,7 +47,7 @@ import { STANDALONE_PROJECT_KIND } from "../../types/workspace";
 import { AgentAvatar } from "../AgentAvatar";
 import { GitHubIcon } from "../GitHubIcon";
 import { FocusScope } from "@radix-ui/react-focus-scope";
-import { countBy, sessionImportPreviewQuery, useImportableAgents, useImportOfferShown, type ImportCandidate } from "../../lib/session-import";
+import { countBy, sessionImportPreviewQuery, useImportableAgents, type ImportCandidate } from "../../lib/session-import";
 import { FolderImport } from "../SessionImportDialog";
 import { AgentSelectMenuItem } from "../settings/AgentSelectMenuItem";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
@@ -71,7 +60,7 @@ import { dragStyle } from "../PageTopbar";
 import { HarnessAuthTerminalPanel } from "../settings/harness/HarnessAuthTerminalPanel";
 import { Button, type ButtonProps } from "../ui/button";
 import { Pressable } from "../ui/pressable";
-import { landAfterSetup } from "./FirstTaskFunnel";
+import { landAfterSetup } from "./landAfterSetup";
 import { agentRowState, closeLoginWorkflow, InstallDocsLink, InstallProblem, InstallProgress, useAgentInstalls, useGhInstall, useLoginLifetime, useOnboardingLogin, useVerifyWhileSigningIn, verifyAgentSignIn, type AgentRowState } from "./ToolInstalls";
 import { PreviewStage, type PreviewCard, type ScenePage } from "./OnboardingPreviews";
 import { SchematicPhoneScreen, SchematicScene } from "./OnboardingSchematic";
@@ -169,7 +158,6 @@ export function FirstRunOnboarding({ shellReady = true }: {
 		if (status !== "pending" || !ready || open) return;
 		if (projectCount > 0) {
 			// A run left open on an earlier launch ends here, for the person.
-			supersedeOnboardingRun();
 			markSeen();
 			return;
 		}
@@ -182,7 +170,7 @@ export function FirstRunOnboarding({ shellReady = true }: {
 	const handledReplay = useRef(replayRequest);
 	const replaySimulated = useRef(false);
 	// A replay is its own run in the funnel (run_kind: replay).
-	const runKind = useRef<OnboardingRunKind>("first_run");
+	const runKind = useRef<"first_run" | "replay">("first_run");
 	// Drop what was read before, so every check is asked again under the new answers.
 	const resetToolChecks = () => {
 		for (const queryKey of [systemRequirementsQueryKey, agentReadinessQueryKey, githubAuthRequirementQueryOptions.queryKey]) {
@@ -216,7 +204,6 @@ export function FirstRunOnboarding({ shellReady = true }: {
 		if (launchChecked.current || !ready) return;
 		launchChecked.current = true;
 		if (!open || runKind.current === "replay" || projectCount === 0) return;
-		supersedeOnboardingRun();
 		setOpen(false);
 		markSeen();
 	}, [open, projectCount, ready]);
@@ -244,7 +231,6 @@ export function FirstRunOnboarding({ shellReady = true }: {
 	// who has started the flow is never interrupted, and never during a replay.
 	useEffect(() => {
 		if (!open || runKind.current === "replay" || projectCount === 0 || personMoved) return;
-		supersedeOnboardingRun();
 		setOpen(false);
 		markSeen();
 	}, [open, projectCount, personMoved]);
@@ -259,7 +245,6 @@ export function FirstRunOnboarding({ shellReady = true }: {
 				projectsBeforeImport.current ??= projectCount;
 			}}
 			onFinish={({ skipped = false } = {}) => {
-				completeOnboardingRun(skipped ? "skipped_setup" : "finished");
 				// New projects start with review and auto-fix on, with the agent picked on Tools.
 				if (!skipped) saveProjectDefaults({});
 				setOpen(false);
@@ -896,20 +881,16 @@ function ToolsStep({ onNext, onSkip, login, chosenAgent, onChooseAgent, onImport
 	const signIn = async (agentId: string) => {
 		setAuthError(null);
 		const plan = authPlans.data?.find((candidate) => candidate.agentId === agentId);
-		startOnboardingAction("agent_sign_in", { target: agentId, step: "tools" });
 		if (plan?.launchMode === "documentation" && plan.documentationUrl) {
 			// Signs in outside AO: its guide opens, and the attempt ends here.
-			finishOnboardingAction("agent_sign_in", "handed_off", { target: agentId, reason: "documentation" });
 			await aoBridge.app.openExternal(plan.documentationUrl);
 			return;
 		}
 		// The daemon allows one login at a time: a previous one must close first.
 		if (workflow && !(await closeLoginWorkflow(workflow, setWorkflow, t("settings.harness.authFailed")))) {
-			finishOnboardingAction("agent_sign_in", "failed", { target: agentId, reason: "cleanup_failed" });
 			return;
 		}
 		// Another harness's login was open; it ends here unless it already signed in.
-		if (workflow && workflow.agentId !== agentId) settleSignIn(workflow.agentId, "cancelled");
 		try {
 			const result = await startAuth.mutateAsync(agentId);
 			setWorkflow({
@@ -923,32 +904,9 @@ function ToolsStep({ onNext, onSkip, login, chosenAgent, onChooseAgent, onImport
 			});
 		} catch (error) {
 			// useStartAgentAuth throws the API body wrapped as the Error's cause.
-			finishOnboardingAction("agent_sign_in", "failed", { target: agentId, reason: "start_failed", errorCode: apiErrorCode(error instanceof Error ? error.cause : error) });
 			setAuthError(error instanceof Error ? error.message : String(error));
 		}
 	};
-	// Once a verify has settled, a sign-in still pending ends as signed in or not.
-	// `attempt`: the one the verify was started for, so a newer one is left alone.
-	const settleSignIn = (agentId: string, notReady: "cancelled" | "failed", attempt?: number) => {
-		if (!onboardingActionWatched("agent_sign_in", agentId)) return;
-		const ready = queryClient.getQueryData<AgentReadiness>(agentReadinessQueryKey)?.agents
-			.some((agent) => agent.id === agentId && agent.effectiveReadiness === "ready");
-		if (ready) finishOnboardingAction("agent_sign_in", "succeeded", { target: agentId, attempt });
-		else finishOnboardingAction("agent_sign_in", notReady, { target: agentId, attempt, reason: notReady === "failed" ? "not_signed_in" : undefined });
-	};
-	// A harness that turns ready ends its sign-in, wherever the login finished.
-	const readyIds = [...agents, ...more].filter((row) => row.state === "ready").map((row) => row.agent.id).join(",");
-	useEffect(() => {
-		for (const agentId of readyIds.split(",")) if (agentId) finishOnboardingAction("agent_sign_in", "succeeded", { target: agentId });
-	}, [readyIds]);
-	const loginPhase = workflow?.phase;
-	const loginAgent = workflow?.agentId;
-	useEffect(() => {
-		if (!loginAgent) return;
-		if (loginPhase === "timed_out") finishOnboardingAction("agent_sign_in", "timed_out", { target: loginAgent });
-		if (loginPhase === "cleanup_failed") finishOnboardingAction("agent_sign_in", "failed", { target: loginAgent, reason: "cleanup_failed" });
-	}, [loginPhase, loginAgent]);
-
 	// Close the terminal first, then verify that harness afresh, so the row
 	// settles as soon as Close returns instead of on the next 5 s check.
 	const closeLogin = async () => {
@@ -956,11 +914,8 @@ function ToolsStep({ onNext, onSkip, login, chosenAgent, onChooseAgent, onImport
 			void refresh();
 			return;
 		}
-		const attempt = onboardingActionAttempt("agent_sign_in", workflow.agentId);
 		if (await closeLoginWorkflow(workflow, setWorkflow, t("settings.harness.authFailed"))) {
 			await verify([workflow.agentId]);
-			// Closed by the person before the harness was signed in.
-			if (attempt !== undefined) settleSignIn(workflow.agentId, "cancelled", attempt);
 		}
 	};
 	useLoginLifetime(workflow, setWorkflow, { timedOut: t("settings.harness.authTimedOut"), failed: t("settings.harness.authFailed") }, (agentId) => void verify([agentId]));
@@ -1138,8 +1093,7 @@ function ToolsStep({ onNext, onSkip, login, chosenAgent, onChooseAgent, onImport
 						onTerminalState={(state) => {
 							if (state === "exited" || state === "error") {
 								const agentId = workflow.agentId;
-								const attempt = onboardingActionAttempt("agent_sign_in", agentId);
-								void verify([agentId]).then(() => { if (attempt !== undefined) settleSignIn(agentId, "failed", attempt); });
+								void verify([agentId]);
 							}
 						}}
 					/>
@@ -1259,7 +1213,6 @@ export function ImportChatsRow({ onImport }: { onImport: () => void }) {
 	// the person uses most.
 	const agents = [...countBy(chats.map((chat) => chat.harness))].sort((a, b) => b[1] - a[1]).map(([agent]) => agent);
 	const found = importable.length > 0 && preview.isSuccess && chats.length > 0;
-	useImportOfferShown("onboarding", found);
 	// "72 chats · Claude Code and Codex"; past two agents they are counted.
 	const who = agents.length > MAX_NAMED_IMPORT_AGENTS
 		? t("firstRun.importAgentCount", { count: agents.length })

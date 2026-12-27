@@ -14,7 +14,6 @@ import { clientForHost } from "../lib/host-clients";
 import { LOCAL_HOST, refKey } from "../lib/hosts";
 import { isLaunchableAgent } from "../lib/agent-select-options";
 import { WORKER_DEFAULT_REVIEWERS } from "../lib/reviewer-harnesses";
-import { captureRendererEvent } from "../lib/telemetry";
 import { importableProject } from "../lib/session-import";
 import { useSessionImportStore } from "../stores/session-import-store";
 import { useUiStore } from "../stores/ui-store";
@@ -311,10 +310,8 @@ function SettingsBody({ project, projectId, hostId, hostConnected, onSaved, sect
 	const save = async (values: ProjectSettingsDraft, baseline: ProjectSettingsDraft) => {
 		try {
 			const result = await persist(values, baseline);
-			void captureRendererEvent("ao.settings.saved", { project_id: projectId });
 			return result;
 		} catch (error) {
-			void captureRendererEvent("ao.renderer.settings_save_failed", { project_id: projectId });
 			throw error;
 		} finally {
 			void queryClient.invalidateQueries({ queryKey: projectQueryKey(projectId, hostId) });

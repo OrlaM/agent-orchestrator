@@ -24,7 +24,6 @@ import {
 import { useOrchestratorChildren, type OrchestratorChildView } from "../hooks/useOrchestratorChildren";
 import { useWorkerActions } from "../hooks/useWorkerActions";
 import { prRepositoryFromUrl } from "../lib/pr-display";
-import { captureRendererEvent } from "../lib/telemetry";
 import { cn } from "../lib/utils";
 import {
 	classifyWorker,
@@ -122,9 +121,6 @@ export function OrchestratorChildrenSection({ session }: { session: WorkspaceSes
 	useEffect(() => {
 		if (viewedRef.current || query.data === undefined) return;
 		viewedRef.current = true;
-		void captureRendererEvent("ao.renderer.cloud_workers_viewed", {
-			worker_count: query.data.length,
-		});
 	}, [query.data]);
 
 	const classified = useMemo(() => children.map(classifyWorker), [children]);
@@ -144,7 +140,6 @@ export function OrchestratorChildrenSection({ session }: { session: WorkspaceSes
 	const now = Date.now();
 
 	const openWorker = (child: OrchestratorChildView) => {
-		void captureRendererEvent("ao.renderer.cloud_worker_opened", { has_pr: child.prs.length > 0 });
 		void navigate({
 			to: "/projects/$projectId/sessions/$sessionId",
 			params: { projectId: session.workspaceId, sessionId: child.id },

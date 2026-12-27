@@ -63,7 +63,6 @@ export function TitlebarBrand({ onHome, brandRef }: { onHome?: () => void; brand
           <Pressable
             aria-label={t("shell.goHome")}
             className="inline-flex min-w-0 rounded-md focus-visible:ring-2 focus-visible:ring-sidebar-ring"
-            data-telemetry-id="sidebar.home"
             onClick={onHome}
           >
             {label}

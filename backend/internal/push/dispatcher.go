@@ -166,7 +166,7 @@ func (d *Dispatcher) dispatch(ctx context.Context, rec domain.NotificationRecord
 		// here, before Send, rather than after: keeping this filter ahead of Send
 		// preserves the 1:1 ticket-to-message index correspondence the pruning
 		// loop below depends on.
-		if dev.Token == "" {
+		if dev.Token == "" || !dev.ExpoOptIn {
 			continue
 		}
 		messages = append(messages, messageFor(rec, dev.Token, d.hostID, dev.HostName))

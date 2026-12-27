@@ -19,10 +19,6 @@ import { startReviewPersistence } from "../lib/files/reviewPersistence";
 import { sweepSharedFiles } from "../lib/incomingShare";
 import { rootTouchStart } from "../lib/touchOutside";
 import { PushManager } from "../lib/PushManager";
-import { UpdatesManager } from "../lib/UpdatesManager";
-import { UpdateScreen } from "../lib/UpdateScreen";
-import { UpdateRouteKeeper } from "../lib/UpdateRouteKeeper";
-import { StoreUpdateManager } from "../lib/StoreUpdateManager";
 import { boardTitle } from "../lib/board-tabs";
 import { pillHeaderOptions } from "../lib/headerPill";
 import { GLASS_HEADER_OPTIONS, navigatorHostOptions, stackScreenOptions } from "../lib/stackScreenOptions";
@@ -205,10 +201,6 @@ function Shell() {
 			    from each native screen instead (`statusBarStyle` on the stack). */}
 			<StatusBar style={statusBarStyle} />
 			<PushManager />
-			<UpdatesManager />
-			<UpdateScreen />
-			<UpdateRouteKeeper />
-			<StoreUpdateManager />
 			<OnboardingGate />
 			{/* Reopens the last screen after the phone closed the app in the background. */}
 			<RouteRestorer />

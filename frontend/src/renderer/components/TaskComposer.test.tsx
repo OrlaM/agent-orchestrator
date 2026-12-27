@@ -116,7 +116,6 @@ vi.mock("../lib/host-clients", () => ({
 	subscribeConnectedHosts: () => () => undefined,
 }));
 
-vi.mock("../lib/telemetry", () => ({ captureRendererEvent: h.capture }));
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
 	...await importOriginal<typeof import("@tanstack/react-router")>(),
 	useRouter: () => ({ navigate: h.routerNavigate }),
@@ -176,7 +175,6 @@ import { providerConnectionsQueryKey } from "../hooks/useProviderConnections";
 import { cloudCustomModelsQueryKey, CUSTOM_MODEL_SESSIONS_FEATURE } from "../hooks/useCloudCustomModels";
 import { cacheAgentModels, clearCachedAgentModels } from "../lib/agent-model-cache";
 import { useUiStore } from "../stores/ui-store";
-import { aoBridge } from "../lib/bridge";
 import { subscribeCloudSessionEvents } from "../lib/cloud-cp/session-events-hub";
 import { standaloneAgentProjectId } from "../lib/cloud-standalone-agents";
 import { CLOUD_STANDALONE_WORKSPACE_ID } from "../types/workspace";
@@ -292,7 +290,6 @@ afterEach(() => {
 	h.remotePost.mockReset();
 	h.remotePost.mockResolvedValue({ data: {} });
 	h.remoteDelete.mockReset();
-	h.capture.mockReset();
 	h.ensureReadiness.mockReset();
 	h.ensureTargetedReadiness.mockReset();
 	h.agentCatalog = undefined;
@@ -1479,7 +1476,6 @@ describe("TaskComposer", () => {
 		expect(await screen.findByRole("alert")).toHaveTextContent("File attachments are not supported for cloud tasks yet.");
 		expect(onCreated).not.toHaveBeenCalled();
 		expect(h.post).not.toHaveBeenCalled();
-		expect(h.capture).toHaveBeenCalledWith("ao.tasks.create_failed", { project_id: "cloud-1" });
 	});
 
 	it("starts a cloud task in the default session mode, as a local task does", async () => {
@@ -2003,7 +1999,6 @@ describe("TaskComposer", () => {
 		fireEvent.change(task(), { target: { value: "Say hello" } });
 		fireEvent.click(screen.getByText("Start task"));
 		expect(await screen.findByRole("alert")).toHaveTextContent("no session");
-		expect(h.capture).toHaveBeenCalledWith("ao.tasks.create_failed", { scope: "standalone" });
 	});
 
 	it("reports dirty then clears it on unmount", () => {
@@ -3596,64 +3591,6 @@ describe("TaskComposer Cloud model catalog", () => {
 		expect(await screen.findByText(reason)).toBeInTheDocument();
 		// The list the picker showed was older than Cloud's: it is read again.
 		await waitFor(() => expect(h.cloudListUserAgentModels.mock.calls.length).toBeGreaterThan(reads));
-	});
-
-	it("offers an owner the trial when the free hour is used, without opening Settings", async () => {
-		const queryClient = cloudFixture("codex");
-		h.cloudCanManageBilling = true;
-		queryClient.setQueryData(["cloud-billing", "org-1"], {
-			enabled: true, exempt: false, plan: "free", entitled: false,
-			plans: [{ name: "starter", id: "price_1", unitAmount: 2000, currency: "usd", interval: "month", trialDays: 7 }],
-		});
-		const message = "Your free hour in Orchestrator Cloud is used. Start a 7-day trial to keep going.";
-		h.cloudCreateSession.mockRejectedValue(new CloudCpError(message, { status: 402, code: "FREE_CLOUD_USED" }));
-		h.cloudCreateBillingCheckout.mockReset().mockResolvedValue({ url: "https://checkout.stripe.test/cs_task" });
-		const openExternal = vi.spyOn(aoBridge.app, "openExternal").mockResolvedValue(undefined);
-		useUiStore.setState({ settingsModal: null });
-		render(<Wrap queryClient={queryClient}><TaskComposer projectId="cloud-1" onCreated={vi.fn()} /></Wrap>);
-		await waitForTaskReady();
-		fireEvent.change(task(), { target: { value: "Refactor the billing module" } });
-		fireEvent.click(startTask());
-		expect(await screen.findByText(message)).toBeInTheDocument();
-		expect(useUiStore.getState().settingsModal).toBeNull();
-		// A double click opens one Checkout.
-		fireEvent.click(screen.getByRole("button", { name: "Start 7-day trial" }));
-		fireEvent.click(screen.getByRole("button", { name: "Start 7-day trial" }));
-		await waitFor(() => expect(openExternal).toHaveBeenCalledWith("https://checkout.stripe.test/cs_task"));
-		expect(h.cloudCreateBillingCheckout).toHaveBeenCalledTimes(1);
-		expect(h.cloudCreateBillingCheckout).toHaveBeenCalledWith("org-1", "starter");
-		openExternal.mockRestore();
-	});
-
-	it("follows the org's billing when it is read again: no trial left offers the plans", async () => {
-		const queryClient = cloudFixture("codex");
-		h.cloudCanManageBilling = true;
-		const billing = (trialDays?: number) => ({
-			enabled: true, exempt: false, plan: "free", entitled: false,
-			plans: [{ name: "starter", id: "price_1", unitAmount: 2000, currency: "usd", interval: "month", ...(trialDays ? { trialDays } : {}) }],
-		});
-		queryClient.setQueryData(["cloud-billing", "org-1"], billing(7));
-		h.cloudCreateSession.mockRejectedValue(new CloudCpError("Your free hour in Orchestrator Cloud is used. Start a 7-day trial to keep going.", { status: 402, code: "FREE_CLOUD_USED" }));
-		render(<Wrap queryClient={queryClient}><TaskComposer projectId="cloud-1" onCreated={vi.fn()} /></Wrap>);
-		await waitForTaskReady();
-		fireEvent.change(task(), { target: { value: "Refactor the billing module" } });
-		fireEvent.click(startTask());
-		expect(await screen.findByRole("button", { name: "Start 7-day trial" })).toBeInTheDocument();
-		act(() => queryClient.setQueryData(["cloud-billing", "org-1"], billing()));
-		expect(await screen.findByRole("button", { name: "Choose a plan" })).toBeInTheDocument();
-	});
-
-	it("tells a member who can start the trial when the free hour is used", async () => {
-		const queryClient = cloudFixture("codex");
-		h.cloudCanManageBilling = false;
-		h.cloudCreateSession.mockRejectedValue(new CloudCpError("Your free hour in Orchestrator Cloud is used. Start a 7-day trial to keep going.", { status: 402, code: "FREE_CLOUD_USED" }));
-		render(<Wrap queryClient={queryClient}><TaskComposer projectId="cloud-1" onCreated={vi.fn()} /></Wrap>);
-		await waitForTaskReady();
-		fireEvent.change(task(), { target: { value: "Refactor the billing module" } });
-		fireEvent.click(startTask());
-		expect(await screen.findByText("Your free hour in Orchestrator Cloud is used. Ask an owner or admin of your organization to start a trial.")).toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: "Start 7-day trial" })).not.toBeInTheDocument();
-		h.cloudCanManageBilling = true;
 	});
 
 	it("starts a local project's task on its own model after a Cloud project, not on the last local project's (B1)", async () => {

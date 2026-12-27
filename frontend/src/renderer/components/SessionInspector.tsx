@@ -1,5 +1,3 @@
-import { useTelemetrySurface } from "../lib/ui-usage-telemetry";
-import type { UiSurface } from "../lib/ui-surfaces";
 import { apiErrorException } from "../lib/api-error-exception";
 import { BrowserIcon, SubagentIcon } from "./icons";
 import { GitHubIcon } from "./GitHubIcon";
@@ -41,7 +39,6 @@ import {
 	type InspectorTabDragStart,
 	type InspectorPullRequest,
 	type InspectorTimelineEvent,
-	inspectorViewKind,
 	type InspectorPanel,
 	type InspectorView,
 } from "@aoagents/product-ui";
@@ -73,7 +70,6 @@ import { supportsBackgroundTasks } from "./BackgroundTasks";
 import { projectNavigateTarget, sessionNavigateTarget } from "../lib/navigate-to-session";
 import { defaultReviewerHarness, WORKER_DEFAULT_REVIEWERS } from "../lib/reviewer-harnesses";
 import { cloudSessionsQueryKey, noteSessionStopRequested, workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
-import { captureRendererEvent } from "../lib/telemetry";
 import { formatTimeCompact } from "../lib/format-time";
 import { AgentAvatar } from "./AgentAvatar";
 import { SessionArtifactsView, type ArtifactOpenRequest } from "./SessionArtifactsView";
@@ -164,23 +160,6 @@ import {
 } from "../lib/session-reviews";
 import type { CloudCpAOReviewRun, CloudCpProjectRepo, CloudCpSession, CloudCpSessionReviewState, CloudCpPullRequestSummary } from "../lib/cloud-cp";
 import { pullRequestDragProps } from "../lib/reference-drag";
-
-const INSPECTOR_SURFACES: Record<InspectorPanel, UiSurface> = {
-	summary: "inspector_summary",
-	reviews: "inspector_reviews",
-	browser: "inspector_browser",
-	desktop: "inspector_desktop",
-	device: "inspector_device",
-	sideChat: "inspector_side_chat",
-	subagents: "inspector_subagents",
-	files: "inspector_files",
-	artifacts: "inspector_artifacts",
-	canvas: "inspector_canvas",
-	task: "inspector_background_tasks",
-	computerUse: "inspector_computer_use",
-	pr: "pr_tab",
-	pullRequests: "inspector_pull_requests",
-};
 
 type ProjectConfig = components["schemas"]["ProjectConfig"];
 type OpenReviewerTerminal = (target: { handleId: string; harness: string }) => void;
@@ -655,7 +634,6 @@ export const SessionInspector = memo(function SessionInspector({
 	useEffect(() => {
 		if (uiKey && canvasUnseen && isInspectorVisible && view === "canvas") useUiStore.getState().setCanvasUnseen(uiKey, false);
 	}, [canvasUnseen, isInspectorVisible, uiKey, view]);
-	useTelemetrySurface(INSPECTOR_SURFACES[inspectorViewKind(view)], Boolean(isInspectorVisible));
 	// A failure shown in its tab has been seen: the composer strip stops raising it.
 	const shownFailure = view === "task" && isInspectorVisible && activeTaskTab && !activeTaskTab.ended && activeTaskTab.task.state === "failed"
 		? activeTaskTab.task
@@ -2948,7 +2926,6 @@ function LocalReviewsSection({
 		mutationFn: async (enabled: boolean) => {
 			// Intent, not effect: emitted before the PUT, so a failed save still
 			// counts as the user reaching for the switch.
-			void captureRendererEvent("ao.renderer.review_auto_review_toggled", { enabled });
 			const { error } = await clientForSessionHost(hostId).PUT("/api/v1/sessions/{sessionId}/auto-review", {
 				params: { path: { sessionId: session.id } },
 				body: { enabled },

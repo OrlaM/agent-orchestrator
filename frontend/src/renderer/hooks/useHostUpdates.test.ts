@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { HostUpdateView } from "../../main/remote-request";
 import { aoBridge } from "../lib/bridge";
-import { autoUpdateHosts, compareVersions, hostUpdateAction, refreshHostUpdate, startHostUpdate, useHostUpdateStore } from "./useHostUpdates";
+import { compareVersions, hostUpdateAction, refreshHostUpdate, startHostUpdate, useHostUpdateStore } from "./useHostUpdates";
 
 const URL = "https://build-vm.example";
 const view = (version: string, state: HostUpdateView["state"] = "idle", supported = true): HostUpdateView => ({ version, supported, state });
@@ -232,51 +232,6 @@ describe("host update flow", () => {
 		expect(hostUpdateAction(useHostUpdateStore.getState().byUrl[URL], "0.15.0")).toEqual({ kind: "updating" });
 	});
 
-	it("auto-updates each behind host once per version of this computer", async () => {
-		const start = vi.spyOn(aoBridge.remotes, "startHostUpdate").mockResolvedValue(view("0.14.10", "updating"));
-		const behind = "https://auto-behind.example";
-		useHostUpdateStore.setState({ localVersion: "0.15.0", hostIds: { [behind]: "host-behind" }, byUrl: {
-			[behind]: { view: view("0.14.10") },
-			"https://auto-failed.example": { view: { ...view("0.14.10", "failed"), error: "disk full" } },
-			"https://auto-manual.example": { view: view("0.14.10", "idle", false) },
-			"https://auto-current.example": { view: view("0.15.1") },
-		} });
-		autoUpdateHosts();
-		expect(start).toHaveBeenCalledExactlyOnceWith(behind);
-		expect(JSON.parse(localStorage.getItem("ao.autoUpdateRemoteHostAttempts") ?? "{}")).toEqual({ "host-behind": "0.15.0" });
-		await Promise.resolve();
-		useHostUpdateStore.getState().patch(behind, { view: view("0.14.10"), updating: undefined, error: undefined });
-		autoUpdateHosts();
-		expect(start).toHaveBeenCalledOnce();
-		useHostUpdateStore.setState({ localVersion: "0.15.1" });
-		autoUpdateHosts();
-		expect(start).toHaveBeenCalledTimes(2);
-	});
-
-	it("remembers an automatic attempt by host ID, not address", () => {
-		const start = vi.spyOn(aoBridge.remotes, "startHostUpdate").mockRejectedValue(new Error("no user bus"));
-		vi.spyOn(aoBridge.remotes, "hostUpdate").mockResolvedValue(view("0.14.10"));
-		const oldUrl = "https://old-tunnel.example";
-		const newUrl = "https://new-tunnel.example";
-		useHostUpdateStore.setState({ localVersion: "0.15.0", hostIds: { [oldUrl]: "host-a" }, byUrl: { [oldUrl]: { view: view("0.14.10") } } });
-		autoUpdateHosts();
-		expect(start).toHaveBeenCalledExactlyOnceWith(oldUrl);
-		useHostUpdateStore.setState({ hostIds: { [newUrl]: "host-a" }, byUrl: { [newUrl]: { view: view("0.14.10") } } });
-		autoUpdateHosts();
-		expect(start).toHaveBeenCalledOnce();
-		useHostUpdateStore.setState({ hostIds: { [oldUrl]: "host-b" }, byUrl: { [oldUrl]: { view: view("0.14.10") } } });
-		autoUpdateHosts();
-		expect(start).toHaveBeenLastCalledWith(oldUrl);
-		expect(start).toHaveBeenCalledTimes(2);
-	});
-
-	it("auto-updates desktop-app hosts to whatever their own channel installs", () => {
-		const start = vi.spyOn(aoBridge.remotes, "startHostUpdate").mockResolvedValue({ ...view("0.14.10", "updating"), method: "app" });
-		useHostUpdateStore.setState({ localVersion: "0.15.0", hostIds: { [URL]: "host-a" }, byUrl: { [URL]: { view: { ...view("0.14.10"), method: "app" } } } });
-		autoUpdateHosts();
-		expect(start).toHaveBeenCalledExactlyOnceWith(URL);
-	});
-
 	it("drops a version read that lands after the host was disconnected and never auto-starts it", async () => {
 		const start = vi.spyOn(aoBridge.remotes, "startHostUpdate").mockResolvedValue(view("0.14.10", "updating"));
 		let answer!: (value: HostUpdateView) => void;
@@ -288,7 +243,6 @@ describe("host update flow", () => {
 		await read;
 		expect(useHostUpdateStore.getState().byUrl[URL]).toBeUndefined();
 		useHostUpdateStore.getState().patch(URL, { view: view("0.14.10") });
-		autoUpdateHosts();
 		expect(start).not.toHaveBeenCalled();
 	});
 

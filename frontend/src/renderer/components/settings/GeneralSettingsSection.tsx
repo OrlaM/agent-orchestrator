@@ -7,7 +7,6 @@ import type { AppLocale } from "../../i18n";
 import { useLocaleStore } from "../../stores/locale-store";
 import { useWindowTranslucencyRestartRequired } from "../../lib/window-translucency";
 import { useUiStore, type ChatFollowUpMode, type ChatSendKeyMode } from "../../stores/ui-store";
-import { captureRendererEvent } from "../../lib/telemetry";
 import { CliLinkSettings } from "./CliLinkSettingsRow";
 import { CliShadowSettingsRow } from "./CliShadowSettingsRow";
 import { openChromeAgentsSettings } from "./BrowserChromeSection";
@@ -508,10 +507,6 @@ export function GeneralSettingsSection({
 						checked={openOrchestratorOnProjectClick}
 						onCheckedChange={(checked) => {
 							setOpenOrchestratorOnProjectClick(checked);
-							void captureRendererEvent("ao.projects.click_target_changed", {
-								opens_orchestrator: checked,
-								source: "settings",
-							});
 						}}
 					/>
 				</SettingsRow>

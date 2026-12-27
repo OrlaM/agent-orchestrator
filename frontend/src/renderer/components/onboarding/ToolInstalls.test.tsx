@@ -20,8 +20,6 @@ vi.mock("../../hooks/useAgentAuth", async (importOriginal) => ({
 	probeAgentAuth: auth.probe,
 }));
 
-import { setAnalyticsOptedOut } from "../../lib/analytics-opt-out";
-import { resetOnboardingTelemetryForTests, startOnboardingAction } from "../../lib/onboarding-telemetry";
 import { agentRowState, InstallProblem, InstallProgress, useAgentInstalls, useGhInstall, closeLoginWorkflow, LOGIN_LIFETIME_MS, LOGIN_VERIFY_MS, useLoginLifetime, useOnboardingLogin, useVerifyWhileSigningIn, verifyAgentSignIn } from "./ToolInstalls";
 
 const plan = (agentId: string, automatic = true) => ({
@@ -71,7 +69,6 @@ beforeEach(() => {
 	api.GET.mockReset().mockResolvedValue({ data: undefined });
 	api.POST.mockReset();
 	// Attempts the funnel holds open between tests would change what a mount resumes.
-	resetOnboardingTelemetryForTests();
 });
 
 describe("useGhInstall", () => {
@@ -124,28 +121,18 @@ describe("useGhInstall", () => {
 		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 	});
 
-	it("follows an install started before the page was left, back to its end", async () => {
-		// Started on an earlier visit to the page (Back unmounted it).
-		startOnboardingAction("gh_install", { target: "gh", step: "tools" });
-		api.GET.mockResolvedValue({ data: { target: "gh", status: "failed", error: "brew failed." } });
-		render(wrap(<GhHarness />));
-		expect(await screen.findByRole("alert")).toHaveTextContent("brew failed.");
-		expect(screen.getByTestId("ended")).toHaveTextContent("true");
-		expect(api.POST).not.toHaveBeenCalled();
-	});
-
-	it("follows an install started before the page was left with analytics off", async () => {
-		setAnalyticsOptedOut(true);
-		try {
-			const onInstalled = vi.fn();
-			startOnboardingAction("gh_install", { target: "gh", step: "tools" });
-			api.GET.mockResolvedValue({ data: { target: "gh", status: "succeeded" } });
-			render(wrap(<GhHarness onInstalled={onInstalled} />));
-			await waitFor(() => expect(onInstalled).toHaveBeenCalledOnce());
-			expect(api.POST).not.toHaveBeenCalled();
-		} finally {
-			setAnalyticsOptedOut(false);
-		}
+	it.each(["failed", "succeeded"])("follows a running install after returning to the page when it %s", async (status) => {
+		const onInstalled = vi.fn();
+		api.GET.mockResolvedValue({ data: { target: "gh", status: "idle" } });
+		api.POST.mockResolvedValue({ data: { target: "gh", status: "installing" } });
+		const first = render(wrap(<GhHarness />));
+		await userEvent.click(screen.getByRole("button", { name: "install gh" }));
+		first.unmount();
+		api.GET.mockResolvedValue({ data: { target: "gh", status, error: "brew failed." } });
+		render(wrap(<GhHarness onInstalled={onInstalled} />));
+		if (status === "succeeded") await waitFor(() => expect(onInstalled).toHaveBeenCalledOnce());
+		else expect(await screen.findByRole("alert")).toHaveTextContent("brew failed.");
+		expect(api.POST).toHaveBeenCalledOnce();
 	});
 
 	it("follows a running install to the end", async () => {

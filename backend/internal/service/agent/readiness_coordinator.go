@@ -118,6 +118,7 @@ type readinessCallKey struct {
 }
 
 type readinessCoordinator struct {
+	localDisplayOnly    bool
 	dataDir             string
 	ctx                 context.Context
 	factory             func() []agentregistry.HarnessAgent
@@ -333,6 +334,10 @@ func (c *readinessCoordinator) ensureMode(ctx context.Context, agentIDs []string
 	if !purpose.Valid() {
 		return nil, errors.Errorf("invalid readiness purpose %q", purpose)
 	}
+	if c.localDisplayOnly && purpose == domain.AgentReadinessPurposeDisplay {
+		requested = readinessInvalidateInstallation | (requested & readinessForce)
+		presenceOnly = true
+	}
 	ids, err := c.normalizeIDs(agentIDs)
 	if err != nil {
 		return nil, err
@@ -347,7 +352,7 @@ func (c *readinessCoordinator) ensureMode(ctx context.Context, agentIDs []string
 	for index, id := range ids {
 		go func(index int, id string) {
 			if requested&readinessForce != 0 {
-				c.invalidate(ctx, id, readinessInvalidateAll)
+				c.invalidate(ctx, id, requested&readinessInvalidateAll)
 			}
 			select {
 			case semaphore <- struct{}{}:
@@ -968,6 +973,9 @@ func (c *readinessCoordinator) Warm() <-chan struct{} {
 		// probe. Adapters without a presence capability retain their existing
 		// installation check behavior.
 		_, _ = c.ensureMode(c.ctx, nil, domain.AgentReadinessPurposeDisplay, readinessInvalidateInstallation, true)
+		if c.localDisplayOnly {
+			return
+		}
 		// Preserve the warm authentication pass without asking adapters to
 		// resolve installation again. An identity-pending installation yields an
 		// inconclusive auth observation until an explicit normal refresh.

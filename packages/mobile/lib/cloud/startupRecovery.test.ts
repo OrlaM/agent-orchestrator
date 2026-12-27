@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { stepStatus } from "../session/sessionStartup";
 import { createCloudClient } from "./client";
 import { CloudError } from "./errors";
-import { readFileSync } from "node:fs";
 import { CLOUD_RECOVERY_ENDPOINTS } from "../../../shared/cloud/session-lifecycle";
 import { checkoutOnOpen, recoverCloudStartup } from "./recovery";
 import { cloudStartupView } from "./startup";
@@ -108,12 +107,6 @@ describe("opening a Cloud session", () => {
 		expect(c.requestWorkspaceCheckout).toHaveBeenCalledTimes(1);
 	});
 
-	// Steer acts on a turn a worker took; with only a waiting message it would
-	// send a new message instead, so the composer must not offer it.
-	it("offers Steer only for a turn a worker took", () => {
-		const screen = readFileSync(new URL("./CloudSessionScreen.tsx", import.meta.url), "utf8");
-		expect(screen).toMatch(/<ChatComposer[\s\S]*?steerUnavailable=\{!turnLifecycle\?\.runningTurnId\}[\s\S]*?\/>/);
-	});
 });
 
 // Each recovery posts to the endpoint the shared model names (and the contract test checks).

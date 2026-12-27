@@ -330,7 +330,7 @@ func (e *ClassifiedSpawnError) Error() string {
 
 func (e *ClassifiedSpawnError) Unwrap() error { return e.Err }
 
-// SentryTags implements the sentryobs tagged-error hook.
+// SentryTags implements the faults tagged-error hook.
 func (e *ClassifiedSpawnError) SentryTags() map[string]string {
 	return map[string]string{"failed_step": e.Step, "cause": e.Cause}
 }

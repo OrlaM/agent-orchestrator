@@ -2,11 +2,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { History, LoaderCircle, User } from "@/components/app-icons";
 import { useArtifactVersion, useArtifactVersions, useSyncArtifactVersions, type ArtifactVersionSummary, type CloudArtifactVersions } from "../hooks/useArtifactVersions";
-import { GithubAvatar } from "@aoagents/product-ui";
-import { useQuery } from "@tanstack/react-query";
 import { AgentAvatar } from "./AgentAvatar";
 import { fileMediaKind } from "../lib/file-media";
-import { getGitHubStatus } from "../lib/github-daemon";
 import { cn } from "../lib/utils";
 import { FileMediaPreview } from "./FileMediaPreview";
 import { MarkdownFileView } from "./markdown/MarkdownFileView";
@@ -35,7 +32,6 @@ export function formatVersionTime(isoDate: string, now: Date = new Date()): stri
 function VersionItem({
 	current,
 	fallbackHarness,
-	login,
 	onSelect,
 	restoredNote,
 	selected,
@@ -44,8 +40,6 @@ function VersionItem({
 	current: boolean;
 	/** The session's agent, for a version recorded before its own was kept. */
 	fallbackHarness: string;
-	/** The user's GitHub username, once known; a version they saved shows their avatar. */
-	login?: string;
 	onSelect: () => void;
 	/** "Restored from …", for a version that came from a restore. */
 	restoredNote?: string;
@@ -63,16 +57,11 @@ function VersionItem({
 				</span>
 				{restoredNote ? <span className="truncate text-caption text-passive">{restoredNote}</span> : null}
 			</span>
-			{/* Who wrote it: the agent's logo, or the user's avatar for a save made in the app. One fixed box keeps both the same size and centre. */}
-			<span className="ml-auto flex size-icon-md shrink-0 items-center justify-center" title={version.source === "user" ? login || t("artifacts.history.you") : undefined}>
+			<span className="ml-auto flex size-icon-md shrink-0 items-center justify-center" title={version.source === "user" ? t("artifacts.history.you") : undefined}>
 				{version.source === "user" ? (
-					login ? (
-						<GithubAvatar className="size-full" login={login} />
-					) : (
-						<span aria-hidden="true" className="flex size-full items-center justify-center rounded-full bg-muted text-muted-foreground">
-							<User className="size-icon-xs" />
-						</span>
-					)
+					<span aria-hidden="true" className="flex size-full items-center justify-center rounded-full bg-muted text-muted-foreground">
+						<User className="size-icon-xs" />
+					</span>
 				) : (
 					<AgentAvatar className="size-full" provider={harness} />
 				)}
@@ -112,9 +101,6 @@ export function ArtifactHistoryMenu({
 	const [showAll, setShowAll] = useState(false);
 	const versions = useArtifactVersions({ cloud, enabled: true, hostId, path, sessionId });
 	const syncVersions = useSyncArtifactVersions({ cloud, hostId, path, sessionId });
-	// Whose avatar marks a version saved in the app: the GitHub account the daemon is signed in as.
-	const { data: github } = useQuery({ queryKey: ["github-status"], queryFn: getGitHubStatus, staleTime: 5 * 60_000 });
-	const login = github?.login;
 	const list = versions.data ?? [];
 	const shown = showAll ? list : list.slice(0, VERSIONS_SHOWN);
 	const currentVersion = list[0]?.version;
@@ -149,7 +135,6 @@ export function ArtifactHistoryMenu({
 								current={isCurrent}
 								fallbackHarness={fallbackHarness}
 								key={version.version}
-								login={login}
 								onSelect={() => onSelect(isCurrent ? null : version.version)}
 								restoredNote={restoredNoteOf(version)}
 								selected={isCurrent ? selectedVersion === null : selectedVersion === version.version}

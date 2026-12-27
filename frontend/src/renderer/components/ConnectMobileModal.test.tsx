@@ -58,7 +58,6 @@ vi.mock("../hooks/useAwake", () => ({
 	awakeCapability: () => ({ available: true }),
 }));
 
-vi.mock("../lib/telemetry", () => ({ captureRendererEvent: vi.fn() }));
 vi.mock("../lib/mobile-pairing-code", () => {
 	let made = 0;
 	return {
@@ -542,41 +541,16 @@ test.skip("shows setup steps and no QR when certs are not enabled", async () => 
 	expect(qrPayload()).toBeNull();
 });
 
-// A failing secure-pairing POST must surface an error rather than silently
-// snapping the switch back on the next status refetch with no explanation.
-test("surfaces an error when enabling secure pairing fails", async () => {
+test("opening settings leaves available Tailscale HTTPS off", async () => {
 	mobileStatus.securePairing = {
 		enabled: false, available: true, active: false,
 		host: "", port: 0, reason: "",
 	};
 	const { apiClient } = await import("../lib/api-client");
-	vi.mocked(apiClient.POST).mockImplementationOnce(async () => ({
-		data: undefined,
-		error: { message: "secure pairing failed" },
-	}));
+	vi.mocked(apiClient.POST).mockClear();
 	renderMobileSettings();
-
-	await waitFor(() => expect(screen.getByText("failed")).toBeInTheDocument());
-});
-
-// TLS is no longer a switch: iOS refuses cleartext to a 100.x address, so a
-// Tailscale pairing with it off works on Android and fails on iPhone with
-// nothing to explain why. Selecting Tailscale turns it on.
-test("turns secure pairing on wherever a tailnet address exists", async () => {
-	mobileStatus.securePairing = {
-		enabled: false, available: true, active: false,
-		host: "", port: 0, reason: "",
-	};
-	const { apiClient } = await import("../lib/api-client");
-	renderMobileSettings();
-
-	await waitFor(() =>
-		expect(apiClient.POST).toHaveBeenCalledWith("/api/v1/mobile/secure-pairing", { body: { enabled: true } }),
-	);
-	expect(screen.queryByRole("switch", { name: "Secure pairing (TLS)" })).not.toBeInTheDocument();
-	// Nothing to report while it works: the panel guarantees TLS, so only a
-	// failure earns space.
-	expect(screen.queryByTestId("secure-pairing-reason")).not.toBeInTheDocument();
+	expect(await screen.findByTestId("mobile-pairing")).toBeInTheDocument();
+	expect(apiClient.POST).not.toHaveBeenCalledWith("/api/v1/mobile/secure-pairing", { body: { enabled: true } });
 });
 
 // A tailnet with no certificates rejects every attempt. Retrying on each status
@@ -701,7 +675,7 @@ test("turns Connect Mobile on when opened to pair a phone", async () => {
 	mobileStatus.enabled = false;
 	act(() => useUiStore.getState().openGlobalSettings("mobile", { startPairing: true }));
 	renderMobileSettings();
-	await waitFor(() => expect(apiClient.POST).toHaveBeenCalledWith("/api/v1/mobile/enable"));
+	await waitFor(() => expect(apiClient.POST).toHaveBeenCalledWith("/api/v1/mobile/enable-lan-only"));
 	act(() => useUiStore.getState().closeSettings());
 });
 
@@ -716,20 +690,20 @@ test("an opening that found Connect Mobile on leaves it off once switched off", 
 	await waitFor(() => expect(apiClient.POST).toHaveBeenCalledWith("/api/v1/mobile/disable"));
 	await waitFor(() => expect(screen.getByRole("switch", { name: "Connect mobile" })).toHaveAttribute("aria-checked", "false"));
 	await new Promise((resolve) => setTimeout(resolve, 50));
-	expect(apiClient.POST).not.toHaveBeenCalledWith("/api/v1/mobile/enable");
+	expect(apiClient.POST).not.toHaveBeenCalledWith("/api/v1/mobile/enable-lan-only");
 });
 
 test("turns Connect Mobile on once per opening, not again when the page comes back", async () => {
 	mobileStatus.enabled = false;
 	act(() => useUiStore.getState().openGlobalSettings("mobile", { startPairing: true }));
 	const first = renderMobileSettings();
-	await waitFor(() => expect(apiClient.POST).toHaveBeenCalledWith("/api/v1/mobile/enable"));
+	await waitFor(() => expect(apiClient.POST).toHaveBeenCalledWith("/api/v1/mobile/enable-lan-only"));
 	first.unmount();
 	// Another Settings page and back: the same opening, still off.
 	renderMobileSettings();
 	await screen.findByRole("button", { name: "Generate" });
 	await new Promise((resolve) => setTimeout(resolve, 50));
-	expect((vi.mocked(apiClient.POST).mock.calls as unknown[][]).filter(([path]) => path === "/api/v1/mobile/enable")).toHaveLength(1);
+	expect((vi.mocked(apiClient.POST).mock.calls as unknown[][]).filter(([path]) => path === "/api/v1/mobile/enable-lan-only")).toHaveLength(1);
 });
 
 test("does not turn Connect Mobile on from a cached off status", async () => {
@@ -739,7 +713,7 @@ test("does not turn Connect Mobile on from a cached off status", async () => {
 	act(() => useUiStore.getState().openGlobalSettings("mobile", { startPairing: true }));
 	renderMobileSettings(client);
 	await waitFor(() => expect(screen.getByRole("switch", { name: "Connect mobile" })).toHaveAttribute("aria-checked", "true"));
-	expect(apiClient.POST).not.toHaveBeenCalledWith("/api/v1/mobile/enable");
+	expect(apiClient.POST).not.toHaveBeenCalledWith("/api/v1/mobile/enable-lan-only");
 });
 
 test("does not turn Connect Mobile on when browsed to", async () => {
@@ -747,7 +721,7 @@ test("does not turn Connect Mobile on when browsed to", async () => {
 	act(() => useUiStore.getState().openGlobalSettings("mobile"));
 	renderMobileSettings();
 	await screen.findByRole("button", { name: "Generate" });
-	expect(apiClient.POST).not.toHaveBeenCalledWith("/api/v1/mobile/enable");
+	expect(apiClient.POST).not.toHaveBeenCalledWith("/api/v1/mobile/enable-lan-only");
 	act(() => useUiStore.getState().closeSettings());
 });
 

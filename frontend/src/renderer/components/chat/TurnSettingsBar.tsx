@@ -17,7 +17,6 @@
  * provider's; only the grouping of the triggers is AO's.
  */
 
-import { uiUsage, useTelemetrySurface } from "../../lib/ui-usage-telemetry";
 import { Fragment, useMemo, useState, type FocusEvent, type ReactNode } from "react";
 import { Check, ChevronDown, Hand, ListTodo, PencilLine, ShieldAlert, ShieldCheck, ShieldX, SlidersHorizontal, TriangleAlert, type AppIcon } from "@/components/app-icons";
 import { useTranslation } from "react-i18next";
@@ -516,9 +515,8 @@ export function TurnSettingsBar({
 		}
 		: undefined;
 	// Given the picker's pick, so a setting changed here is a choice, not an abandoned menu.
-	const pickerExtras = hasPickerExtras ? (markPick: () => void) => {
+	const pickerExtras = hasPickerExtras ? () => {
 		const apply = (optionId: string, value: ChatConfigOptionValue) => {
-			markPick();
 			applyOption(optionId, value);
 		};
 		return (
@@ -738,13 +736,6 @@ export function TurnSettingsBar({
 // AO runs its auto tiers in accept-edits and approves the rest itself.
 const AGY_AO_APPROVAL_CHOICE = "ao-auto-approve";
 
-/** Open state and picks of a model menu, for the model picker's usage counts. */
-function useModelPickerTelemetry() {
-	const [open, setOpen] = useState(false);
-	const markPick = useTelemetrySurface("model_picker", open, { choice: true });
-	return { onOpenChange: setOpen, markPick };
-}
-
 function ModelEffortPicker({
 	models,
 	settings,
@@ -783,11 +774,8 @@ function ModelEffortPicker({
 	onChangeConfigOption?: (optionId: string, value: ChatConfigOptionValue) => void;
 }) {
 	const { t } = useTranslation();
-	const picker = useModelPickerTelemetry();
 	// Any applied choice is a pick; a different model is also a model change.
 	const change = (next: TurnSettings) => {
-		picker.markPick();
-		if (next.model !== settings.model) uiUsage.modelChanged();
 		onChange(next);
 	};
 	const catalog = useMemo(() => models.map((model) => ({ ...model, label: model.displayName })), [models]);
@@ -795,13 +783,13 @@ function ModelEffortPicker({
 	const savedEffort = settings.reasoningEffort === "default" ? "" : settings.reasoningEffort ?? "";
 
 	return (
-		<OptionMenu onOpenChange={picker.onOpenChange}>
+		<OptionMenu>
 				<OptionMenuTrigger variant="ghost"
 					showCaret={false}
 					disabled={disabled}
 					aria-label="Model and reasoning effort for the next turn"
 					data-shortcut-target="model-picker"
-					data-telemetry-id="composer.model_picker"
+					data-model-picker="true"
 					title={
 						reroute
 							? `The provider answered with ${rerouted} instead of ${reroute.fromModel ?? chosenLabel}${
@@ -813,12 +801,12 @@ function ModelEffortPicker({
 				>
 					<span className="min-w-0 max-w-[38ch] truncate">{groupLabel}</span>
 				</OptionMenuTrigger>
-			<OptionMenuContent align="start" className={CHAT_MENU_CLASS} data-telemetry-surface="model_picker" onCloseAutoFocus={restoreComposerFocus}>
+			<OptionMenuContent align="start" className={CHAT_MENU_CLASS} onCloseAutoFocus={restoreComposerFocus}>
 				<OptionMenuSub closeOnSelect>
 					<OptionMenuSubTrigger label="Model" value={modelLabel} />
 					{/* Scroll on an inner strip: the surface utility caps height but wheel
 					    events do not reliably reach an outer overflow on nested submenus. */}
-					<OptionMenuSubContent data-telemetry-surface="model_picker" scrollable className={CHAT_MENU_CLASS} onFocus={focusModelSearch}>
+					<OptionMenuSubContent scrollable className={CHAT_MENU_CLASS} onFocus={focusModelSearch}>
 						<ModelMenuChoices models={catalog} selectedId={settings.model}>
 							{(matches, searchActiveID, optionID) => matches.map((model) => (
 								<OptionMenuItem
@@ -844,7 +832,7 @@ function ModelEffortPicker({
 							label={t("settings.models.effort")}
 							value={effortDisplayLabel({ value: savedEffort, choices: effortChoices, followLabel: t("settings.models.effort"), t, defaultEffort })}
 						/>
-						<OptionMenuSubContent data-telemetry-surface="model_picker" className={CHAT_MENU_CLASS}>
+						<OptionMenuSubContent className={CHAT_MENU_CLASS}>
 							<EffortMenuItems
 								value={savedEffort}
 								choices={effortChoices}

@@ -115,7 +115,6 @@ import {
 	onboardingFormLabelClass,
 } from "../lib/onboarding-ui";
 import { AUTOMATION_TEMPLATES, type AutomationTemplateID, type AutomationUseCase } from "../lib/automation-templates";
-import { automationPromptLengthBucket, captureRendererEvent } from "../lib/telemetry";
 import { cn } from "../lib/utils";
 
 type StatusFilter = "all" | "enabled" | "paused";
@@ -1291,7 +1290,6 @@ function AutomationFormDialog({
 
 	useEffect(() => {
 		if (!open) return;
-		if (!edited) void captureRendererEvent("ao.automations.create_opened");
 		setCloudDraft(null);
 		setProjectId(edited?.projectId ?? "");
 		setName(edited?.displayName ?? "");
@@ -1478,14 +1476,6 @@ function AutomationFormDialog({
 			...(!editing || effort !== (automation?.effort ?? "") ? { effort } : {}),
 		};
 		const harnessChanged = !editing || harness !== (automation?.harness ?? "") || Object.keys(tuning).length > 0;
-		const funnel = editing
-			? null
-			: {
-					project_id: projectId,
-					// Telemetry still files Weekdays under custom, where it lived before it was a preset.
-					...(calling ? {} : { schedule_preset: schedule.preset === "weekdays" ? "custom" : schedule.preset }),
-					prompt_length_bucket: automationPromptLengthBucket(prompt.trim()),
-				};
 		try {
 			if (isCloud) {
 				// A cloud automation runs in trusted mode, on the picked model and effort
@@ -1536,14 +1526,12 @@ function AutomationFormDialog({
 					: scheduleChanged ? { rrule: nextRRule } : {}),
 			});
 		} catch (error) {
-			if (!funnel) throw error;
+			if (editing) throw error;
 			// The dialog already renders the mutation's error, so letting this
 			// reject only reported the same failure a second time as an
 			// unhandled renderer exception.
-			void captureRendererEvent("ao.renderer.automation_create_failed", funnel);
 			return;
 		}
-		if (funnel) void captureRendererEvent("ao.renderer.automation_create_succeeded", funnel);
 	}
 
 	return (

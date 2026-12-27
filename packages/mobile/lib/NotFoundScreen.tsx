@@ -1,7 +1,6 @@
 import { useRouter } from "expo-router";
 import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
-import { reportErrorShown } from "./telemetry/uiUsageRegistry";
 import { Button, EmptyState } from "./ui";
 
 /**
@@ -17,7 +16,6 @@ import { Button, EmptyState } from "./ui";
 export function NotFoundScreen() {
 	const router = useRouter();
 	useEffect(() => {
-		reportErrorShown("screen", "route_not_found");
 	}, []);
 	return (
 		<View style={styles.center}>

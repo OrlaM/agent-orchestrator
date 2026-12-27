@@ -125,7 +125,7 @@ function renderURL(url: unknown): URL {
 
 /** The network the daemon allows this agent's pages: never more than the agent's own sandbox has. */
 function renderNetwork(network: unknown): RenderNetwork {
-	if (network === undefined || network === "public") return "public";
+	if (network === undefined || network === "public") return "none";
 	if (network === "none") return "none";
 	throw renderCheckError("INVALID_ARGUMENT", 'render network must be "public" or "none"');
 }
@@ -297,10 +297,7 @@ async function withRenderWindow<T>(
 		// The page itself is the one local address the check may load. Each refused
 		// destination is reported once, so the agent knows why a resource is missing.
 		const refused = new Set<string>();
-		const why =
-			network === "none"
-				? "The agent has no network access, so the check loads no network resources."
-				: "A render check loads only public addresses.";
+		const why = "Render checks run offline.";
 		const onRefused = (destination: string) => {
 			if (refused.has(destination)) return;
 			refused.add(destination);

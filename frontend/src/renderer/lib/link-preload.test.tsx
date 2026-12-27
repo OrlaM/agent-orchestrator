@@ -1,6 +1,6 @@
 import { createRef } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppLink } from "../components/AppLink";
 import { linkPreviewQueryKey } from "../hooks/useLinkPreview";
 import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
@@ -64,6 +64,9 @@ afterEach(() => {
 	queryClient.clear();
 	vi.useRealTimers();
 });
+
+beforeEach(() => { vi.stubEnv("VITE_AO_LINK_PREVIEWS", "on"); });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("isPullRequestLink", () => {
 	it.each([

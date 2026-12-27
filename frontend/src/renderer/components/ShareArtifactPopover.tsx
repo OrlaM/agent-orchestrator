@@ -27,11 +27,8 @@ import { workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
 import { useSettings } from "../hooks/useSettings";
 import { aoBridge } from "../lib/bridge";
 import { useCloseWhenFrameFocused } from "./ui/menu-focus";
-import { publishResultEvent } from "../lib/artifact-telemetry";
 import type { ArtifactRow } from "../lib/artifacts";
 import { useCloudSession } from "../lib/cloud-session";
-import { clearSignInSource, noteSignInSource, noteUpgradeSource } from "../lib/cloud-telemetry";
-import { captureRendererEvent } from "../lib/telemetry";
 import { onArtifactLinksUnpublished, trackPublish } from "../lib/unpublish-artifacts";
 import { cn } from "../lib/utils";
 import { artifactCommentsKey, useArtifactCommentsStore } from "../stores/artifact-comments-store";
@@ -587,7 +584,7 @@ export function ShareArtifactButton({ file, name, className, iconOnly = false, r
 				if (dialogOverSharePopover()) event.preventDefault();
 			}}
 		>
-			{open ? <SharePanel alreadyPublished={Boolean(share) || (!checked && published)} file={file} name={name} onClose={() => onOpenChange(false)} onChanged={recheck} republishOnOpen={republishOnOpen} /> : null}
+			{open ? <SharePanel file={file} name={name} onClose={() => onOpenChange(false)} onChanged={recheck} republishOnOpen={republishOnOpen} /> : null}
 		</PopoverContent>
 	);
 	// Not offered where the control plane does not serve share links.
@@ -643,7 +640,6 @@ function SharePanel({
 	onChanged,
 	republishOnOpen = false,
 	unpublishOnOpen = false,
-	alreadyPublished = false,
 }: {
 	file: Omit<CloudShareFile, "baseUrl" | "shareId">;
 	name: string;
@@ -711,42 +707,8 @@ function SharePanel({
 	// Publish funnel telemetry: enums only, never the file's name, path, link
 	// or the people invited. Opening the panel is the Publish click, once per
 	// panel; Unpublish opens it on its confirmation instead.
-	const clickSent = useRef(false);
-	useEffect(() => {
-		if (clickSent.current || unpublishOnOpen) return;
-		clickSent.current = true;
-		void captureRendererEvent("ao.artifacts.publish_clicked", { already_published: alreadyPublished, signed_in: signedIn });
-	}, []); // eslint-disable-line react-hooks/exhaustive-deps
-	// The sign-in prompt and a refusal the panel opens on count once per
-	// panel: it is decided again when the session or a fresher list arrives.
-	// A refusal on open is publish_blocked, not publish_failed: nothing was
-	// attempted. Unpublish's confirmation is not a publish, so it is not blocked.
-	const reported = useRef(new Set<string>());
-	const reportOnce = (key: string, send: () => void) => {
-		if (reported.current.has(key)) return;
-		reported.current.add(key);
-		send();
-	};
-	const showSignIn = (reason: "signed_out" | "session_expired") => {
-		reportOnce("sign_in", () => void captureRendererEvent("ao.artifacts.sign_in_prompt_shown", { reason }));
-		setPhase({ kind: "signin" });
-	};
-	const blockedOnOpen = (reason: "limit" | "unsupported", isRepublish: boolean) => {
-		if (unpublishOnOpen) return;
-		reportOnce("blocked", () => void captureRendererEvent("ao.artifacts.publish_blocked", { reason, is_republish: isRepublish }));
-	};
-	// A sign-in started here is reported as Publish's (cloud_signed_in's
-	// source), unless the panel closes before it finishes.
-	const signInNoted = useRef(false);
-	useEffect(() => () => {
-		if (signInNoted.current) clearSignInSource("artifact_publish");
-	}, []);
-	const signIn = () => {
-		void captureRendererEvent("ao.artifacts.sign_in_clicked");
-		noteSignInSource("artifact_publish");
-		signInNoted.current = true;
-		void aoBridge.cloud.signIn();
-	};
+	const showSignIn = () => setPhase({ kind: "signin" });
+	const signIn = () => void aoBridge.cloud.signIn();
 
 	// Every read or change of who the link is shared with takes the next
 	// number. A full list (a read, or an invite's answer) is shown only if
@@ -803,7 +765,7 @@ function SharePanel({
 			case "not_owner":
 				return setPhase({ kind: "notOwner" });
 			case "signed_out":
-				return showSignIn("session_expired");
+				return showSignIn();
 			case "error":
 				return setPhase({ kind: "error", message: result.message });
 		}
@@ -814,7 +776,7 @@ function SharePanel({
 	// computer opens on its setup. publishNow false (after a cancel) waits too.
 	const load = useCallback(({ publishNow = true }: { publishNow?: boolean } = {}) => {
 		if (!signedIn) {
-			showSignIn("signed_out");
+			showSignIn();
 			return () => undefined;
 		}
 		let cancelled = false;
@@ -849,7 +811,6 @@ function SharePanel({
 			// The link this file was published to from here, while it is active.
 			const current = inspection.shareId ? links.shares.find((share) => share.id === inspection.shareId && !share.revokedAt) : undefined;
 			if (inspection.unsupported) {
-				blockedOnOpen("unsupported", Boolean(current));
 				return setPhase({ kind: "unsupported" });
 			}
 			if (current) {
@@ -869,7 +830,6 @@ function SharePanel({
 			const likelyNew = !links.shares.some((share) => !share.revokedAt && share.name === inspection.name);
 			if (!links.unlimited && likelyNew && links.used >= links.limit) {
 				// No active link here, so this would be a new one.
-				blockedOnOpen("limit", false);
 				return setPhase({ kind: "limit", limit: links.limit });
 			}
 			// A cloud session's file is already in the bucket: it publishes at once.
@@ -955,12 +915,10 @@ function SharePanel({
 		try {
 			const result = await pending.result;
 			// Sent here, not in settle: this runs once per publish even if the panel closed meanwhile.
-			void captureRendererEvent(...publishResultEvent(result, Boolean(share)));
 			settle(result, links, share);
 			if (result.status === "published" && subjects) void addSubjects(result.share.id, subjects, "artifacts.share.people.teamsFailed");
 			if (result.status === "published" && !share && keepThreads && pageTakesThreads) void keepCommentThreads(result.share.slug);
 		} catch (error) {
-			void captureRendererEvent("ao.artifacts.publish_failed", { is_republish: Boolean(share), reason: "other" });
 			setPhase({ kind: "error", message: errorMessage(error) });
 		} finally {
 			if (pendingShares.get(key) === pending) setPending(key, undefined);
@@ -982,7 +940,6 @@ function SharePanel({
 		setPhase({ ...shown, unpublishing: "busy" });
 		try {
 			await aoBridge.cloudShare.unpublish(baseUrl, shown.share.id);
-			void captureRendererEvent("ao.artifacts.unpublished");
 			refreshArtifacts();
 			onChanged?.();
 			if (unpublishOnOpen) return onClose();
@@ -1171,7 +1128,7 @@ function SharePanel({
 					{status(t("artifacts.share.limitReached", { limit: phase.limit }))}
 					{footer(
 						null,
-						<Button onClick={() => { onClose(); noteUpgradeSource("artifact_limit"); openSettings("billing"); }} size="sm" type="button" variant="primary">
+						<Button onClick={() => { onClose(); openSettings("billing"); }} size="sm" type="button" variant="primary">
 							{t("artifacts.share.upgrade")}
 						</Button>,
 					)}
@@ -1392,7 +1349,6 @@ function SharePanel({
 							<Button
 								onClick={() => void aoBridge.clipboard.writeText(link).then(() => {
 									setCopied(true);
-									void captureRendererEvent("ao.artifacts.link_copied", { surface: "panel" });
 								})}
 								size="sm"
 								type="button"

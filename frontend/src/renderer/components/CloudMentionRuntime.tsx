@@ -18,7 +18,6 @@ import { isNotificationAllowed } from "../lib/notification-preferences";
 import { useNotificationPreferencesStore } from "../stores/notification-preferences-store";
 import { invalidateCommentThreads, openAside, openThreadInView } from "../lib/cloud-asides";
 import { useNavigateToSession } from "../lib/navigate-to-session";
-import { captureRendererEvent } from "../lib/telemetry";
 
 const CLOUD_MENTION_ALERT_PREFIX = "cloud-mention:";
 const MAX_REMEMBERED = 256;
@@ -50,20 +49,17 @@ export function useOpenMention(): (target: MentionOpenTarget, projectId?: string
 		if (target.asideId && threads) {
 			// Opened before the page is drawn, so the thread is there in its first frame.
 			openThreadInView({ orgId: target.orgId, sessionId: target.sessionId, asideId: target.asideId, ...(project ? { projectId: project } : {}) }, { focusReply: true });
-			void captureRendererEvent("ao.notifications.opened", { target: "threads" });
 			void navigate({ to: "/threads" });
 			return true;
 		}
 		if (!project) return false;
 		if (target.kind === "orchestrator_message") {
-			void captureRendererEvent("ao.notifications.opened", { target: "session" });
 			void navigate({ to: "/orchestrators/$orchestratorId", params: { orchestratorId: project } });
 			return true;
 		}
 		// Opened before the session is drawn, so the pane is there in its first frame.
 		if (target.asideId) openAside(target.sessionId, target.asideId);
 		requestMentionFocus(target);
-		void captureRendererEvent("ao.notifications.opened", { target: "session" });
 		navigateToSession(project, target.sessionId);
 		return true;
 	}, [navigate, navigateToSession, threads]);

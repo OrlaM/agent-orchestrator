@@ -1,4 +1,4 @@
-import { getApiBaseUrl, reportingFetch } from "./api-client";
+import { getApiBaseUrl, daemonFetch as fetchRequest } from "./api-client";
 import { markApiError } from "./reported-errors";
 
 export interface GitHubStatusResponse {
@@ -40,7 +40,7 @@ async function daemonFetch<T>(path: string, init?: RequestInit): Promise<T> {
 	const baseUrl = getApiBaseUrl();
 	if (!baseUrl) throw new Error("Daemon is not running.");
 	// Shares the API client's failure reporting; these calls used to bypass it.
-	const res = await reportingFetch(new Request(`${baseUrl}${path}`, init));
+	const res = await fetchRequest(new Request(`${baseUrl}${path}`, init));
 	if (!res.ok) {
 		const body = await res.json().catch(() => ({}));
 		const message = typeof body?.message === "string" ? body.message : typeof body?.error === "string" ? body.error : `Request failed (${res.status})`;

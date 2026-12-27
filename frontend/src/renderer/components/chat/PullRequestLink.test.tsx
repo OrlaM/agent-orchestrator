@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { linkPreviewQueryKey } from "../../hooks/useLinkPreview";
 import { pullRequestPreviewQueryKey, type PullRequestPreview } from "../../hooks/usePullRequestPreview";
 import { queryClient } from "../../lib/query-client";
@@ -26,6 +26,9 @@ function seed(url: string, preview: Partial<PullRequestPreview>) {
 		additions: 0, deletions: 0, changedFiles: 0, ...preview,
 	} satisfies PullRequestPreview);
 }
+
+beforeEach(() => { vi.stubEnv("VITE_AO_LINK_PREVIEWS", "on"); });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("pullRequestChipLabel", () => {
 	it("makes a chip only of text that names the same PR", () => {

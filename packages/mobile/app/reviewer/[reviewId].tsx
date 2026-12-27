@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { ReviewerComposer } from "../../lib/chat/ReviewerComposer";
 import { ChatTimeline } from "../../lib/chat/ChatTimeline";
-import { CloudReviewerScreen } from "../../lib/cloud/CloudReviewerScreen";
+import { Redirect } from "expo-router";
 import { isCloudHost } from "../../lib/cloud/mapping";
 import { useChatKeyboard } from "../../lib/chat/useChatKeyboard";
 import { useMobileConversation } from "../../lib/chat/useConversation";
@@ -23,7 +23,7 @@ export { RouteErrorBoundary as ErrorBoundary } from "../../lib/RouteErrorBoundar
 export default function ReviewerConversationScreen() {
 	const { hostId, reviewId = "", sessionId = "", title } = useLocalSearchParams<{ hostId?: string; reviewId?: string; sessionId?: string; title?: string }>();
 	// A Cloud review's conversation comes from Orchestrator Cloud, not a daemon.
-	if (isCloudHost(hostId)) return <CloudReviewerScreen reviewId={reviewId} sessionId={sessionId.trim()} title={title} />;
+	if (isCloudHost(hostId)) return <Redirect href="/" />;
 	return hostId ? <HostScope key={hostId} hostId={hostId}><ReviewerConversationContent /></HostScope> : <ReviewerConversationContent />;
 }
 

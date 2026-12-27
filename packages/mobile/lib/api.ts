@@ -6,9 +6,6 @@ import type { PRCheck, PRCheckStatus, PRMergeQueueFacts } from "../../shared/pr/
 import { AoError } from "../../shared/telemetry/ao-error";
 import { authHeaders, httpBase, normalizeServerHost, type ServerConfig } from "./config";
 import { cachedInstallId, getInstallId } from "./installId";
-import { apiOperation } from "./apiOperation";
-import { captureMobileApiError, httpCategory } from "./sentry";
-import { reportRequestTimed, requestStartedIn, transportOf } from "./telemetry/uiUsageRegistry";
 import { noteRequestAnswered } from "./answeredRequests";
 import { UnreachableError } from "./connectionError";
 import type { AttentionLevel } from "./theme";
@@ -590,12 +587,6 @@ async function req(cfg: ServerConfig, path: string, init?: RequestInit, timeoutM
 	const stopWatching = options?.whileHostAnswers ? watchHost(cfg, cancel) : undefined;
 	let received: Response | undefined;
 	let bodyText = "";
-	// Time to the answer's headers, reported once the request's outcome is known.
-	let headersMs = 0;
-	// A background while this is in flight leaves it out of the timings. Both
-	// are taken again when the request leaves its lane: time in the queue is
-	// not the machine's.
-	let startedIn = requestStartedIn();
 	try {
 		const installId = cachedInstallId();
 		let startedAt = Date.now();
@@ -604,7 +595,7 @@ async function req(cfg: ServerConfig, path: string, init?: RequestInit, timeoutM
 			signal: controller.signal,
 			timeoutMs,
 			lanePriority: options?.priority,
-			onDispatch: () => { startedAt = Date.now(); startedIn = requestStartedIn(); },
+			onDispatch: () => { startedAt = Date.now(); },
 			headers: {
 				...authHeaders(cfg),
 				"Content-Type": "application/json",
@@ -614,7 +605,6 @@ async function req(cfg: ServerConfig, path: string, init?: RequestInit, timeoutM
 		}, async (response) => {
 			received = response;
 			noteRequestAnswered(startedAt);
-			headersMs = Date.now() - startedAt;
 			// This boundary serves finite JSON responses, not SSE or downloads.
 			// Finish loading here so writes with no body consumer also release their
 			// timer, and /sessions cannot fan out while its body is still stalled.
@@ -629,12 +619,8 @@ async function req(cfg: ServerConfig, path: string, init?: RequestInit, timeoutM
 			// error envelope stalls. Never turn a 401 into a retryable timeout.
 		} else if (isTimeoutError(e) || isAbortError(e)) {
 			// Timed out reaching the host (commonly a sleeping Tailscale peer).
-			captureMobileApiError(apiOperation(init?.method, path), "timeout", undefined, undefined, undefined, cfg.hostId, transportOf(cfg.endpointKind));
-			reportRequestTimed(null, transportOf(cfg.endpointKind), false, startedIn);
 			throw new UnreachableError("timeout", { cause: e });
 		} else {
-			captureMobileApiError(apiOperation(init?.method, path), "offline", undefined, undefined, undefined, cfg.hostId, transportOf(cfg.endpointKind));
-			reportRequestTimed(null, transportOf(cfg.endpointKind), false, startedIn);
 			throw new UnreachableError("offline", { cause: e });
 		}
 	} finally {
@@ -642,9 +628,6 @@ async function req(cfg: ServerConfig, path: string, init?: RequestInit, timeoutM
 		init?.signal?.removeEventListener("abort", cancel);
 	}
 	const res = received!;
-	// Once per answered request, by the kind of connection it went over. Timeouts
-	// and network failures were reported above; a cancelled request never is.
-	reportRequestTimed(headersMs, transportOf(cfg.endpointKind), res.ok, startedIn);
 	if (!res.ok) {
 		// The daemon returns a locked JSON envelope: { error, code, message, requestId }.
 		let detail = "";
@@ -658,10 +641,6 @@ async function req(cfg: ServerConfig, path: string, init?: RequestInit, timeoutM
 		} catch {
 			/* ignore */
 		}
-		// Server answered with an error: classify by status + daemon code, named
-		// by its route. The requestId stays on ApiError; the daemon's Sentry does
-		// not tag it, so sending it would correlate with nothing.
-		captureMobileApiError(apiOperation(init?.method, path), httpCategory(res.status), res.status, code, detail, cfg.hostId, transportOf(cfg.endpointKind));
 		throw new ApiError(
 			res.status,
 			`${res.status} ${res.statusText}${detail ? ` - ${detail}` : ""}`,
@@ -1453,6 +1432,7 @@ export async function registerPushDevice(
 	const installId = await getInstallId();
 	await req(cfg, `${API}/push/devices`, {
 		method: "POST",
+		headers: { "X-AO-Expo-Push": "on" },
 		body: JSON.stringify({ ...device, installId }),
 	}, undefined, { priority: "background" });
 }

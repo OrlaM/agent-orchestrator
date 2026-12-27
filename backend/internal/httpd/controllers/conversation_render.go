@@ -29,18 +29,13 @@ const (
 	// Scripts run, but the opaque origin keeps the page out of the app's
 	// session and storage, and corsMiddleware refuses Origin: null, so even a
 	// render opened top-level cannot call the daemon (renderpage.ContentSecurityPolicy).
-	renderContentSecurityPolicy = renderpage.ContentSecurityPolicy
+	renderContentSecurityPolicy = renderpage.ContentSecurityPolicy + "; default-src data: blob: 'unsafe-inline' 'unsafe-eval'; form-action 'none'"
 	// An HTML artifact framed inline keeps a real origin of its own, the
 	// ao-inline-artifact.<session>.localhost host, so its module scripts, fetch
 	// of sibling files and fonts load same-origin. That origin is not the app's,
 	// and corsMiddleware refuses it everywhere but its own host, so the page
 	// still cannot call the daemon.
-	inlineArtifactContentSecurityPolicy = "sandbox allow-scripts allow-forms allow-same-origin; worker-src 'none'"
-	// A page made by an agent whose sandbox has no network loads nothing over
-	// the network either: only what it carries inline.
-	// ponytail: CSP does not cover WebRTC or a dns-prefetch hint; the reader's
-	// frames would need a proxy, as the check window has, to close those too.
-	offlineRenderContentSecurityPolicy = renderContentSecurityPolicy + "; default-src data: blob: 'unsafe-inline' 'unsafe-eval'; form-action 'none'"
+	inlineArtifactContentSecurityPolicy = "sandbox allow-scripts allow-forms allow-same-origin; worker-src 'none'; default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; form-action 'none'"
 	// A terminal session has no thread to show a page in; point the agent at
 	// the command that does work there.
 	renderNeedsChatMessage = "ao render works only in chat sessions; in a terminal session, open the file with ao preview <file>"
@@ -177,9 +172,6 @@ func (c *ConversationsController) renderFile(w http.ResponseWriter, r *http.Requ
 	}
 	renderID := chi.URLParam(r, "renderId")
 	csp := renderContentSecurityPolicy
-	if chatsvc.RenderOffline(renderID) {
-		csp = offlineRenderContentSecurityPolicy
-	}
 	// A stored render never changes, so its id and the bootstrap version name
 	// the served page, and a revalidation is answered without reading it. An
 	// id unfit for a header is left to the store, which refuses it.

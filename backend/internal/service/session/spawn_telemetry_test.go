@@ -11,7 +11,7 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
-	"github.com/aoagents/agent-orchestrator/backend/internal/observe/sentryobs"
+	"github.com/aoagents/agent-orchestrator/backend/internal/observe/faults"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
 	"github.com/aoagents/agent-orchestrator/backend/internal/telemetrymeta"
@@ -173,7 +173,7 @@ func TestModelRefusalTheCLICallerTypedIsNotADaemonFault(t *testing.T) {
 			if !errors.As(err, &apiErr) || apiErr.Code != "UNSUPPORTED_EFFORT" {
 				t.Fatalf("err = %v, want UNSUPPORTED_EFFORT", err)
 			}
-			if got := sentryobs.IsFault(apiErr.Code, err); got != tc.fault {
+			if got := faults.IsFault(apiErr.Code, err); got != tc.fault {
 				t.Fatalf("IsFault = %v, want %v", got, tc.fault)
 			}
 			if !errors.Is(err, ports.ErrUnsupportedEffort) {

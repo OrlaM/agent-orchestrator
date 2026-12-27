@@ -1322,6 +1322,27 @@ func TestReadinessCoordinatorWarmFinishesPresenceBeforeAuthentication(t *testing
 	close(authRelease)
 }
 
+func TestLocalDisplayDefersAuthenticationUntilLaunch(t *testing.T) {
+	agent := &readinessTestAgent{
+		resolve: func(context.Context) (string, error) { return "/bin/codex", nil },
+		auth:    func(context.Context) (ports.AgentAuthStatus, error) { return ports.AgentAuthStatusAuthorized, nil },
+	}
+	c := newReadinessCoordinator(readinessCoordinatorConfig{
+		Agents: []agentregistry.HarnessAgent{readinessHarness("codex", "Codex", agent)},
+	})
+	c.localDisplayOnly = true
+	<-c.Warm()
+	if _, err := c.Ensure(t.Context(), []string{"codex"}, domain.AgentReadinessPurposeDisplay); err != nil || agent.authCalls.Load() != 0 {
+		t.Fatalf("passive display probed credentials: %v", err)
+	}
+	if _, err := c.Force(t.Context(), nil, domain.AgentReadinessPurposeDisplay); err != nil || agent.authCalls.Load() != 0 {
+		t.Fatalf("forced installation refresh probed credentials: %v", err)
+	}
+	if _, err := c.Ensure(t.Context(), []string{"codex"}, domain.AgentReadinessPurposeLaunch); err != nil || agent.authCalls.Load() != 1 {
+		t.Fatalf("launch did not probe credentials: %v", err)
+	}
+}
+
 func TestReadinessCoordinatorWarmSignalsAfterInstallationAndAuthentication(t *testing.T) {
 	t.Parallel()
 	installStarted := make(chan struct{})

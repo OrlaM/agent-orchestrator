@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, IS_REACT_NATIVE_TEST_ENVIRONMENT: true });
 
 const router = vi.hoisted(() => ({ dismissTo: vi.fn(), back: vi.fn(), replace: vi.fn(), canGoBack: vi.fn(() => false) }));
-const reportErrorShown = vi.hoisted(() => vi.fn());
 
 vi.mock("react-native", async () => {
 	const React = await import("react");
@@ -13,7 +12,6 @@ vi.mock("react-native", async () => {
 	return { StyleSheet: { create: (styles: unknown) => styles }, View: host("View") };
 });
 vi.mock("expo-router", () => ({ useRouter: () => router }));
-vi.mock("./telemetry/uiUsageRegistry", () => ({ reportErrorShown }));
 vi.mock("./ui", async () => {
 	const React = await import("react");
 	return {
@@ -57,12 +55,6 @@ describe("NotFoundScreen", () => {
 		expect(router.replace).not.toHaveBeenCalled();
 	});
 
-	it("reports the unmatched route by kind once, without the path", () => {
-		const tree = render();
-		act(() => tree.update(<NotFoundScreen />));
-		expect(reportErrorShown).toHaveBeenCalledTimes(1);
-		expect(reportErrorShown).toHaveBeenCalledWith("screen", "route_not_found");
-	});
 });
 
 describe("not-found routes", () => {

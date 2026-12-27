@@ -77,10 +77,6 @@ export function contentSecurityPolicy(mode: "build" | "serve", scriptHashes: rea
 		// the pre-paint theme bootstrap in index.html).
 		scriptSrc,
 		"style-src 'self' 'unsafe-inline'",
-		// Repository avatars can come from self-hosted SCM instances whose origins
-		// are only known at runtime. Keep the broad exception limited to images;
-		// scripts, connections, frames, and other resource classes remain scoped.
-		//
 		// blob: in img-src, media-src and connect-src is for object URLs the
 		// renderer makes from bytes it already holds: a file the user just sent
 		// draws its tile from the composer's copy (sent-attachment-previews.ts),
@@ -90,7 +86,7 @@ export function contentSecurityPolicy(mode: "build" | "serve", scriptHashes: rea
 		// The snapshot scheme is where main serves the cached artifact previews that gallery cards
 		// show as plain images (main/artifact-snapshots.ts). 'self' is only the app:// origin, so
 		// without it every cached card is refused in a packaged build and falls back to live.
-		`img-src 'self' data: blob: http://127.0.0.1:* http://*.localhost:* https: ${ARTIFACT_SNAPSHOT_SCHEME}: ${LOCAL_FILE_SCHEME}:`,
+		`img-src 'self' data: blob: http://127.0.0.1:* http://*.localhost:* ${ARTIFACT_SNAPSHOT_SCHEME}: ${LOCAL_FILE_SCHEME}:`,
 		// Local outside-workspace media streams from the token-gated ao-local-file: protocol.
 		`media-src 'self' blob: http://127.0.0.1:* http://*.localhost:* ${LOCAL_FILE_SCHEME}:`,
 		"font-src 'self' data:",

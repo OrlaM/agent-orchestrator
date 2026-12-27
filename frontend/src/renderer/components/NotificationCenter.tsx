@@ -1,5 +1,4 @@
 import { AoError } from "../../../../packages/shared/telemetry/ao-error";
-import { useTelemetrySurface } from "../lib/ui-usage-telemetry";
 import { AppLink } from "./AppLink";
 import { CloudMark } from "./CloudMark";
 import { useQueryClient } from "@tanstack/react-query";
@@ -78,8 +77,6 @@ import {
 	withRevampKinds,
 } from "../lib/notification-preferences";
 import { useNavigateToSession } from "../lib/navigate-to-session";
-import { captureRendererEvent } from "../lib/telemetry";
-import { captureTopbarAction } from "../lib/topbar-telemetry";
 import { cn } from "../lib/utils";
 import { useNotificationsRevampEnabled } from "../lib/notifications-revamp";
 import { useEdgeFadeRef } from "../hooks/useEdgeFade";
@@ -211,45 +208,24 @@ function oldestNotificationBoundary(notifications: NotificationDTO[]): Notificat
 	return oldest;
 }
 
-type NotificationOpenChannel = "in_app" | "desktop_os";
-
-/**
- * ao.notifications.opened facts: the sanitizer hashes the ID. Only this
- * machine's notifications carry the join keys; a remote host's ID can never
- * match a sent event from this install, so it keeps the target alone.
- */
-function notificationOpenedProperties(notification: NotificationDTO, target: "session" | "pr", channel: NotificationOpenChannel, local = true) {
-	if (!local) return { target };
-	const sentAt = Date.parse(notification.createdAt);
-	return {
-		target,
-		type: notification.type,
-		channel,
-		notification_id: notification.id,
-		...(Number.isNaN(sentAt) ? {} : { ms_since_sent: Math.max(0, Date.now() - sentAt) }),
-	};
-}
-
 function useNotificationTargetNavigation() {
 	const navigateToSession = useNavigateToSession();
 	const openSession = useCallback(
-		(notification: NotificationDTO, hostId: HostId = LOCAL_HOST, channel: NotificationOpenChannel = "in_app") => {
+		(notification: NotificationDTO, hostId: HostId = LOCAL_HOST) => {
 			const sessionId = notification.target.sessionId || notification.sessionId;
 			if (!sessionId) return;
-			void captureRendererEvent("ao.notifications.opened", notificationOpenedProperties(notification, "session", channel, hostId === LOCAL_HOST));
 			navigateToSession(notification.projectId, sessionId, hostId);
 		},
 		[navigateToSession],
 	);
 
 	const openPrimary = useCallback(
-		(notification: NotificationDTO, hostId: HostId = LOCAL_HOST, channel: NotificationOpenChannel = "in_app") => {
+		(notification: NotificationDTO, hostId: HostId = LOCAL_HOST) => {
 			if (notification.target.kind === "pr" && notification.target.prUrl) {
-				void captureRendererEvent("ao.notifications.opened", notificationOpenedProperties(notification, "pr", channel, hostId === LOCAL_HOST));
 				window.open(notification.target.prUrl, "_blank", "noopener,noreferrer");
 				return;
 			}
-			openSession(notification, hostId, channel);
+			openSession(notification, hostId);
 		},
 		[openSession],
 	);
@@ -568,7 +544,6 @@ export function NotificationRuntime() {
 			// Without a project there is nowhere to go, so the card only announces it.
 			const { sessionId: cloudSessionId, projectId: cloudProjectId } = notification;
 			if (!watched) showNotificationToast({ ...notification, id }, cloudSessionId && cloudProjectId ? () => {
-				void captureRendererEvent("ao.notifications.opened", { target: "session" });
 				navigateToSessionRef.current(cloudProjectId, cloudSessionId);
 			} : undefined);
 		}
@@ -581,7 +556,6 @@ export function NotificationRuntime() {
 				const notification = shownCloudNotifications.current.get(id) ??
 					cloudItemsRef.current.find((item) => item.id === notificationId);
 				if (notification?.sessionId && notification.projectId) {
-					void captureRendererEvent("ao.notifications.opened", { target: "session" });
 					navigateToSession(notification.projectId, notification.sessionId);
 				}
 				return;
@@ -592,7 +566,7 @@ export function NotificationRuntime() {
 					const unread = queryClient.getQueryData<NotificationsPage>(remoteNotificationsQueryKey(host, "unread"));
 					const all = queryClient.getQueryData<NotificationsPage>(remoteNotificationsQueryKey(host, "all"));
 					const notification = shownRemoteNotifications.current.get(id) ?? [...(unread?.notifications ?? []), ...(all?.notifications ?? [])].find((item) => item.id === notificationId);
-					if (notification) openPrimary(notification, host, "desktop_os");
+					if (notification) openPrimary(notification, host);
 				} catch { /* Ignore malformed or obsolete OS notification IDs. */ }
 				return;
 			}
@@ -601,7 +575,7 @@ export function NotificationRuntime() {
 			const notification = [...getCachedNotifications(unread), ...getCachedNotifications(recent)].find(
 				(item) => item.id === id,
 			);
-			if (notification) openPrimary(notification, LOCAL_HOST, "desktop_os");
+			if (notification) openPrimary(notification, LOCAL_HOST);
 		});
 	}, [navigateToSession, openPrimary, queryClient]);
 
@@ -629,7 +603,6 @@ export function NotificationCenter({ className, placement = "topbar", size = "ic
 	// when visibleUnreadKey is unchanged (removing ids from the ref alone does not).
 	const [ackRetryNonce, setAckRetryNonce] = useState(0);
 	const [open, setOpen] = useState(false);
-	const markNotificationPick = useTelemetrySurface("notifications_panel", open, { choice: true });
 	// Opening marks unread as read, which would drop the highlight under the
 	// cursor. Keep the open-time unread ids highlighted until the panel closes.
 	const [highlightedIds, setHighlightedIds] = useState<Set<string>>(() => new Set());
@@ -782,9 +755,8 @@ export function NotificationCenter({ className, placement = "topbar", size = "ic
 
 		setMarkReadError(null);
 		void markAllMutate(newly)
-			.then(() => captureRendererEvent("ao.notifications.read", { scope: "all" }))
+
 			.catch((error: unknown) => {
-				void captureRendererEvent("ao.renderer.notification_mark_read_failed", { scope: "all" });
 				for (const id of newly) acknowledgedIdsRef.current.delete(id);
 				setMarkReadError(error instanceof Error ? error.message : t("notify.couldNotMarkAllRead"));
 			});
@@ -856,7 +828,6 @@ export function NotificationCenter({ className, placement = "topbar", size = "ic
 
 	const setPanelOpen = useCallback((nextOpen: boolean) => {
 		setOpen(nextOpen);
-		if (nextOpen && placement === "topbar") captureTopbarAction("notifications");
 		if (!nextOpen) {
 			remoteHistoryGeneration.current += 1;
 			remoteFirstPageKeys.current.clear();
@@ -887,10 +858,9 @@ export function NotificationCenter({ className, placement = "topbar", size = "ic
 	};
 
 	const openSessionAndDismiss = useCallback((notification: NotificationDTO, hostId: HostId) => {
-		markNotificationPick();
 		openSession(notification, hostId);
 		setPanelOpen(false);
-	}, [markNotificationPick, openSession, setPanelOpen]);
+	}, [openSession, setPanelOpen]);
 
 	const restoreThenOpen = useCallback(async (
 		sessionId: string,
@@ -906,7 +876,6 @@ export function NotificationCenter({ className, placement = "topbar", size = "ic
 				? await restoreSession(sessionId, hostId)
 				: await restoreSession(sessionId);
 			if (result.status === "success") {
-				markNotificationPick();
 				openAfterRestore();
 				setPanelOpen(false);
 				return;
@@ -915,7 +884,7 @@ export function NotificationCenter({ className, placement = "topbar", size = "ic
 		} finally {
 			setRestoringSessionId(undefined);
 		}
-	}, [markNotificationPick, restoreSession, restoringSessionId, setPanelOpen, t]);
+	}, [restoreSession, restoringSessionId, setPanelOpen, t]);
 
 	const restoreAndOpen = useCallback((notification: NotificationDTO, hostId: HostId) => {
 		const sessionId = notification.target.sessionId || notification.sessionId;
@@ -926,7 +895,6 @@ export function NotificationCenter({ className, placement = "topbar", size = "ic
 	// Cloud sessions live in the same workspace tree as local ones, keyed by
 	// their cloud project, so they open through the same session route.
 	const openCloudSession = useCallback((projectId: string, sessionId: string) => {
-		void captureRendererEvent("ao.notifications.opened", { target: "session" });
 		navigateToSession(projectId, sessionId);
 	}, [navigateToSession]);
 
@@ -934,11 +902,10 @@ export function NotificationCenter({ className, placement = "topbar", size = "ic
 	// from the cache its arrival filled.
 	const openMention = useOpenMention();
 	const openCloudSessionAndDismiss = useCallback((projectId: string, sessionId: string, notification: CloudCpNotification) => {
-		markNotificationPick();
 		const mention = mentionOpenTarget(notification);
 		if (!mention || !openMention(mention, projectId)) openCloudSession(projectId, sessionId);
 		setPanelOpen(false);
-	}, [markNotificationPick, openCloudSession, openMention, setPanelOpen]);
+	}, [openCloudSession, openMention, setPanelOpen]);
 
 	const restoreCloudAndOpen = useCallback((projectId: string, sessionId: string) => {
 		void restoreThenOpen(sessionId, undefined, cloudRowKey(sessionId), () => openCloudSession(projectId, sessionId));
@@ -1148,7 +1115,6 @@ export function NotificationCenter({ className, placement = "topbar", size = "ic
 		<Pressable
 			aria-label={label}
 			className={cn(FOOTER_RAIL_BUTTON_CLASS, "relative")}
-			data-telemetry-id="sidebar.notifications"
 			type="button"
 		>
 			<NavRowHighlight active={open} />
@@ -1162,7 +1128,6 @@ export function NotificationCenter({ className, placement = "topbar", size = "ic
 			aria-expanded={dock ? open : undefined}
 			onClick={dock ? () => setPanelOpen(!open) : undefined}
 			data-active={(revamp && open) || undefined}
-			data-telemetry-id={placement === "topbar" ? "topbar.notifications" : "sidebar.notifications"}
 			size={size}
 			style={style}
 			type="button"
@@ -1336,7 +1301,6 @@ export function NotificationCenter({ className, placement = "topbar", size = "ic
 									restoring={restoringSessionId === sessionKey}
 									restoreDisabled={restoringSessionId !== undefined}
 									hostLabel={label}
-									local={hostId === LOCAL_HOST}
 									projectName={revamp && meta?.projectId === STANDALONE_WORKSPACE_ID ? undefined : meta?.projectName}
 									sessionName={meta?.sessionName}
 									sessionsReady={sessionReady}
@@ -1438,7 +1402,6 @@ export function NotificationCenter({ className, placement = "topbar", size = "ic
 				{...PANEL_POSITION[placement]}
 				aria-label={t("notify.title")}
 				data-notifications-panel={revamp ? "" : undefined}
-				data-telemetry-surface="notifications_panel"
 				className={cn(
 					"flex max-h-[calc(100dvh-5rem)] w-notification-width max-w-[calc(100vw-1rem)] flex-col overflow-hidden p-0 [&_button]:transition-none [&_a]:transition-none",
 					revamp ? "rounded-(--radius-overlay)" : "rounded-lg",
@@ -1593,7 +1556,6 @@ const NotificationItem = memo(function NotificationItem({
 	onRestore,
 	onClear,
 	hostLabel,
-	local,
 	projectName,
 	clearing,
 	clearDisabled,
@@ -1611,7 +1573,6 @@ const NotificationItem = memo(function NotificationItem({
 	onClear: (notification: NotificationDTO) => Promise<boolean>;
 	hostLabel?: string;
 	/** This machine's notification (a remote host's opens carry no join keys). */
-	local?: boolean;
 	projectName?: string;
 	clearing: boolean;
 	clearDisabled: boolean;
@@ -1670,7 +1631,6 @@ const NotificationItem = memo(function NotificationItem({
 								href={titleLink.url}
 								onClick={(event) => {
 									event.stopPropagation();
-									void captureRendererEvent("ao.notifications.opened", notificationOpenedProperties(notification, "pr", "in_app", local !== false));
 								}}
 								rel="noopener noreferrer"
 								target="_blank"
@@ -1817,7 +1777,6 @@ const LegacyNotificationItem = memo(function LegacyNotificationItem({
 	onRestore,
 	onClear,
 	hostLabel,
-	local,
 	projectName,
 	clearing,
 	clearDisabled,
@@ -1835,7 +1794,6 @@ const LegacyNotificationItem = memo(function LegacyNotificationItem({
 	onClear: (notification: NotificationDTO) => Promise<boolean>;
 	hostLabel?: string;
 	/** This machine's notification (a remote host's opens carry no join keys). */
-	local?: boolean;
 	projectName?: string;
 	clearing: boolean;
 	clearDisabled: boolean;
@@ -1903,7 +1861,6 @@ const LegacyNotificationItem = memo(function LegacyNotificationItem({
 										href={titleLink.url}
 										onClick={(event) => {
 											event.stopPropagation();
-											void captureRendererEvent("ao.notifications.opened", notificationOpenedProperties(notification, "pr", "in_app", local !== false));
 										}}
 										rel="noopener noreferrer"
 										target="_blank"

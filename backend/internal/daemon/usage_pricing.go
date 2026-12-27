@@ -18,6 +18,7 @@ import (
 type usagePricingRuntimeConfig struct {
 	DataDir string
 	Store   *sqlite.Store
+	Refresh bool
 	Fetcher pricing.CatalogFetcher
 	Logger  *slog.Logger
 }
@@ -42,7 +43,7 @@ func newUsagePricingRuntime(config usagePricingRuntimeConfig) (*usagePricingRunt
 		logger = slog.Default()
 	}
 	fetcher := config.Fetcher
-	if fetcher == nil {
+	if fetcher == nil && config.Refresh {
 		fetcher = catalogsync.NewFetcher(&http.Client{}, catalogsync.LiteLLMURL)
 	}
 	manager := pricing.NewManager(nil)

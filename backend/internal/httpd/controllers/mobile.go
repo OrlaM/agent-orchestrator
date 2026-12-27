@@ -152,7 +152,7 @@ func (c *MobileController) StartRemoteAccess(w http.ResponseWriter, r *http.Requ
 
 // Enable turns the bridge on and returns the resulting status (with password).
 func (c *MobileController) Enable(w http.ResponseWriter, r *http.Request) {
-	res, err := c.Bridge.Enable()
+	res, err := c.Bridge.EnableLANOnly()
 	if err != nil {
 		envelope.WriteAPIError(w, r, http.StatusInternalServerError, "internal", "MOBILE_ENABLE", err.Error(), nil)
 		return
@@ -949,6 +949,7 @@ func (b *BridgeService) enableWithPasswordLocked(pw string, noPublicTunnel, loop
 		retired = mobilebridge.HashPassword(prevSt.Password)
 	}
 	nextSt := mobilebridge.State{Enabled: true, Password: pw, LastPort: port, RetiredPasswordHash: retired, RequireDeviceCredentials: prevSt.RequireDeviceCredentials, SecurePairing: prevSt.SecurePairing, ServeCleanupPending: prevSt.ServeCleanupPending, ServePort: prevSt.ServePort, KeepAwake: prevSt.KeepAwake, KeepAwakeLid: prevSt.KeepAwakeLid, BrowserRemoteAccess: prevSt.BrowserRemoteAccess, NoPublicTunnel: noPublicTunnel || prevSt.UseTailscale, UseTailscale: prevSt.UseTailscale, LoopbackOnly: loopbackOnly}
+	nextSt.AllowPublicTunnel = !nextSt.NoPublicTunnel
 	if err := mobilebridge.Save(b.ConfigPath, nextSt); err != nil {
 		// Persist failed after the listener came up. A running listener still
 		// serves the old hash; a fresh enable must tear the listener back down.
@@ -1254,6 +1255,7 @@ func (b *BridgeService) EnableLANOnly() (MobileStatusResponse, error) {
 	if st.Enabled && b.LAN.Running() {
 		if !st.NoPublicTunnel {
 			st.NoPublicTunnel = true
+			st.AllowPublicTunnel = false
 			if err := mobilebridge.Save(b.ConfigPath, st); err != nil {
 				return MobileStatusResponse{}, err
 			}
@@ -1346,8 +1348,9 @@ func (b *BridgeService) startRemoteAccessLocked() (MobileStatusResponse, error) 
 		b.nudgeListing()
 		return b.Status(), nil
 	}
-	if st.NoPublicTunnel {
+	if st.NoPublicTunnel || !st.AllowPublicTunnel {
 		st.NoPublicTunnel = false
+		st.AllowPublicTunnel = true
 		if err := mobilebridge.Save(b.ConfigPath, st); err != nil {
 			return MobileStatusResponse{}, err
 		}
@@ -1393,7 +1396,7 @@ func serveFailure(err error) *TailscaleFailure {
 // SetUseTailscale switches how a phone reaches this computer. On: only through
 // Tailscale HTTPS, and Orchestrator's tunnel stops once the link answers. With
 // the bridge off, only what needs no listener is checked before the choice is
-// saved; the rest runs when the bridge starts. Off: through the tunnel again.
+// saved; the rest runs when the bridge starts. Off restores the prior route.
 // A saved choice that fails its checks stays saved, so the tunnel never starts
 // on its own.
 func (b *BridgeService) SetUseTailscale(on bool) (MobileStatusResponse, error) {
@@ -1472,7 +1475,7 @@ func (b *BridgeService) dropNewServeLocked(st mobilebridge.State) {
 
 func (b *BridgeService) useTunnelLocked(st mobilebridge.State) (MobileStatusResponse, error) {
 	clearRoute := st.UseTailscale && st.LoopbackOnly
-	st.UseTailscale, st.NoPublicTunnel = false, false
+	st.UseTailscale, st.NoPublicTunnel = false, !st.AllowPublicTunnel && !st.LoopbackOnly
 	if clearRoute {
 		st.SecurePairing, st.ServeCleanupPending = false, true
 	}
@@ -1488,6 +1491,9 @@ func (b *BridgeService) useTunnelLocked(st mobilebridge.State) (MobileStatusResp
 				return MobileStatusResponse{}, err
 			}
 		}
+	}
+	if st.NoPublicTunnel {
+		return b.Status(), nil
 	}
 	return b.startRemoteAccessLocked()
 }

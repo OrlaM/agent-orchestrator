@@ -1,7 +1,10 @@
 import { render, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "../../lib/api-client";
 import { ConnectorIcon } from "./ConnectorIcon";
+
+beforeEach(() => { vi.stubEnv("VITE_AO_LINK_PREVIEWS", "on"); });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("ConnectorIcon", () => {
 	afterEach(() => vi.restoreAllMocks());

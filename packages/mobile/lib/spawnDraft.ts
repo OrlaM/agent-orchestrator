@@ -1,6 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Directory, File, Paths } from "expo-file-system";
-import { loadAccount } from "./account";
 import { isCloudHost } from "./cloud/mapping";
 import { loadHosts } from "./hosts";
 import type { SpawnAttachment } from "./spawn-attachments";
@@ -65,8 +64,8 @@ export type SpawnDraft = { prompt: string; attachments: SpawnAttachment[]; owner
 export type SpawnDraftContext = () => Promise<{ accountId: string | null; hostIds: readonly string[] }>;
 
 const currentContext: SpawnDraftContext = async () => {
-	const [account, hosts] = await Promise.all([loadAccount(), loadHosts()]);
-	return { accountId: account?.id ?? null, hostIds: hosts.map((host) => host.id) };
+	const hosts = await loadHosts();
+	return { accountId: null, hostIds: hosts.map((host) => host.id) };
 };
 
 function folder(): Directory {

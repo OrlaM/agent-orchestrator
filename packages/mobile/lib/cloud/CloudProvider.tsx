@@ -1,4 +1,4 @@
-import type { Account } from "../account";
+export type Account = { id: string; email: string; name?: string; avatarUrl?: string };
 import type { CloudClient } from "./client";
 import type { SharedCloudProject, SharedSessionAccess } from "./shared";
 import type { CloudMe, CloudOrganization, CloudProject, CloudProviderConnection, CloudSession } from "./types";

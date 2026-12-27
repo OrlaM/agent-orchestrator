@@ -11,24 +11,9 @@ type Repo = Awaited<ReturnType<typeof aoBridge.app.listGitHubRepos>>[number];
 // `gh` takes a couple of seconds per call, so the user's own repositories load
 // once up front and filter instantly; GitHub-wide search fills in behind it.
 let ownRepoRequest: Promise<Repo[]> | null = null;
-// Held so the browser keeps the decoded avatars until the rows render them.
-const preloadedAvatars = new Map<string, HTMLImageElement>();
-function preloadAvatars(rows: Repo[]) {
-	for (const { avatarUrl } of rows) {
-		if (preloadedAvatars.has(avatarUrl)) continue;
-		const image = new Image();
-		image.referrerPolicy = "no-referrer";
-		image.decoding = "async";
-		image.src = avatarUrl;
-		preloadedAvatars.set(avatarUrl, image);
-	}
-}
-
-/** Starts loading the user's repositories and their avatars. Safe to call repeatedly. */
-export function preloadGitHubRepos(): Promise<Repo[]> {
+function loadGitHubRepos(): Promise<Repo[]> {
 	ownRepoRequest ??= aoBridge.app.listGitHubRepos("").catch(() => []).then((rows) => {
 		if (rows.length === 0) ownRepoRequest = null;
-		preloadAvatars(rows);
 		return rows;
 	});
 	return ownRepoRequest;
@@ -54,14 +39,15 @@ export function GitHubRepoPicker({
 	const term = query.trim();
 
 	useEffect(() => {
+		if (!open) return;
 		let cancelled = false;
-		void preloadGitHubRepos().then((rows) => {
+		void loadGitHubRepos().then((rows) => {
 			if (!cancelled) setOwn(rows);
 		});
 		return () => {
 			cancelled = true;
 		};
-	}, []);
+	}, [open]);
 
 	useEffect(() => {
 		setRemote([]);
@@ -74,7 +60,6 @@ export function GitHubRepoPicker({
 		const timer = window.setTimeout(() => {
 			void aoBridge.app.listGitHubRepos(term).catch(() => []).then((rows) => {
 				if (cancelled) return;
-				preloadAvatars(rows);
 				setRemote(rows);
 				setSearching(false);
 			});
@@ -137,7 +122,6 @@ export function GitHubRepoPicker({
 						) : null}
 						{rows.map((repo) => (
 							<CommandItem className="min-h-7 py-0 text-control" key={repo.fullName} value={repo.fullName} onSelect={() => choose(repo.url)}>
-								<img alt="" className="size-icon-md shrink-0 rounded-full" decoding="async" draggable={false} src={repo.avatarUrl} referrerPolicy="no-referrer" />
 								<span className="min-w-0 flex-1 truncate">{repo.fullName}</span>
 								{repo.isPrivate ? <Lock aria-label={t("firstRun.privateRepo")} className="!size-icon-xs" /> : null}
 							</CommandItem>

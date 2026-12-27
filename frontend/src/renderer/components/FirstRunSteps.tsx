@@ -8,22 +8,12 @@ import aoMascot from "../../../assets/ao-mascot.svg";
 import { useCloseShellTerminal } from "../hooks/useShellTerminals";
 import { useGitHubAuthRequirement, useGitHubAuthTerminal, useStartGitHubAuthTerminal, useSystemRequirementsGate } from "../hooks/useSystemRequirementsGate";
 import type { TerminalSessionState } from "../hooks/useTerminalSession";
-import {
-	completeOnboardingStepIfViewed,
-	finishOnboardingAction,
-	onboardingActionAttempt,
-	onboardingInProgress,
-	reportOnboardingStep,
-	skipOnboardingStep,
-	startOnboardingAction,
-	useOnboardingStep,
-} from "../lib/onboarding-telemetry";
 import { agentLabel } from "../lib/agent-options";
-import { type ImportCandidate, sessionImportPreviewQuery, useImportableAgents, useImportOfferShown } from "../lib/session-import";
+import { type ImportCandidate, sessionImportPreviewQuery, useImportableAgents } from "../lib/session-import";
 import { useShellMaybe } from "../lib/shell-context";
 import { useResolvedTheme } from "../stores/ui-store";
 import { TerminalPane } from "./TerminalPane";
-import { GitHubRepoPicker, preloadGitHubRepos } from "./GitHubRepoPicker";
+import { GitHubRepoPicker } from "./GitHubRepoPicker";
 import { GitHubIcon } from "./GitHubIcon";
 import { AgentAvatar } from "./AgentAvatar";
 import { InstallAction, useInstallRunner } from "./InstallDependencyDialog";
@@ -54,10 +44,6 @@ function FirstRunHeader({ onBack, onClose, disabled, title, description }: { onB
 /** First screen of the first-run prompt. */
 export function FirstRunWelcome({ disabled, onNext }: { disabled?: boolean; onNext: () => void }) {
 	const { t } = useTranslation();
-	// Warm the repository list and avatars while the welcome screen is up.
-	useEffect(() => {
-		void preloadGitHubRepos();
-	}, []);
 	return (
 		<div className="flex flex-col items-center px-6 pb-6 pt-8 text-center">
 			<img alt="" className="size-16" draggable={false} src={aoMascot} />
@@ -98,9 +84,6 @@ export function WithGitHubState({ children }: { children: (state: GitHubState) =
 	const known = answered || gaveUp;
 	const installed = requirements.find((requirement) => requirement.id === "gh")?.satisfied !== false;
 	const hasGitHub = known && installed && auth.data?.satisfied === true;
-	useEffect(() => {
-		if (hasGitHub) completeOnboardingStepIfViewed("github_auth");
-	}, [hasGitHub]);
 	const needsSetup = !installed || auth.data?.satisfied === false;
 	return <>{children({ known, hasGitHub, needsSetup })}</>;
 }
@@ -123,63 +106,31 @@ export function GitHubSetupPanel({ onReady, onSkip }: { onReady: () => void; onS
 	authRefetch.current = auth.refetch;
 	const readyRef = useRef(onReady);
 	readyRef.current = onReady;
-	// This panel also serves the clone dialog long after onboarding; it reports
-	// to the funnel only while onboarding (the first-run window or the tour) shows.
 	const install = useInstallRunner(() => {
 		void Promise.resolve(query.refetch())
 			.then(() => authRefetch.current())
 			.then((result) => {
 				if (result.data?.satisfied) readyRef.current();
 			});
-	}, () => (onboardingInProgress() ? { action: "gh_install", step: "github_auth" } : undefined));
+	});
 	const { inspect } = install;
 	useEffect(() => {
 		if (cliMissing) void inspect("gh");
 	}, [cliMissing, inspect]);
 
-	// The onboarding funnel's GitHub step: viewed while setup is actually
-	// needed, abandoned if the window goes away first, completed once signed in.
-	const needsSetup = cliMissing || auth.data?.satisfied === false;
-	useEffect(() => {
-		if (!needsSetup || !onboardingInProgress()) return;
-		reportOnboardingStep("github_auth", "viewed");
-		const onHide = () => reportOnboardingStep("github_auth", "abandoned");
-		window.addEventListener("pagehide", onHide);
-		return () => window.removeEventListener("pagehide", onHide);
-	}, [needsSetup]);
-
 	// Signed in, from the login terminal or from outside the app: nothing left to do.
 	const signedIn = auth.data?.satisfied === true;
 	useEffect(() => {
 		if (!signedIn) return;
-		finishOnboardingAction("gh_sign_in", "succeeded", { target: "gh" });
-		completeOnboardingStepIfViewed("github_auth");
 		if (terminal) closeTerminal(terminal.handleId, { onSuccess: terminalQuery.clear });
 		readyRef.current();
 	}, [signedIn, terminal, closeTerminal, terminalQuery.clear]);
-	// The onboarding attempt this panel's own Sign in started, if any. Its
-	// login failing ends only that one: an attempt started elsewhere (the
-	// Tools page's login, before Skip setup) is not this panel's to end.
-	const ownAttempt = useRef<number | undefined>(undefined);
-	useEffect(() => {
-		if (startLogin.isError && ownAttempt.current !== undefined) finishOnboardingAction("gh_sign_in", "failed", { target: "gh", reason: "start_failed", attempt: ownAttempt.current });
-	}, [startLogin.isError]);
 	// The login process ending usually means it finished; confirm with a fresh check.
 	useEffect(() => {
 		if (terminalState !== "exited" && terminalState !== "error") return;
-		// The attempt this login belonged to, so a retry started before the check answers is left alone.
-		const attempt = ownAttempt.current;
-		void authRefetch.current().then((result) => {
-			if (attempt !== undefined && result.data && !result.data.satisfied) finishOnboardingAction("gh_sign_in", "failed", { target: "gh", reason: "not_signed_in", attempt });
-		});
+		void authRefetch.current();
 	}, [terminalState]);
 	const signIn = () => {
-		if (onboardingInProgress()) {
-			startOnboardingAction("gh_sign_in", { target: "gh", step: "github_auth" });
-			ownAttempt.current = onboardingActionAttempt("gh_sign_in", "gh");
-		} else {
-			ownAttempt.current = undefined;
-		}
 		startLogin.mutate();
 	};
 
@@ -291,22 +242,12 @@ export function FirstRunImport({
 	const [expanded, setExpanded] = useState(false);
 	const [importing, setImporting] = useState(false);
 	const preview = useQuery({ ...sessionImportPreviewQuery, staleTime: 60_000 });
-	useImportOfferShown("onboarding", true);
 	const chats = (preview.data?.candidates ?? []).filter(importableFromFolder);
 	const nothingToImport = !expanded && (preview.isError || (preview.isSuccess && !chats.length));
-	// The onboarding funnel's import step, viewed once the scan has found chats
-	// to offer (so the view carries how many): Skip and Choose folders report
-	// themselves; the folder count is on ao.session_imports.completed.
-	const completeImport = useOnboardingStep("import_chats", preview.isSuccess && chats.length > 0, {
-		autoComplete: false,
-		viewed: { chats_found: chats.length },
-	});
 	const skip = () => {
-		skipOnboardingStep("import_chats", "user");
 		onSkip();
 	};
 	const imported = () => {
-		completeImport();
 		onImported();
 	};
 	const nothingRef = useRef(onNothingToImport);
@@ -314,7 +255,6 @@ export function FirstRunImport({
 	useEffect(() => {
 		if (!nothingToImport) return;
 		// Only a scan that answered says there is nothing to do; a failed one moves on unreported.
-		if (preview.isSuccess) skipOnboardingStep("import_chats", "already_done");
 		nothingRef.current();
 	}, [nothingToImport]);
 	const agents = [...new Set(chats.map((chat) => chat.harness))];

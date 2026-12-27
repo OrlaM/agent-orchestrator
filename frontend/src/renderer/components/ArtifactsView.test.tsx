@@ -167,10 +167,6 @@ vi.mock("../lib/shell-context", async (importOriginal) => ({
 	...await importOriginal<typeof import("../lib/shell-context")>(),
 	useShellMaybe: () => ({ remoteHosts: mocks.remoteHosts }),
 }));
-vi.mock("../lib/telemetry", async (importOriginal) => ({
-	...await importOriginal<typeof import("../lib/telemetry")>(),
-	captureRendererEvent: mocks.capture,
-}));
 vi.mock("../lib/platform", async (importOriginal) => ({
 	...await importOriginal<typeof import("../lib/platform")>(),
 	hidesShellTopbar: () => mocks.hideShellTopbar,
@@ -316,7 +312,6 @@ describe("ArtifactsView", () => {
 		mocks.post.mockReset();
 		mocks.del.mockReset().mockResolvedValue({ data: undefined, error: undefined });
 		mocks.get.mockReset();
-		mocks.capture.mockReset();
 		mocks.deleteCloudArtifact.mockReset().mockResolvedValue(undefined);
 		mocks.artifactFileChanges.mockReset();
 		useUiStore.setState({ settingsModal: null });
@@ -1888,7 +1883,6 @@ describe("ArtifactsView", () => {
 		expect(mocks.post).toHaveBeenCalledWith("/api/v1/sessions", {
 			body: { kind: "worker", requestedOutput: "artifact", displayName: "New artifact", harness: "codex" },
 		});
-		expect(mocks.capture).toHaveBeenCalledWith("ao.artifacts.session_started", { scope: "standalone" });
 	});
 
 	it("starts a project artifact session with the project's worker agent", async () => {
@@ -1905,7 +1899,6 @@ describe("ArtifactsView", () => {
 		expect(mocks.post).toHaveBeenCalledWith("/api/v1/sessions", {
 			body: { kind: "worker", requestedOutput: "artifact", displayName: "New artifact", projectId: "px0", harness: "claude-code" },
 		});
-		expect(mocks.capture).toHaveBeenCalledWith("ao.artifacts.session_started", { scope: "project" });
 	});
 
 	it("shows the daemon error and stays on the screen when the start fails", async () => {
@@ -1919,7 +1912,6 @@ describe("ArtifactsView", () => {
 
 		await waitFor(() => expect(useUiStore.getState().globalToast).toMatchObject({ title: "Agent is not ready" }));
 		expect(mocks.navigate).not.toHaveBeenCalled();
-		expect(mocks.capture).toHaveBeenCalledWith("ao.artifacts.session_start_failed", { scope: "standalone", error_code: "AGENT_NOT_READY", http_status: 409 });
 		expect(screen.getByRole("button", { name: "Create artifact" })).toBeEnabled();
 	});
 
@@ -1957,7 +1949,6 @@ describe("ArtifactsView Recently opened", () => {
 		mocks.shared = [];
 		mocks.sharedFailed = false;
 		mocks.cloudArtifacts = false;
-		mocks.capture.mockReset();
 		mocks.cloudCp = { ready: true, baseUrl: "https://cp.test", userId: "user-1" };
 		window.localStorage.clear();
 		useRecentlyOpenedStore.setState({ key: null, entries: [] });
@@ -2032,7 +2023,6 @@ describe("ArtifactsView Recently opened", () => {
 		expect(saved?.entries).toEqual([expect.objectContaining({ linkId: "roadmap", name: "roadmap.md", access: "anyone", viewerUrl: "https://orchestrator.inc/artifact/roadmap" })]);
 		expect(JSON.stringify(saved)).not.toContain("secret-token");
 		expect(JSON.stringify(saved)).not.toContain("contentUrl");
-		expect(mocks.capture).toHaveBeenCalledWith("ao.artifacts.recent_recorded", { source: "link", access: "anyone", evicted: false });
 		await user.keyboard("{Escape}");
 		expect(within(recentList()).getByText("roadmap.md")).toBeInTheDocument();
 	});
@@ -2046,7 +2036,6 @@ describe("ArtifactsView Recently opened", () => {
 		const dialog = within(await screen.findByRole("dialog", { name: "roadmap.md" }));
 		await user.click(dialog.getByRole("button", { name: "Link gone" }));
 		expect(stored()).toBeNull();
-		expect(mocks.capture).not.toHaveBeenCalledWith("ao.artifacts.recent_open_failed", expect.anything());
 	});
 
 	it("records a link opened from Shared with me, and moves it up when opened again", async () => {
@@ -2059,17 +2048,13 @@ describe("ArtifactsView Recently opened", () => {
 		renderView();
 		await user.click(within(artifactList()).getByRole("button", { name: /^q3-report\.html/ }));
 		await user.click(within(screen.getByRole("dialog", { name: "q3-report.html" })).getByRole("button", { name: "Link opens" }));
-		expect(mocks.capture).toHaveBeenCalledWith("ao.artifacts.recent_recorded", { source: "shared_with_me", access: "restricted", evicted: false });
 		await user.keyboard("{Escape}");
 		// Listed in both: recently opened, and still shared with them in Library.
 		expect(within(recentList()).getAllByRole("listitem")[0]).toHaveTextContent("q3-report.html");
 		expect(within(artifactList()).getByText("q3-report.html")).toBeInTheDocument();
 
-		mocks.capture.mockReset();
 		await user.click(within(recentList()).getByRole("button", { name: /^q3-report\.html/ }));
-		expect(mocks.capture).toHaveBeenCalledWith("ao.artifacts.recent_opened", { owner: "shared" });
 		await user.click(within(screen.getByRole("dialog", { name: "q3-report.html" })).getByRole("button", { name: "Link opens" }));
-		expect(mocks.capture).not.toHaveBeenCalledWith("ao.artifacts.recent_recorded", expect.anything());
 		expect(stored()?.entries).toHaveLength(1);
 		mocks.sharedView = { ...mocks.sharedView, name: "roadmap.md", contentType: "text/markdown", access: "anyone", viewerUrl: "https://orchestrator.inc/artifact/roadmap" };
 	});
@@ -2085,7 +2070,6 @@ describe("ArtifactsView Recently opened", () => {
 		}));
 		await user.click(within(await screen.findByRole("dialog", { name: "roadmap.md" })).getByRole("button", { name: "Link opens" }));
 		expect(stored()).toBeNull();
-		expect(mocks.capture).not.toHaveBeenCalledWith("ao.artifacts.recent_recorded", expect.anything());
 	});
 
 	it("records another account's link published from this computer, hidden while its file is listed", async () => {
@@ -2109,13 +2093,11 @@ describe("ArtifactsView Recently opened", () => {
 		renderView();
 		await user.click(within(recentList()).getAllByRole("button", { name: "Remove from Recently opened" })[0]!);
 		expect(stored()?.entries.map((entry) => entry.linkId)).toEqual(["roadmap"]);
-		expect(mocks.capture).toHaveBeenCalledWith("ao.artifacts.recent_removed", { action: "remove", count: 1 });
 
 		await user.click(screen.getByRole("button", { name: "Clear" }));
 		const dialog = within(await screen.findByRole("dialog", { name: "Clear Recently opened?" }));
 		await user.click(dialog.getByRole("button", { name: "Clear" }));
 		expect(stored()).toBeNull();
-		expect(mocks.capture).toHaveBeenCalledWith("ao.artifacts.recent_removed", { action: "clear", count: 1 });
 		// Own recent artifacts stay; they are not stored, so nothing clears them.
 		expect(within(recentList()).queryByText("roadmap.md")).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
@@ -2128,7 +2110,6 @@ describe("ArtifactsView Recently opened", () => {
 		await user.click(within(recentList()).getByRole("button", { name: /^roadmap\.md/ }));
 		const dialog = within(screen.getByRole("dialog", { name: "roadmap.md" }));
 		await user.click(dialog.getByRole("button", { name: "Link gone" }));
-		expect(mocks.capture).toHaveBeenCalledWith("ao.artifacts.recent_open_failed", { reason: "not_found" });
 		await user.click(dialog.getByRole("button", { name: "Remove from Recently opened" }));
 		expect(stored()).toBeNull();
 		expect(screen.queryByRole("dialog", { name: "roadmap.md" })).not.toBeInTheDocument();
@@ -2198,7 +2179,6 @@ describe("ArtifactsView Recently opened", () => {
 		await user.click(screen.getByRole("button", { name: "Clear" }));
 		await user.click(within(await screen.findByRole("dialog", { name: "Clear Recently opened?" })).getByRole("button", { name: "Clear" }));
 		expect(stored()?.entries.map((entry) => entry.linkId)).toEqual(["mine"]);
-		expect(mocks.capture).toHaveBeenCalledWith("ao.artifacts.recent_removed", { action: "clear", count: 1 });
 	});
 
 	it("shows opened links even with no artifacts of one's own", () => {

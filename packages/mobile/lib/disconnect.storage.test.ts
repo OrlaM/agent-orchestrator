@@ -48,7 +48,7 @@ it("ignores a previously linked machine and its cached credentials", async () =>
 it("does not resurrect the last account host from cached connection data after sign-out", async () => {
 	await saveHost({ ...host, accountUserId: "user-a" });
 	await saveConfig({ hostId: host.id, host: "host-one", httpPort: "3011", muxPort: "3011", password: host.token });
-	await forgetPairedHost(host, { ignoreAccount: false });
+	await forgetPairedHost(host);
 	await migrateLegacyConfig();
 	expect(await loadHosts()).toEqual([]);
 	expect((await loadConfig()).password).toBe("");
@@ -58,7 +58,7 @@ it("keeps another machine's cached connection when removing a stale account host
 	await saveHost({ ...host, accountUserId: "user-a" });
 	await saveHost({ ...host, id: "h_other", token: "other", accountUserId: undefined });
 	await saveConfig({ hostId: "h_other", host: "other-host", httpPort: "3011", muxPort: "3011", password: "other" });
-	await forgetPairedHost(host, { ignoreAccount: false });
+	await forgetPairedHost(host);
 	expect((await loadConfig()).password).toBe("other");
 	expect((await loadHosts()).map((item) => item.id)).toEqual(["h_other"]);
 });
@@ -70,7 +70,7 @@ it("does not restore a forgotten machine when its pending connection finishes la
 	const { runtimeResolveDeps } = await import("./resolveConfig");
 	const pending = resolveActiveConfig({ ...runtimeResolveDeps(), migrate: migrateLegacyConfig, activeHost, connect: connecting });
 	await vi.waitFor(() => expect(connecting).toHaveBeenCalledOnce());
-	await forgetPairedHost(host, { ignoreAccount: false });
+	await forgetPairedHost(host);
 	finish({ ok: true, hostId: host.id, endpoint: host.endpoints[0], config: { hostId: host.id, host: "host-one", httpPort: "3011", muxPort: "3011", password: host.token } });
 	expect(await pending).toBeNull();
 	await migrateLegacyConfig();
@@ -88,7 +88,7 @@ it("clears an already-writing connection before Forget finishes", async () => {
 	});
 	const persistence = persistResolvedConfig({ hostId: host.id, host: "host-one", httpPort: "3011", muxPort: "3011", password: host.token });
 	await vi.waitFor(() => expect(release).toBeTypeOf("function"));
-	const removal = forgetPairedHost(host, { ignoreAccount: false });
+	const removal = forgetPairedHost(host);
 	release();
 	await Promise.all([persistence, removal]);
 	await migrateLegacyConfig();
@@ -100,7 +100,7 @@ it("drops remembered turn-setting catalogs when a machine is forgotten", async (
 	const catalog = { models: [], configOptions: [{ id: "model", name: "Model", type: "select" as const, currentValue: "opus", choices: [{ value: "opus", name: "Opus 5.5" }] }] };
 	await saveHost(host);
 	rememberTurnOptions("chat-on-one", catalog);
-	await forgetPairedHost(host, { ignoreAccount: false });
+	await forgetPairedHost(host);
 	expect(rememberedTurnOptions("chat-on-one")).toBeUndefined();
 
 	await saveHost(host);
@@ -118,7 +118,7 @@ it("removes a forgotten machine's chats saved on the phone and keeps another mac
 	await saver.flush();
 	expect(await loadSavedConversation("host.h_one/s")).not.toBeNull();
 
-	await forgetPairedHost(host, { ignoreAccount: false });
+	await forgetPairedHost(host);
 
 	expect(await loadSavedConversation("host.h_one/s")).toBeNull();
 	expect(await loadSavedConversation("host.h_other/s")).not.toBeNull();
@@ -130,7 +130,7 @@ it("saves none of a forgotten machine's chats from a read that answers late, unt
 	const saver = createConversationSaver();
 	const page = { sessionId: "s", items: [], turns: [] } as unknown as import("./chat/snapshot").ConversationPage;
 
-	await forgetPairedHost(host, { ignoreAccount: false });
+	await forgetPairedHost(host);
 	saver.schedule("host.h_one/s", page);
 	saver.schedule("host.h_other/s", page);
 	await saver.flush();

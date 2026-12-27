@@ -31,14 +31,11 @@ import { AoError } from "../../../packages/shared/telemetry/ao-error";
 import { captureMainError, type MainErrorReason } from "./main-error-capture";
 import { evaluateEscalation } from "./escalation-evaluator";
 import {
-  boundPlainReleaseNotes,
-  isNetErrorMessage,
-  normalizeReleaseNotes,
-  updateFailureOutcome,
-  updateFailureCategory,
-  type UpdateOutcome,
-  type UpdatePhase,
-  type UpdateTrigger,
+	boundPlainReleaseNotes,
+	isNetErrorMessage,
+	normalizeReleaseNotes,
+	updateFailureCategory,
+	type UpdatePhase,
 } from "../shared/update-telemetry";
 import {
   describeUpdateFailure,
@@ -67,17 +64,7 @@ let lastAppliedUpdateSettings: UpdateSettings = FAIL_CLOSED_UPDATE_SETTINGS;
 let developerModeHydrated = false;
 let developerModeRequested = false;
 let differentialEligible = false;
-let pendingTargetBytes: number | undefined;
 let offeredUpdateVersion: string | undefined;
-let offeredMacFiles: Array<{ url: string; size?: number }> = [];
-
-function selectMacTargetBytes(arm64: boolean): void {
-  const hasArm64 = offeredMacFiles.some(file => file.url.includes("arm64"));
-  const file = offeredMacFiles.find(file =>
-    /\.zip(?:$|[?#])/i.test(file.url) && file.url.includes("arm64") === (arm64 && hasArm64));
-  pendingTargetBytes = typeof file?.size === "number" && Number.isFinite(file.size) && file.size >= 0
-    ? file.size : undefined;
-}
 let transferObservation = {
   eligible: false,
   attemptedDifferential: false,
@@ -123,7 +110,6 @@ function wireUpdaterLogger(): void {
     const message = typeof first === "string" ? first : "";
     if (message === "Checked for macOS Rosetta environment (isRosetta=true)" ||
         message === "Checked 'uname -a': arm64=true") {
-      selectMacTargetBytes(true);
     }
     if (message.startsWith("Download block maps") || message.startsWith("Differential download:")) {
       transferObservation.attemptedDifferential = true;
@@ -775,9 +761,6 @@ function armDownloadStallWatchdog(): void {
     // manual retry would just wait behind the dead download.
     activeDownloadCancellation?.cancel();
     activeDownloadCancellation = undefined;
-    emitUpdateOutcome(
-      updateFailureOutcome("download stalled", "download", activeUpdateTrigger(), pendingUpdateVersion),
-    );
     broadcast(
       withActiveRequest({
         state: "error",
@@ -823,33 +806,8 @@ function sendToRenderer(channel: string, payload: unknown): void {
   resolveRendererSink()?.send(channel, payload);
 }
 
-// emitUpdateOutcome pushes an update outcome to renderers on a channel separate
-// from "updates:status", so suppressing a status for UI reasons (as the
-// automatic path does) never suppresses the telemetry for it.
-function emitUpdateOutcome(outcome: UpdateOutcome): void {
-  if (outcome.phase === "download" && process.platform === "darwin") {
-    outcome = {
-      ...outcome,
-      differential_eligible: transferObservation.eligible,
-      transfer_mode: transferObservation.attemptedDifferential ? "differential" : "full",
-      fallback: transferObservation.fallback,
-      ...(transferObservation.transferred === undefined ? {} : { transferred_bytes: transferObservation.transferred }),
-      ...(pendingTargetBytes === undefined ? {} : { target_bytes: pendingTargetBytes }),
-    };
-  }
-  sendToRenderer("updates:telemetry", outcome);
-}
-
-function activeUpdateTrigger(): UpdateTrigger {
-  return activeUpdaterOperation === "automatic-check" ? "automatic" : "manual";
-}
-
 function emitUpdateFailure(err: unknown): void {
   recordUpdateDiagnostic("update-failure", {}, err);
-  const message = updateErrorText(err);
-  emitUpdateOutcome(
-    updateFailureOutcome(message, activeUpdaterPhase, activeUpdateTrigger(), pendingUpdateVersion),
-  );
 }
 
 // broadcast pushes the latest update status to every renderer window so the
@@ -2343,9 +2301,7 @@ function wireUpdaterEvents(): void {
     broadcastUpdaterStatus({ state: "checking" });
   });
   autoUpdater.on("update-available", (info) => {
-    offeredMacFiles = Array.isArray(info?.files) ? info.files : [];
     offeredUpdateVersion = info?.version;
-    selectMacTargetBytes(process.arch === "arm64");
     transferObservation = {
       eligible: differentialEligible,
       attemptedDifferential: false,
@@ -2380,7 +2336,6 @@ function wireUpdaterEvents(): void {
       forgetInstallRejections();
     }
     pendingUpdateVersion = info?.version;
-    emitUpdateOutcome({ event: "ao.renderer.update_check_succeeded", phase: "check", trigger: activeUpdateTrigger() });
     offeredReleaseNotes = normalizeReleaseNotes(info?.releaseNotes) ?? directFeedReleaseNotes;
     broadcastAvailable(info?.version);
     if (autoUpdater.autoDownload) {
@@ -2393,7 +2348,6 @@ function wireUpdaterEvents(): void {
     clearDownloadStallWatchdog();
   });
   autoUpdater.on("update-not-available", (info) => {
-    emitUpdateOutcome({ event: "ao.renderer.update_check_succeeded", phase: "check", trigger: activeUpdateTrigger() });
     // A successful check proves the network stack is healthy.
     consecutiveAutomaticNetFailures = 0;
     consecutiveAutomaticCheckFailures = 0;
@@ -2444,12 +2398,6 @@ function wireUpdaterEvents(): void {
       broadcast(withActiveRequest({ state: "idle" }));
       return;
     }
-    emitUpdateOutcome({
-      event: "ao.updates.downloaded",
-      phase: "download",
-      trigger: activeUpdateTrigger(),
-      ...(info?.version ? { to_version: info.version } : {}),
-    });
     // Re-staging the SAME build must not restart the staged clock. electron-updater
     // re-runs its download task whenever a check finds a version it has already
     // cached, so this event repeats on every automatic check until the user quits.
@@ -3006,12 +2954,6 @@ export async function checkForUpdatesNow(
   // Asking again IS the explicit retry the exhausted message points at.
   forgetInstallRejections();
 	if (!app.isPackaged) {
-    emitUpdateOutcome({
-      event: "ao.renderer.update_unsupported",
-      phase: activeUpdaterPhase,
-      trigger: activeUpdateTrigger(),
-      error_category: "not_supported",
-    });
     broadcast({
       state: "unsupported",
       message: "Updates are only available in the installed app.",
@@ -3118,12 +3060,6 @@ export async function returnToHome(
   escalationStateDir = stateDir;
   wireUpdaterEvents();
   if (!app.isPackaged) {
-    emitUpdateOutcome({
-      event: "ao.renderer.update_unsupported",
-      phase: activeUpdaterPhase,
-      trigger: activeUpdateTrigger(),
-      error_category: "not_supported",
-    });
     broadcast({
       state: "unsupported",
       message: "Updates are only available in the installed app.",
@@ -3190,12 +3126,6 @@ export async function downloadUpdateNow(requestId?: string): Promise<void> {
   wireUpdaterEvents();
   forgetInstallRejections();
 	if (!app.isPackaged) {
-    emitUpdateOutcome({
-      event: "ao.renderer.update_unsupported",
-      phase: activeUpdaterPhase,
-      trigger: activeUpdateTrigger(),
-      error_category: "not_supported",
-    });
     broadcast({
       state: "unsupported",
       message: "Updates are only available in the installed app.",

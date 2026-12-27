@@ -1,4 +1,3 @@
-import { useTelemetrySurface } from "../lib/ui-usage-telemetry";
 import { apiErrorException } from "../lib/api-error-exception";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
@@ -57,7 +56,6 @@ import { Button } from "./ui/button";
 import { cn } from "../lib/utils";
 import { useSessionLinkNavigation } from "../lib/use-session-link-navigation";
 import { MAX_CLOUD_CP_BINARY_BYTES } from "../../shared/cloud-binary";
-import { TryCloudNudge } from "./nudges/Nudges";
 
 /**
  * New task as a chat that has no session yet. The first send creates the
@@ -67,7 +65,6 @@ import { TryCloudNudge } from "./nudges/Nudges";
 // A page opened from Report a problem is `report`: its agent runs on Scratchpad only.
 // `home` is the same page as Home ("/"), with the recent orchestrators under the composer.
 export function NewChatPage({ projectId, hostId, report, home = false }: { projectId: string; hostId?: string; report?: boolean; home?: boolean }) {
-	useTelemetrySurface("new_chat");
 	const { t } = useTranslation();
 	const navigate = useNavigate();
 	const router = useRouter();
@@ -599,7 +596,6 @@ export function NewChatPage({ projectId, hostId, report, home = false }: { proje
 		if (live.inFlight) detachRef.current(live);
 	}, [home]);
 	const backgroundStart = useUiStore((state) => state.newChatBackgroundStarts.findLast((start) => start.hostKey === hostKey));
-	const errorToastShown = useUiStore((state) => state.globalToasts.some((toast) => toast.tone === "error"));
 	const backgroundStartCount = useUiStore((state) => state.newChatBackgroundStarts.filter((start) => start.hostKey === hostKey).length);
 	const frozen = pending || Boolean(pendingLaunch);
 	const frozenSettings = launched ?? pendingLaunch?.settings;
@@ -672,7 +668,7 @@ export function NewChatPage({ projectId, hostId, report, home = false }: { proje
 	) : null);
 
 	return (
-		<div className="relative flex h-full min-h-0 flex-col" data-telemetry-surface="new_chat">
+		<div className="relative flex h-full min-h-0 flex-col" data-testid="new-chat">
 			{/* No session yet: the shared session frame with no tabs holds the header's
 			    place and surface, so nothing moves or changes colour at handoff. The
 			    divider is dropped (styles.css) so the bar reads as bare chrome. */}
@@ -768,7 +764,6 @@ export function NewChatPage({ projectId, hostId, report, home = false }: { proje
 			{/* Try Cloud for someone who only works locally: one quiet line at the bottom
 			    that never moves the composer, gone once a task is on its way. */}
 			<div className="pointer-events-none absolute inset-x-0 bottom-8">
-				<TryCloudNudge hidden={task.isCloudProject || Boolean(hostId) || frozen || Boolean(echo) || Boolean(report) || Boolean(backgroundStart) || errorToastShown} />
 			</div>
 		</div>
 	);

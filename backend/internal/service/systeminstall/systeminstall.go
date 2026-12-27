@@ -25,7 +25,6 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
-	"github.com/aoagents/agent-orchestrator/backend/internal/observe/sentryobs"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -1592,7 +1591,6 @@ func (s *Service) runAgentOperation(parent context.Context, plan Plan, operation
 	if err := s.transitionAgentJob(job, StatusVerifying, out.String(), "", ""); err != nil {
 		// AO's own state write failed; network and user-environment install
 		// failures are expected and are not reported.
-		sentryobs.CaptureBackground(parent, err, "systeminstall", "agent_install", map[string]string{"agent": string(job.Target), "reason": "persist"})
 		s.finishAgentJob(job, StatusFailed, "", fmt.Sprintf("persist verifying state: %v", err), "")
 		return
 	}
@@ -1684,7 +1682,6 @@ var errVerifierMissing = errors.New("systeminstall: adapter-backed install verif
 
 func (s *Service) runAgentVerification(ctx context.Context, job *Job, baseline *installedBaseline, updaterReport string) {
 	if s.verifier == nil {
-		sentryobs.CaptureBackground(ctx, errVerifierMissing, "systeminstall", "agent_install", map[string]string{"agent": string(job.Target), "reason": "verify"})
 		s.finishAgentJob(job, StatusFailed, "", "adapter-backed install verifier is not configured", "")
 		return
 	}

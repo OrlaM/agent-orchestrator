@@ -22,7 +22,6 @@ import { clientForHost } from "../lib/host-clients";
 import { agentAccountProviderFor, type AgentAccountProvider } from "../hooks/useAgentAccounts";
 import { useConnectedHosts } from "../hooks/useHostConnection";
 import { useResetStaleProjectTuning } from "../hooks/useResetStaleProjectTuning";
-import { captureRendererEvent } from "../lib/telemetry";
 import { CloudCpError, type CloudCpSession } from "../lib/cloud-cp";
 import { seedCloudOpening } from "../lib/cloud-opening";
 import { publishCreatedSession } from "../lib/created-session";
@@ -52,7 +51,6 @@ import { CloudTaskFilesNeedChatError, CloudTaskFilesUndeliveredError, createClou
 import { uploadCloudAttachment } from "../lib/cloud-attachments";
 import { readBlobAsBase64, toWireAttachments } from "../lib/attachment-uploads";
 import { MAX_CLOUD_CP_BINARY_BYTES } from "../../shared/cloud-binary";
-import { reportCloudSessionCreateRequested } from "../lib/cloud-telemetry";
 import { COMPUTE_REFUSAL_CODES, computeRefusalFixedInSettings, computeRefusalText } from "../lib/compute";
 import { rememberStandaloneAgent } from "../lib/cloud-standalone-agents";
 import { cloudDefaultModel, cloudModelLabel, isConcreteModelID, isModelSelectable, modelChoiceLabel, splitClaudeModels, withoutLocalAvailability } from "../lib/agent-model-choices";
@@ -80,13 +78,8 @@ import { sessionNameFromBrief } from "../lib/report-problem";
 import { useUiStore } from "../stores/ui-store";
 import { CloudAgentLoginNotice, ModelCatalogNotice } from "./ModelCatalogNotice";
 import { CLOUD_STANDALONE_WORKSPACE_ID, STANDALONE_WORKSPACE_ID, toAgentProvider } from "../types/workspace";
-import { CODER_PROVIDER, NAME_FROM_PROMPT_FEATURE, cloudBillingQueryKey, projectSandboxProvider } from "../lib/cloud-offering";
-import { FREE_CLOUD_USED_CODE, freeCloudTrialOffer } from "../lib/cloud-free";
-import { reportFreeCloudCardShown } from "../lib/cloud-telemetry";
-import { openCloudUpgrade } from "../lib/cloud-upgrade";
-import type { CloudCpBillingSummary } from "../lib/cloud-cp/types";
+import { CODER_PROVIDER, NAME_FROM_PROMPT_FEATURE, projectSandboxProvider } from "../lib/cloud-offering";
 import { pickStandaloneAgent, settingsDefaultModel } from "../lib/settings-defaults";
-import { startFreeCloudTrialCheckout } from "./FreeCloud";
 import { type EffortAvailability } from "./settings/EffortPicker";
 import { COMPOSER_MENU_WIDTH, TaskEffortPicker, TaskModelPicker } from "./TaskModelControls";
 import { useModelTuning } from "./settings/ModelTuningControls";
@@ -338,7 +331,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const [error, setError] = useState<string | undefined>();
 	const [status, setStatus] = useState<string | undefined>();
-	const [errorAction, setErrorAction] = useState<"install-agent" | "choose-branch" | "free-cloud-used" | "open-compute" | "top-up" | undefined>();
+	const [errorAction, setErrorAction] = useState<"install-agent" | "choose-branch" | "open-compute" | "top-up" | undefined>();
 	const [branchOverride, setBranchOverride] = useState("");
 	const [accountPicks, setAccountPicks] = useState<Partial<Record<AgentAccountProvider, string>>>({});
 	const prevHostIdRef = useRef(hostId);
@@ -390,14 +383,6 @@ export function useTaskLaunch({ projectId, hostId }: {
 	// project keeps the existing daemon flow untouched.
 	const { client: cloudClient, baseUrl: cloudBaseUrl, userId: cloudUserId } = useCloudCp();
 	const { org: cloudOrg } = useCloudOrg();
-	// The org's billing as the app reads it, watched (not fetched) so the free
-	// hour's trial button follows a refetch.
-	const cloudBillingCache = useQuery<CloudCpBillingSummary>({
-		queryKey: [...cloudBillingQueryKey, cloudOrg?.id ?? ""],
-		enabled: false,
-	});
-	// One Checkout at a time from the trial button.
-	const trialCheckoutPending = useRef(false);
 	const cloudOffering = useCloudOffering();
 	const cloudProjects = useCloudProjectsQuery();
 	const cloudProject = (cloudProjects.data ?? []).find((project) => project.id === projectId);
@@ -487,7 +472,6 @@ export function useTaskLaunch({ projectId, hostId }: {
 				if (isCloudStandalone) {
 					// The agent and its project come back together; its project joins
 					// the list now so the Scratchpad shows the agent at once.
-					reportCloudSessionCreateRequested({ kind: "worker", projectId: "" });
 					const created = files.length > 0
 						? await createCloudChatAgentWithFiles(cloudClient, orgId, { ...body, interfaceMode: "chat" }, files,
 							(sessionId, file, signal) => uploadCloudAttachment(cloudBaseUrl, orgId, sessionId, { name: file.name || "attachment", data: file.data }, { signal }),
@@ -519,10 +503,8 @@ export function useTaskLaunch({ projectId, hostId }: {
 				// new session on the board immediately.
 				seedCreatedFreestyleSession(queryClient, cloudBaseUrl, cloudOrg.id, session);
 				void queryClient.invalidateQueries({ queryKey: cloudSessionsQueryKey });
-				void captureRendererEvent("ao.tasks.created", { project_id: input.projectId });
 				return session.id;
 			} catch (err) {
-				void captureRendererEvent("ao.tasks.create_failed", { project_id: input.projectId });
 				// Cloud refused a model the account's list lacks: the list the picker
 				// showed is older than Cloud's, so it is read again (the message says why).
 				if (err instanceof CloudCpError && err.code === "MODEL_UNAVAILABLE" && cloudOrg?.id && input.agent) {
@@ -589,12 +571,10 @@ export function useTaskLaunch({ projectId, hostId }: {
 					);
 				}
 				if (!data?.workerId) throw new Error(t("newTask.noSession"));
-				void captureRendererEvent("ao.tasks.created", { project_id: input.projectId });
 				seedCreatedChatConversation(data.workerId, data.session, input);
 				await publishCreatedSession(queryClient, data.workerId, hostId, data.session);
 				return data.workerId;
 			} catch (err) {
-				void captureRendererEvent("ao.tasks.create_failed", { project_id: input.projectId });
 				if (
 					err instanceof TaskCreateError &&
 					err.code &&
@@ -641,12 +621,10 @@ export function useTaskLaunch({ projectId, hostId }: {
 				throw new TaskCreateError(apiErrorMessage(error, t("newTask.unableToStart")), apiErrorCode(error), error.details);
 			}
 			if (!data?.session.id) throw new Error(t("newTask.noSession"));
-			void captureRendererEvent("ao.tasks.created", { scope: "standalone" });
 			seedCreatedChatConversation(data.session.id, data.session, input);
 			await publishCreatedSession(queryClient, data.session.id, hostId, data.session);
 			return data.session.id;
 			} catch (err) {
-				void captureRendererEvent("ao.tasks.create_failed", { scope: "standalone" });
 				throw err instanceof Error ? err : new Error(t("newTask.unableToStart"));
 			}
 		},
@@ -1674,13 +1652,6 @@ export function useTaskLaunch({ projectId, hostId }: {
 						setErrorAction("choose-branch");
 						message = t("newTask.branchInUse", { defaultValue: "That branch is open in another worktree. Choose a new branch to start this task." });
 					} else message = t("newTask.branchInUseElsewhere", { defaultValue: "That branch is open elsewhere. Choose another project or try again later." });
-				} else if (err.code === FREE_CLOUD_USED_CODE && isCloudProject) {
-					// The free hour is used: an owner or admin starts the trial from here,
-					// anyone else is told who can. Settings stays closed.
-					const manager = cloudOffering.canManageBilling;
-					if (manager) setErrorAction("free-cloud-used");
-					else message = t("cloudFree.createRefusedMember");
-					reportFreeCloudCardShown({ reason: "create_refused", manager, moveHere: false });
 				}
 			}
 			setError(message);
@@ -1843,29 +1814,6 @@ export function useTaskLaunch({ projectId, hostId }: {
 		if (next.approvalMode && next.approvalMode !== turnSettings.approvalMode) setApprovalMode(next.approvalMode);
 		if (Boolean(next.fastMode) !== Boolean(turnSettings.fastMode)) setFastMode(Boolean(next.fastMode));
 	};
-	// The free hour is used: Start the trial in Checkout (the plan the free hour
-	// ran on), or choose a plan when the org can no longer start a trial.
-	const freeCloudTrialAction = (orgId: string): { label: string; onClick: () => void; input?: undefined } => {
-		const cached = orgId === cloudOrg?.id ? cloudBillingCache.data : queryClient.getQueryData<CloudCpBillingSummary>([...cloudBillingQueryKey, orgId]);
-		const trialDays = freeCloudTrialOffer(cached)?.trialDays ?? 0;
-		return {
-			label: trialDays > 0 ? t("settings.billing.startTrial", { count: trialDays }) : t("cloudFree.choosePlan"),
-			onClick: () => {
-				if (trialDays <= 0) {
-					openCloudUpgrade("free_cloud_used");
-					return;
-				}
-				if (trialCheckoutPending.current) return;
-				trialCheckoutPending.current = true;
-				void startFreeCloudTrialCheckout(cloudClient, orgId).catch((cause: unknown) => {
-					setError(t("cloudFree.checkoutFailed", { message: cause instanceof Error ? cause.message : String(cause) }));
-				}).finally(() => {
-					trialCheckoutPending.current = false;
-				});
-			},
-		};
-	};
-
 	return {
 		launch,
 		launchFallback,
@@ -1922,7 +1870,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 				setError(undefined);
 				setStatus(t("newTask.newBranchReady", { branch: branchDraft.trim(), defaultValue: "Branch {{branch}} selected for your next task." }));
 			},
-		} : errorAction === "free-cloud-used" && cloudOrg?.id ? freeCloudTrialAction(cloudOrg.id) : undefined,
+		} : undefined,
 		remoteLoadError,
 		// "Set one up in Settings" gets the way there. A remote host's agents are set up on that host.
 		remoteLoadErrorAction: !hostId && remoteLoadError === t("newTask.noReadyAgent") ? {
@@ -2126,7 +2074,7 @@ export function TaskComposer({
 			renderEffortControl={task.renderEffortControl}
 			renderModelControl={task.renderModelControl}
 			renderSubmitControl={({ disabled, loading, label }) => (
-				<Button type="submit" data-telemetry-id="task.start" disabled={disabled} loading={loading} loadingLabel={t("newTask.starting")}>
+				<Button type="submit" disabled={disabled} loading={loading} loadingLabel={t("newTask.starting")}>
 					{label}
 				</Button>
 			)}
