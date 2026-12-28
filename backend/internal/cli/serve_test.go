@@ -473,7 +473,7 @@ func TestApplyProcessEnvRemovesInheritedOwner(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if err := applyProcessEnv(serveEnv(os.Environ(), 4100, false, "dev")); err != nil {
+	if err := applyProcessEnv(serveEnv(os.Environ(), 4100)); err != nil {
 		t.Fatal(err)
 	}
 	if v, ok := os.LookupEnv("AO_OWNER"); ok {
@@ -562,7 +562,7 @@ func TestServeEnvScrubsCallerSession(t *testing.T) {
 		"AO_SESSION_ID=ao-1", "AO_SESSION=ao-1", "AO_PROJECT_ID=p", "AO_OWNER=app", "AO_APP_RUN_ID=r",
 		"AO_DATA_DIR=/d", "AO_RUN_FILE=/r.json", "AO_PORT=3101",
 	}
-	env := envMap(serveEnv(base, 0, false, "dev"))
+	env := envMap(serveEnv(base, 0))
 	for _, k := range []string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_TOKEN", "CODEX_THREAD_ID", "GEMINI_CLI", "CURSOR_AGENT", "OPENCODE", "AI_AGENT", "AO_SESSION_ID", "AO_SESSION", "AO_PROJECT_ID", "AO_OWNER", "AO_APP_RUN_ID"} {
 		if v, ok := env[k]; ok {
 			t.Errorf("%s=%q reached the daemon", k, v)

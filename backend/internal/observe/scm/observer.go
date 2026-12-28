@@ -3036,8 +3036,6 @@ func (o *Observer) setRateLimitCooldown(now time.Time, providerKey string, d tim
 		return
 	}
 	o.rateLimitUntil[providerKey] = until
-	if !ok || !existing.After(now) {
-	}
 }
 
 func batchFetchError(err error, batch []ports.SCMObservation) error {

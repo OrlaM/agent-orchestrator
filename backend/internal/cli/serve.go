@@ -146,7 +146,7 @@ func (c *commandContext) serve(ctx context.Context, out, errOut io.Writer, opts 
 	if res, err := c.existingDaemon(ctx, errOut, cfg, opts); err != nil || res != nil {
 		return res, err
 	}
-	env := serveEnv(os.Environ(), opts.port, false, Version)
+	env := serveEnv(os.Environ(), opts.port)
 	exe, err := c.deps.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("resolve ao executable: %w", err)
@@ -347,7 +347,7 @@ func (c *commandContext) serveForegroundLoop(ctx context.Context, out, errOut io
 	}
 	defer func() { _ = os.Remove(marker) }()
 	if res == nil {
-		env := absoluteStatePaths(serveEnv(os.Environ(), opts.port, false, Version), cfg)
+		env := absoluteStatePaths(serveEnv(os.Environ(), opts.port), cfg)
 		// daemon.Run installs its own SIGINT/SIGTERM handler only after the
 		// data-dir lock and store setup; until then serveForeground's handler
 		// alone sees a stop. A stop before the daemon has published its run
@@ -666,7 +666,7 @@ func newServeResult(st daemonStatus, reused bool) serveResult {
 	}
 }
 
-func serveEnv(base []string, port int, optedOut bool, version string) []string {
+func serveEnv(base []string, port int) []string {
 	// The daemon passes its environment to every session it spawns, so the
 	// calling shell's session and agent variables must not reach it: an
 	// agent's `ao serve` would otherwise make every session look nested in

@@ -202,7 +202,7 @@ func (c *commandContext) sendMessage(ctx context.Context, opts sendOptions) erro
 		opts.result.SessionID = session
 	}
 	message := opts.message
-	name, sender := c.sender(ctx)
+	name, sender := c.sender()
 	prefix := "[from " + sender + "] "
 	if sender == "" {
 		prefix = "[via " + name + "] "
@@ -240,7 +240,7 @@ func (c *commandContext) sendMessage(ctx context.Context, opts sendOptions) erro
 	return c.steerMessage(ctx, path, message, sender, name, strings.TrimSpace(opts.clientMessageID), opts.recoverOnly, opts.result)
 }
 
-func (c *commandContext) sender(ctx context.Context) (name, session string) {
+func (c *commandContext) sender() (name, session string) {
 	name = c.fromSession
 	if name != "" && c.host == "" {
 		return "", name

@@ -379,17 +379,6 @@ type BridgeService struct {
 	// Guards Tunnel, which ensureTunnel may replace while HTTP handlers read it.
 	tunnelMu sync.RWMutex
 
-	// refusedAccountHash is the account token digest AO Cloud last refused
-	// the machine's address publish for. AO Cloud answers one 401 for a link
-	// no account lists and for a listed one whose credential it does not
-	// accept, so this says only that AO Cloud refuses the link. Empty once a
-	// publish is accepted.
-	refusedMu          sync.Mutex
-	refusedAccountHash string
-	// listingNudge asks the address publisher to publish now instead of
-	// waiting out its backoff. Buffered so a nudge is never lost or blocks.
-	listingNudgeOnce sync.Once
-	listingNudge     chan struct{}
 	// tunnelResolving is closed once ResolveTunnelInBackground's lookup ends.
 	// Nil when no background lookup was started.
 	tunnelResolving chan struct{}
@@ -423,42 +412,6 @@ func first(hosts []string) string {
 		return ""
 	}
 	return hosts[0]
-}
-
-// NoteAccountListing records whether AO Cloud accepted the machine's address
-// publish under the account token digest hash, so Status can tell a link AO
-// Cloud accepts from one it refuses.
-func (b *BridgeService) NoteAccountListing(hash string, accepted bool) {
-	b.refusedMu.Lock()
-	defer b.refusedMu.Unlock()
-	if accepted {
-		if b.refusedAccountHash == hash {
-			b.refusedAccountHash = ""
-		}
-		return
-	}
-	b.refusedAccountHash = hash
-}
-
-func (b *BridgeService) accountLinkRefused(hash string) bool {
-	b.refusedMu.Lock()
-	defer b.refusedMu.Unlock()
-	return hash != "" && b.refusedAccountHash == hash
-}
-
-// ListingNudges delivers a value whenever the address publisher should
-// publish again at once, such as right after a device linked the machine.
-func (b *BridgeService) ListingNudges() <-chan struct{} {
-	b.listingNudgeOnce.Do(func() { b.listingNudge = make(chan struct{}, 1) })
-	return b.listingNudge
-}
-
-func (b *BridgeService) nudgeListing() {
-	b.listingNudgeOnce.Do(func() { b.listingNudge = make(chan struct{}, 1) })
-	select {
-	case b.listingNudge <- struct{}{}:
-	default:
-	}
 }
 
 // Status reports the current bridge state, host, and port. The plaintext
@@ -722,9 +675,7 @@ func (b *BridgeService) verifyTailnet(run uint64) {
 	if b.probeTailscale(link) != nil {
 		err = &TailscaleFailure{Reason: "unreachable", Detail: link}
 	}
-	if b.settleServeCheck(run, err) && err == nil {
-		b.nudgeListing()
-	}
+	b.settleServeCheck(run, err)
 }
 
 // securePairingStatus assembles the SecurePairing block of Status from the
@@ -1048,17 +999,6 @@ func (b *BridgeService) RestoreOnBoot(state mobilebridge.State) error {
 	return wakeErr
 }
 
-// hostPublicKey is the machine's host key for the listing, or empty when it
-// cannot be read: the listing then has none, and the machine's requests keep
-// working with the digest alone.
-func (b *BridgeService) hostPublicKey() string {
-	key, err := mobilebridge.HostPublicKey(b.ConfigPath)
-	if err != nil {
-		return ""
-	}
-	return key
-}
-
 var (
 	errRemoteAccessOff = errors.New("remote access is off; turn it on before pairing a device")
 	errPairingCodeUsed = errors.New("the pairing code is used or expired; make a new one")
@@ -1345,7 +1285,6 @@ func (b *BridgeService) startRemoteAccessLocked() (MobileStatusResponse, error) 
 		return b.Status(), nil
 	}
 	if st.UseTailscale {
-		b.nudgeListing()
 		return b.Status(), nil
 	}
 	if st.NoPublicTunnel || !st.AllowPublicTunnel {
@@ -1362,9 +1301,6 @@ func (b *BridgeService) startRemoteAccessLocked() (MobileStatusResponse, error) 
 		b.nudgeTunnel()
 		t.Start(b.LAN.BoundPort())
 	}
-	// A link that just reached AO Cloud may follow a refused publish; publish
-	// again now so its status does not wait out the refusal backoff.
-	b.nudgeListing()
 	return b.Status(), nil
 }
 

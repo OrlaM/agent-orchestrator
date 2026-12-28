@@ -3,6 +3,7 @@ package systeminstall
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -232,9 +233,8 @@ func (s *Service) resumeAfterIdleBatch(target Target, coordinator IdleUpdateCoor
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.backgroundContext), 5*time.Minute)
 	defer cancel()
-	// The coordinator retries a session it could not start again; report the
-	// failure rather than letting it pass unseen.
 	if err := coordinator.ResumeHarnessSessions(ctx, stopped); err != nil {
+		slog.WarnContext(ctx, "harness sessions did not resume after update", "target", target, "sessions", len(stopped), "err", err)
 	}
 }
 

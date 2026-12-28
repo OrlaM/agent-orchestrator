@@ -2028,12 +2028,6 @@ func isACPRequestCancelled(err error) bool {
 	return false
 }
 
-// toleratedStartStageError reports a start stage error the caller accepts:
-// an agent without the runtime setters still opens a session (openNewSession).
-func toleratedStartStageError(stage string, err error) bool {
-	return stage == "initial_settings" && errors.Is(err, ErrACPSetterUnsupported)
-}
-
 func normalizeACPError(operation string, err error) error {
 	if isACPAuthRequired(err) {
 		return errors.Errorf("%w: %s: %w", ports.ErrChatAuthRequired, operation, err)

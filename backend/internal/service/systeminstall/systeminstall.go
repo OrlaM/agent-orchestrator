@@ -916,9 +916,7 @@ func (s *Service) StartAgentOperation(ctx context.Context, target Target, method
 		// Sessions are checked once the plan is final: whether an update may run
 		// alongside them depends on the method that owns the installed copy.
 		withSessions, err := s.gateRunningSessions(ctx, target, operation, plan)
-		switch {
-		case errors.Is(err, errUpdateWhenIdle) && !plan.Unsupported:
-			// Wait for idle sessions without holding the harness meanwhile.
+		if errors.Is(err, errUpdateWhenIdle) && !plan.Unsupported {
 			return s.startIdleUpdate(ctx, plan, baseline)
 		}
 		if err != nil {
@@ -1657,10 +1655,6 @@ func lastOutputLine(output string) string {
 // the update command's last line: self-updaters can exit 0 without replacing
 // the binary ("already up to date", "update manually", "restart to finish"),
 // and a failed update quotes it so the user sees which.
-// errVerifierMissing reports a wiring bug: an agent install ran without the
-// adapter-backed verifier.
-var errVerifierMissing = errors.New("systeminstall: adapter-backed install verifier is not configured")
-
 func (s *Service) runAgentVerification(ctx context.Context, job *Job, baseline *installedBaseline, updaterReport string) {
 	if s.verifier == nil {
 		s.finishAgentJob(job, StatusFailed, "", "adapter-backed install verifier is not configured", "")

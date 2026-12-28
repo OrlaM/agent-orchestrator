@@ -57,11 +57,6 @@ func TestKilledStagesUnderAnExpiredBudgetAreSpawnTimeouts(t *testing.T) {
 	}
 }
 
-type gitStderrError struct{ cause string }
-
-func (e gitStderrError) Error() string        { return "git worktree add: exit status 128" }
-func (e gitStderrError) FailureCause() string { return e.cause }
-
 func TestModelRefusalTheCLICallerTypedIsNotADaemonFault(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

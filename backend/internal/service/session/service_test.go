@@ -6331,44 +6331,6 @@ func TestResumeAgentMapsRelaunchFailureToConflict(t *testing.T) {
 	}
 }
 
-// memMilestones is an in-memory ports.InstallMilestones.
-// seedingStore guards the session map so a held spawn can write its seed row
-// while another spawn lists sessions.
-type seedingStore struct {
-	*fakeStore
-	mu *sync.Mutex
-}
-
-func (s seedingStore) ListAllSessions(ctx context.Context) ([]domain.SessionRecord, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.fakeStore.ListAllSessions(ctx)
-}
-
-// seedingCommander persists a seed row before "provisioning", like the real
-// manager, and can hold a spawn after that row exists.
-type seedingCommander struct {
-	*fakeCommander
-	store *seedingStore
-	hold  map[domain.SessionID]chan struct{}
-	ready map[domain.SessionID]chan struct{}
-}
-
-func (c *seedingCommander) Spawn(_ context.Context, cfg ports.SpawnConfig) (domain.SessionRecord, int, int, error) {
-	id := domain.SessionID(cfg.DisplayName)
-	rec := domain.SessionRecord{ID: id, ProjectID: cfg.ProjectID}
-	c.store.mu.Lock()
-	c.store.sessions[id] = rec
-	c.store.mu.Unlock()
-	if ready := c.ready[id]; ready != nil {
-		close(ready)
-	}
-	if hold := c.hold[id]; hold != nil {
-		<-hold
-	}
-	return rec, 0, 0, nil
-}
-
 type expiringStore struct {
 	*fakeStore
 	archived []domain.ArchivedSession

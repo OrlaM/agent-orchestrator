@@ -65,7 +65,6 @@ type HTTPService struct {
 	mu       sync.Mutex
 	baseURL  string
 	tokenKey []byte
-	reports  sync.WaitGroup
 
 	cuaMu        sync.Mutex
 	cuaTools     []cuaAgentTool

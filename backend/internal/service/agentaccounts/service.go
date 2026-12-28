@@ -434,6 +434,7 @@ func (s *Service) List(ctx context.Context, refresh bool) ([]AccountView, error)
 	return s.list(ctx, refresh, false)
 }
 
+// SetLocalDisplayOnly limits account listings to readings taken on this computer.
 func (s *Service) SetLocalDisplayOnly(local bool) {
 	s.localDisplayOnly = local
 }
@@ -1143,17 +1144,9 @@ func (s *Service) RunsOnComputerLogin(ctx context.Context, harness domain.AgentH
 // shows which.
 // Only a bad default costs CLI calls; a good one is answered from the cache.
 func (s *Service) newSessionAccount(ctx context.Context, p domain.AgentAccountProvider) (domain.AgentAccount, error) {
-	account, _, err := s.newSessionAccountChecked(ctx, p)
-	return account, err
-}
-
-// newSessionAccountChecked is newSessionAccount that also returns the reading of
-// a default it passed over as unusable (nil when the default was used), so only
-// a session start reports it.
-func (s *Service) newSessionAccountChecked(ctx context.Context, p domain.AgentAccountProvider) (domain.AgentAccount, *reading, error) {
 	def, err := s.defaultID(ctx, p)
 	if err != nil {
-		return domain.AgentAccount{}, nil, err
+		return domain.AgentAccount{}, err
 	}
 	s.mu.Lock()
 	if s.defaultByProvider == nil {
@@ -1163,27 +1156,26 @@ func (s *Service) newSessionAccountChecked(ctx context.Context, p domain.AgentAc
 	s.mu.Unlock()
 	account, err := s.find(ctx, def)
 	if err != nil {
-		return domain.AgentAccount{}, nil, err
+		return domain.AgentAccount{}, err
 	}
 	// A custom Codex model provider, or a custom endpoint set for the
 	// provider's harness, does not use the account's sign-in.
 	if active, _ := s.observeEndpointPolicy(p); active {
-		return account, nil, nil
+		return account, nil
 	}
 	r := s.cachedReading(account.ID)
 	if !r.knownUnusable() {
-		return account, nil, nil
+		return account, nil
 	}
 	// The user may have signed it in outside AO since an old reading.
 	if s.now().Sub(r.at) > freshFor {
 		if r = s.read(ctx, account); !r.knownUnusable() {
-			return account, nil, nil
+			return account, nil
 		}
 	}
-	unusable := r
 	accounts, err := s.accounts(ctx)
 	if err != nil {
-		return domain.AgentAccount{}, nil, err
+		return domain.AgentAccount{}, err
 	}
 	for _, other := range accounts {
 		// An API key account bills per token, so it is used only when chosen.
@@ -1195,10 +1187,10 @@ func (s *Service) newSessionAccountChecked(ctx context.Context, p domain.AgentAc
 			r = s.read(ctx, other)
 		}
 		if r != nil && r.identity.SignedIn {
-			return other, unusable, nil
+			return other, nil
 		}
 	}
-	return domain.AgentAccount{}, unusable, ports.ErrAgentAccountDefaultUnusable
+	return domain.AgentAccount{}, ports.ErrAgentAccountDefaultUnusable
 }
 
 // reportDefaultUnusable counts a default account a session start could not use,
@@ -1669,7 +1661,7 @@ func (s *Service) BindSession(ctx context.Context, id domain.SessionID, harness 
 		// A default known to be signed out would start the task signed out, or as
 		// someone else: it starts on another signed-in account instead, and is
 		// refused only when there is none.
-		account, _, err := s.newSessionAccountChecked(ctx, p)
+		account, err := s.newSessionAccount(ctx, p)
 		if err != nil {
 			return err
 		}
