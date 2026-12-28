@@ -233,15 +233,14 @@ describe("markdown link hover", () => {
 		expect(getMock).not.toHaveBeenCalled();
 	});
 
-	it("fetches only after hover and not for an external markdown URL", async () => {
+	it("fetches only after hover and makes no request for an external markdown URL", async () => {
 		getMock.mockResolvedValue(fileResponse(doc));
 		renderLinks("[Local](docs/check.md) [Remote](https://example.com/README.md)", { kind: "workspace", sessionId: "sess-1" });
 		expect(getMock).not.toHaveBeenCalledWith("/api/v1/sessions/{sessionId}/workspace/file", expect.anything());
 		fireEvent.pointerOver(screen.getByRole("link", { name: "Remote" }), { pointerType: "mouse" });
-		await waitFor(() => expect(getMock).toHaveBeenCalled());
-		expect(getMock).not.toHaveBeenCalledWith("/api/v1/sessions/{sessionId}/workspace/file", expect.anything());
 		fireEvent.pointerOver(screen.getByRole("link", { name: "Local" }), { pointerType: "mouse" });
 		expect(await screen.findByText("Steps to verify a build before deployment.")).toBeInTheDocument();
+		expect(getMock).toHaveBeenCalledTimes(1);
 		expect(getMock).toHaveBeenCalledWith("/api/v1/sessions/{sessionId}/workspace/file", expect.objectContaining({
 			params: { path: { sessionId: "sess-1" }, query: { path: "docs/check.md" } },
 		}));
