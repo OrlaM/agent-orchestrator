@@ -112,7 +112,7 @@ jobs:
             echo "::error::ao version reports $actual, expected $expected" >&2
             exit 1
           fi
-          "$resources/daemon/ao" hosts --help >/dev/null
+          "$resources/daemon/ao" serve --help >/dev/null
           "$resources/acp-runtime/node/bin/node" --version
           "$resources/tmux/bin/tmux" -V
       # The one-line installer (scripts/install.sh) against this package, in a throwaway HOME.
