@@ -13,7 +13,6 @@ export const DEDICATED_STORAGE_PACKAGES = [
 // Fast repo-wide audit packages that walk backend/ source files via filepath.WalkDir
 // without importing the packages they inspect.
 export const ALWAYS_RUN_CORE_PACKAGES = [
-  './internal/observe/sentryobs',
   './internal/sessionartifacts',
 ];
 
