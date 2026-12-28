@@ -6,15 +6,9 @@ import { useContentExpiredSessionsStore } from "../stores/content-expired-sessio
 import type { WorkspaceSession } from "../types/workspace";
 import { SessionRestoreComposerRow, useSessionRestoreInFlight } from "./SessionRestoreComposerRow";
 
-const { cloudRestoreMock, navigateMock, postMock } = vi.hoisted(() => ({
-	cloudRestoreMock: vi.fn(),
+const { navigateMock, postMock } = vi.hoisted(() => ({
 	navigateMock: vi.fn(),
 	postMock: vi.fn(),
-}));
-
-vi.mock("../hooks/useCloudCp", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../hooks/useCloudCp")>()),
-	createRendererCloudCpClient: () => ({ restoreSession: cloudRestoreMock }),
 }));
 
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
@@ -24,7 +18,6 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 
 vi.mock("../hooks/useWorkspaceQuery", () => ({
 	useWorkspaceScope: () => ({ data: { project: undefined }, isLoading: false }),
-	cloudSessionsQueryKey: ["cloud-sessions"],
 	workspaceQueryKey: ["workspaces"],
 	workspaceQueryKeyForHost: (hostId?: string) => (hostId ? ["remote-workspaces", hostId] : ["workspaces"]),
 }));
@@ -69,7 +62,6 @@ describe("SessionRestoreComposerRow", () => {
 	beforeEach(() => {
 		navigateMock.mockReset();
 		postMock.mockReset();
-		cloudRestoreMock.mockReset();
 		useContentExpiredSessionsStore.setState({ ids: {} });
 	});
 
@@ -127,56 +119,6 @@ describe("SessionRestoreComposerRow", () => {
 		await waitFor(() => expect(screen.getByTestId("composer")).toHaveTextContent("Restoring session"));
 		finishRestore({ data: { sessionId: "sess-1" }, error: undefined });
 		await waitFor(() => expect(screen.getByTestId("composer")).toHaveTextContent("Send a message to restore this session"));
-	});
-
-	it.each([true, false])("restores the session shown, not one with its ID that only a Cloud lookup has (Cloud: %s)", async (cloud) => {
-		cloudRestoreMock.mockResolvedValue({});
-		postMock.mockResolvedValue({ data: { sessionId: "sess-1" }, error: undefined });
-		const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-		const lookupKey = ["cloud-session", "https://cp", "org-1", "sess-1"];
-		queryClient.setQueryData(["settings"], { cloudControlPlaneUrl: "https://cp" });
-		queryClient.setQueryData(["cloud-sessions", "https://cp", "org-1"], []);
-		queryClient.setQueryData(lookupKey, { id: "sess-1", kind: "worker", workerEpoch: 3, isTerminated: true });
-		render(
-			<QueryClientProvider client={queryClient}>
-				<SessionRestoreComposerRow session={{ ...baseSession, isTerminated: true, status: "terminated", cloud: cloud ? { orgId: "org-1" } : undefined }} />
-			</QueryClientProvider>,
-		);
-
-		await userEvent.click(screen.getByRole("button", { name: "Restore session" }));
-
-		if (!cloud) {
-			await waitFor(() => expect(postMock).toHaveBeenCalled());
-			expect(cloudRestoreMock).not.toHaveBeenCalled();
-			return;
-		}
-		await waitFor(() => expect(cloudRestoreMock).toHaveBeenCalledWith("org-1", "sess-1"));
-		await waitFor(() => expect(queryClient.getQueryState(lookupKey)?.isInvalidated).toBe(true));
-		expect(postMock).not.toHaveBeenCalled();
-	});
-
-	it.each<[string, WorkspaceSession]>([
-		[
-			"a shared cloud session",
-			{ ...baseSession, isTerminated: true, status: "terminated", cloud: { orgId: "org-1", shared: true } },
-		],
-		[
-			"a session moved to cloud",
-			{ ...baseSession, isTerminated: true, status: "terminated", movedTo: { orgId: "org-1", sessionId: "cloud-1" } },
-		],
-		[
-			"a cloud session moved away",
-			{ ...baseSession, isTerminated: true, status: "terminated", cloud: { orgId: "org-1", movedAway: true } },
-		],
-	])("renders nothing for %s", (_label, session) => {
-		const { container } = renderRow(session);
-		expect(container).toBeEmptyDOMElement();
-	});
-
-	it("renders nothing for a cloud session with expired content", () => {
-		useContentExpiredSessionsStore.getState().mark("sess-1");
-		const { container } = renderRow({ ...baseSession, isTerminated: true, status: "terminated", cloud: { orgId: "org-1" } });
-		expect(container).toBeEmptyDOMElement();
 	});
 
 	it("renders nothing when readOnly is true", () => {

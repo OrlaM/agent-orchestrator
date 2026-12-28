@@ -9,7 +9,7 @@
  * `blob:` sources are read in place.
  */
 
-import { AoError } from "../../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../../packages/shared/ao-error";
 import { MAX_CHAT_IMAGE_BYTES } from "../../../shared/chat-image";
 import { aoBridge } from "../../lib/bridge";
 
@@ -84,8 +84,6 @@ export function chatImageSaveName(url: string, label: string, mimeType: string):
 export async function copyChatImage(url: string): Promise<void> {
 	await aoBridge.clipboard.writeImage(await toPng(await loadChatImage(url)));
 }
-
-const CLOUD_ARTIFACT_FILES_ROUTE = "/api/cloud/v1/artifact-files/";
 /** The same cap the main process puts on a Cloud read, so a huge file never sits whole in the renderer. */
 const MAX_ARTIFACT_MEDIA_BYTES = 100 * 1024 * 1024;
 
@@ -133,12 +131,6 @@ async function readArtifactMedia(url: string, cors: boolean, kind: "image" | "vi
 		if (!response.ok) throw new AoError("ARTIFACT_MEDIA_FETCH_FAILED", `Media request failed (${response.status})`);
 		const mimeType = (response.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
 		return { bytes: await readCapped(response), mimeType };
-	}
-	if (resolved.pathname.includes(CLOUD_ARTIFACT_FILES_ROUTE)) {
-		// The bytes come without a type; an SVG decodes only with its own, which its name gives.
-		const extension = resolved.pathname.slice(resolved.pathname.lastIndexOf(".") + 1).toLowerCase();
-		const mimeType = Object.keys(EXTENSION_BY_MIME).find((type) => EXTENSION_BY_MIME[type] === extension || (extension === "jpeg" && type === "image/jpeg")) ?? "";
-		return { bytes: await aoBridge.cloudArtifact.fetch(resolved.toString()), mimeType };
 	}
 	if (kind === "image") return aoBridge.chatImage.fetch(resolved.toString());
 	throw new AoError("ARTIFACT_MEDIA_UNREADABLE", "This file can't be read");

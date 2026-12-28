@@ -11,7 +11,6 @@ import { createLiveSlot, HELD_WAIT_MS, holdArtifactsBackend, holdFilesBackend } 
 function filesFor(connection: string, calls: string[]): FilesBackend {
 	const backend: FilesBackend = {
 		key: connection,
-		cloud: false,
 		manifest: async (sessionId) => { calls.push(`${connection}:manifest:${sessionId}`); return { sessionId } as never; },
 		file: async (_sessionId, path) => { calls.push(`${connection}:file:${path}`); return { path } as never; },
 		tree: async () => ({ path: "", entries: [], truncated: false }),
@@ -143,7 +142,6 @@ describe("a held Files backend", () => {
 describe("a held artifacts backend", () => {
 	const artifactsFor = (host: string) => ({
 		key: "machine-a",
-		cloud: false,
 		canChange: true,
 		webSource: (sessionId: string, path: string) => ({ uri: `http://${host}/${sessionId}/${path}`, headers: { Authorization: "Bearer t" } }),
 		imageSource: () => undefined,

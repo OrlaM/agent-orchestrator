@@ -70,15 +70,6 @@ describe("ArtifactMedia", () => {
 		expect(player.sources.at(-1)).toEqual({ uri: "https://signed/old/clip.mp4" });
 	});
 
-	it("asks for fresh access once when a Cloud address fails, and waits for it instead of failing", () => {
-		const renew = vi.fn();
-		player.status = "error";
-		const root = render({ active: true, renew });
-		expect(renew).toHaveBeenCalledTimes(1);
-		expect(titles(root)).toEqual([]);
-		expect(root.root.findAll((node) => (node.type as unknown) === "ActivityIndicator")).toHaveLength(1);
-	});
-
 	it("says it can't play when the renewed address fails too", () => {
 		const renew = vi.fn();
 		player.status = "error";

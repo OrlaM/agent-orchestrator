@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { agentModelsQueryOptions, type AgentModelCatalog } from "../hooks/useAgentModelsQuery";
-import { useCloudAgentCatalogOptions } from "../hooks/useCloudModelCatalog";
 import { useAgentManagementMenu } from "../hooks/useAgentManagementMenu";
 import { useOfferedModels } from "../hooks/useOfferedModels";
 import { agentModelDisplayLabel, isConcreteModelID, modelChoiceLabel } from "../lib/agent-model-choices";
@@ -48,7 +47,6 @@ export function ReviewerPicker({
 	hostId,
 	disabled = false,
 	ariaLabel,
-	cloudOrgId,
 	isSelectable,
 	agentOnly = false,
 	onAgentChange,
@@ -69,12 +67,6 @@ export function ReviewerPicker({
 	hostId?: string;
 	disabled?: boolean;
 	ariaLabel: string;
-	/**
-	 * A Cloud session's organization: the models are the ones Cloud lists for the
-	 * agent there (as the chat box's for a Cloud task), and Manage agents opens
-	 * the Cloud agents.
-	 */
-	cloudOrgId?: string;
 	/** Which agents can be picked, in place of the default (ready, or launchable on a host). */
 	isSelectable?: (agent: AgentInfo) => boolean;
 	/** Only the agent can be saved (a control plane without reviewer models): no Model or Effort rows. */
@@ -102,12 +94,9 @@ export function ReviewerPicker({
 	const defaultBlocked = Boolean(isSelectable && agents !== undefined && (!defaultAgent || !isSelectable(defaultAgent)));
 	const otherAgents = ranked.filter((agent) => agent.id !== defaultHarness && (agents === undefined || selectable(agent)));
 	const needsSetup = agents !== undefined && !ranked.some((agent) => agent.id === harness && selectable(agent));
-	const management = useAgentManagementMenu(needsSetup ? harness : undefined, hostId, cloudOrgId ? "cloud" : undefined);
-
-	// Cloud's list for a Cloud session's agent, else this computer's (as the chat box picks).
-	const cloudCatalogOptions = useCloudAgentCatalogOptions(cloudOrgId);
+	const management = useAgentManagementMenu(needsSetup ? harness : undefined, hostId, undefined);
 	const catalogQuery = useQuery({
-		...((cloudCatalogOptions(harness) ?? agentModelsQueryOptions(harness, projectId, hostId)) as ReturnType<typeof agentModelsQueryOptions>),
+		...((agentModelsQueryOptions(harness, projectId, hostId)) as ReturnType<typeof agentModelsQueryOptions>),
 		enabled: !agentOnly,
 	});
 	// An agent-only picker offers no models, even with a list another picker cached under the same key.
@@ -298,7 +287,7 @@ export function ReviewerPicker({
 							{/* A saved model can be cleared even when the list did not load. */}
 							{rows.length > 0 || model || mode ? (
 								<OptionMenuSub closeOnSelect>
-									<OptionMenuSubTrigger label={t(isMode ? "settings.cloudProject.mode" : "agentSwitch.model")} value={runsWithLabel} />
+									<OptionMenuSubTrigger label={t(isMode ? "settings.projectDefaults.mode" : "agentSwitch.model")} value={runsWithLabel} />
 									<OptionMenuSubContent scrollable className={CHAT_PICKER_SUB_CLASS}>
 										<div className="model-menu-scroll max-h-[calc(var(--size-select-menu-max)-var(--space-2)*2)] overflow-y-auto overscroll-contain">
 											{model || mode ? (

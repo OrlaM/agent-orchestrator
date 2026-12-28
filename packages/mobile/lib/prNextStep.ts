@@ -15,30 +15,28 @@ export type PRNextStep =
 	| { kind: "blocked"; label: string; reason?: string }
 	| { kind: "none" };
 
-export function prNextStep({ pr, readiness, replying, guest, cloud, merging }: {
+export function prNextStep({ pr, readiness, replying, guest, merging }: {
 	pr: Pick<SessionPRSummary, "state" | "mergeQueue" | "mergeQueueRequired">;
 	readiness: MergeReadiness;
 	/** A reply is being written: its box takes the bottom. */
 	replying: boolean;
 	/** A guest in a shared Cloud session asks the owner to merge. */
 	guest: boolean;
-	/** Cloud merges (squash) but leaves state changes and the queue to GitHub. */
-	cloud: boolean;
 	merging: boolean;
 }): PRNextStep {
 	if (replying) return { kind: "reply" };
 	if (guest) return pr.state === "merged" ? { kind: "merged" } : { kind: "request" };
 	if (pr.state === "merged") return { kind: "merged" };
 	// The merge keeps its bar while it runs, whatever a read mid-merge says of the PR.
-	if (merging) return mergeStep(pr, cloud);
-	if (pr.state === "draft") return cloud ? { kind: "none" } : { kind: "state", action: "ready" };
-	if (pr.state === "closed") return cloud ? { kind: "none" } : { kind: "state", action: "reopen" };
-	if (pr.mergeQueue) return { kind: "queued", label: readiness.label, canRemove: !cloud };
-	if (readiness.canMerge) return mergeStep(pr, cloud);
+	if (merging) return mergeStep(pr);
+	if (pr.state === "draft") return { kind: "state", action: "ready" };
+	if (pr.state === "closed") return { kind: "state", action: "reopen" };
+	if (pr.mergeQueue) return { kind: "queued", label: readiness.label, canRemove: true };
+	if (readiness.canMerge) return mergeStep(pr);
 	return { kind: "blocked", label: readiness.label, reason: readiness.reason };
 }
 
-function mergeStep(pr: Pick<SessionPRSummary, "mergeQueueRequired">, cloud: boolean): PRNextStep {
+function mergeStep(pr: Pick<SessionPRSummary, "mergeQueueRequired">): PRNextStep {
 	const queue = pr.mergeQueueRequired === true;
-	return { kind: "merge", queue, methodChoice: !cloud && !queue };
+	return { kind: "merge", queue, methodChoice: !queue };
 }

@@ -7,7 +7,7 @@ import * as Notifications from "expo-notifications";
 import { useRootNavigationState, useRouter, type Href } from "expo-router";
 import { useOpenPage } from "./pageNavigation";
 import { useEffect, useRef } from "react";
-import { Alert, AppState, Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { markNotificationRead } from "./api";
 import { shouldPoll } from "./appStatePoll";
 import { getInstallId } from "./installId";
@@ -16,8 +16,6 @@ import { findHost } from "./hosts";
 import { notificationTarget } from "./notificationView";
 import { announcePairedDevice, configurePushHandler, ensureAndroidChannel, onManualPushRegistration, registerForPush, retryPendingUnpairs } from "./push";
 import { useAppSelector, useAppSnapshot } from "./store";
-import { useCloud } from "./cloud/CloudProvider";
-import { cloudPushTarget, foreignCloudPushOrganization } from "./cloud/pushTarget";
 
 // Set the foreground presentation policy before any notification can arrive.
 configurePushHandler();
@@ -41,9 +39,6 @@ export function PushManager(): null {
 	const navState = useRootNavigationState();
 
 	const handledColdStart = useRef(false);
-	const cloud = useCloud();
-	const cloudRef = useRef(cloud);
-	cloudRef.current = cloud;
 	// Polls can refresh host snapshots without changing a connection. Only a
 	// changed endpoint, credential or open/closed transition refreshes push.
 	const connectedKey = useAppSelector((state) => {
@@ -130,21 +125,6 @@ export function PushManager(): null {
 	}, [navState?.key]);
 
 	async function route(data: PushData) {
-		const cloudTarget = cloudPushTarget(data);
-		if (cloudTarget) {
-			const { client, org, me } = cloudRef.current;
-			// From an organization the phone isn't working in: its page can't load
-			// here, so say where it came from rather than open one that fails.
-			const elsewhere = foreignCloudPushOrganization(data, org?.id, me?.organizations ?? []);
-			if (elsewhere && org) {
-				Alert.alert(`From ${elsewhere}`, `The app is working in ${org.displayName}, so this notification can't open here.`);
-				return;
-			}
-			if (org && data.notificationId && (!data.orgId || data.orgId === org.id)) void client.markNotificationRead(org.id, data.notificationId).catch(() => {});
-			// Only a tap that opens a session credits the notification for it.
-			router.navigate(cloudTarget);
-			return;
-		}
 		// A cold-start tap can arrive before the host runtimes are hydrated. The
 		// saved pairing is the authority for whether this host may be opened.
 		const paired = data.hostId ? await findHost(data.hostId).catch(() => null) : null;

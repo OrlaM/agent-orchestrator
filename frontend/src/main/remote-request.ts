@@ -1,4 +1,4 @@
-import { AoError } from "../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../packages/shared/ao-error";
 import { parseDaemonProbe } from "../shared/daemon-attach";
 import { DEVICE_TOKEN_PREFIX, type RemoteEntry } from "./remotes-store";
 

@@ -19,7 +19,6 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before choosing an issue. Then read the 
 | `frontend/src/docs/` | Source of the public manual, https://docs.orchestrator.inc (a separate npm package) |
 | `packages/mobile/` | Expo iOS/Android app, a thin client of the daemon |
 | `packages/product-ui/`, `packages/shared/` | Presentation code shared by desktop and web; plain TypeScript shared by desktop and mobile |
-| `packages/cloud-client/` | Legacy TypeScript declarations used by the desktop renderer |
 | `packages/ao*` | Frozen npm packages (see Distribution) |
 | `integrations/grok-bot/` | Grok Bot integration. Never edit or delete anything under its `published/` folder |
 | `scripts/`, `.github/` | Installers, CI helpers and workflows |

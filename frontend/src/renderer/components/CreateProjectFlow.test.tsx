@@ -54,10 +54,6 @@ vi.mock("../lib/bridge", () => ({
 			scanImportFolder: bridgeMocks.scanImportFolder,
 			openExternal: bridgeMocks.openExternal,
 		},
-		cloud: {
-			connectProviderAuth: bridgeMocks.connectProviderAuth,
-			pushFolderToRepository: bridgeMocks.pushFolderToRepository,
-		},
 	},
 }));
 
@@ -92,109 +88,6 @@ vi.mock("../lib/github-daemon", () => ({
 	saveGitHubPAT: githubDaemonMocks.saveGitHubPAT,
 	isGitHubAuthInvalidError: (error: unknown) =>
 		typeof error === "object" && error !== null && "code" in error && error.code === "GITHUB_AUTH_INVALID",
-}));
-
-// Cloud stand-ins: the flow only consumes the gate flag, the session status,
-// and the typed client's createProject; everything else stays out of scope.
-const cloudMocks = vi.hoisted(() => ({
-	cloudEnabled: false,
-	// The settings query behind the cloud gate has not settled yet.
-	gateLoading: false,
-	coderAvailable: false,
-	// Whether the control plane's default sandbox provider is coder.
-	coderDefault: false,
-	// Overrides the org's providers outright (null = derive from coderAvailable).
-	providers: null as string[] | null,
-	// Coder templates the picker lists (empty = deployment offers none / unreachable).
-	coderTemplates: [] as { id: string; name: string; displayName?: string; description?: string; parameters?: string[] }[],
-	orgCoderConfig: null as { baseUrl: string } | null,
-	sessionStatus: "unauthenticated",
-	createProject: vi.fn(),
-	listUserProviderConnections: vi.fn(),
-	startGitHubInstallation: vi.fn(),
-	getGitHubUser: vi.fn(),
-	listGitHubInstallations: vi.fn(),
-	syncGitHubInstallation: vi.fn(),
-	listGitHubRepositories: vi.fn(),
-	createGitHubProject: vi.fn(),
-	createGitHubRepository: vi.fn(),
-	createStandaloneProject: vi.fn(),
-	getCoderTemplateParameters: vi.fn(),
-	listProjects: vi.fn(),
-	getPublicFreeCloud: vi.fn(),
-	signIn: vi.fn(),
-}));
-
-vi.mock("../hooks/useCloudOffering", () => ({
-	useCloudOffering: () => {
-		const providers = cloudMocks.providers ?? (cloudMocks.coderAvailable ? ["freestyle", "coder"] : ["freestyle"]);
-		const defaultProvider = cloudMocks.coderDefault ? "coder" : providers[0] ?? "";
-		return {
-			providers,
-			defaultProvider,
-			hasCoder: providers.includes("coder"),
-			offersProviderChoice: providers.length > 1,
-			ready: true,
-			loaded: true,
-			isLoading: false,
-		};
-	},
-}));
-
-
-vi.mock("../hooks/useOrgCoderConfig", () => ({
-	useOrgCoderConfig: () => ({ data: cloudMocks.orgCoderConfig, isLoading: false }),
-}));
-
-vi.mock("../hooks/useCoderTemplates", () => ({
-	useCoderTemplates: () => ({ templates: cloudMocks.coderTemplates, isLoading: false, isError: false }),
-}));
-
-vi.mock("../hooks/useCloudGate", () => ({
-	useCloudGate: () => ({ cloudEnabled: cloudMocks.cloudEnabled, localEnabled: true, client: "", loading: cloudMocks.gateLoading }),
-}));
-
-vi.mock("../lib/cloud-session", () => ({
-	useCloudSession: () => ({
-		configured: true,
-		session: null,
-		status: cloudMocks.sessionStatus,
-		signIn: cloudMocks.signIn,
-		signOut: async () => undefined,
-	}),
-}));
-
-vi.mock("../hooks/useCloudCp", () => ({
-	useCloudCp: () => ({
-		client: {
-			createProject: cloudMocks.createProject,
-			listUserProviderConnections: cloudMocks.listUserProviderConnections,
-			startGitHubInstallation: cloudMocks.startGitHubInstallation,
-			getGitHubUser: cloudMocks.getGitHubUser,
-			listGitHubInstallations: cloudMocks.listGitHubInstallations,
-			syncGitHubInstallation: cloudMocks.syncGitHubInstallation,
-			listGitHubRepositories: cloudMocks.listGitHubRepositories,
-			createGitHubProject: cloudMocks.createGitHubProject,
-			createGitHubRepository: cloudMocks.createGitHubRepository,
-			createStandaloneProject: cloudMocks.createStandaloneProject,
-			getCoderTemplateParameters: cloudMocks.getCoderTemplateParameters,
-			evaluateCoderTemplateParameters: (orgId: string, templateId: string, _values: unknown, options: unknown) =>
-				cloudMocks.getCoderTemplateParameters(orgId, templateId, options),
-			listProjects: cloudMocks.listProjects,
-			getPublicFreeCloud: cloudMocks.getPublicFreeCloud,
-		},
-		ready: cloudMocks.cloudEnabled && cloudMocks.sessionStatus === "authenticated",
-		baseUrl: "https://cp.example.com",
-	}),
-}));
-
-vi.mock("../hooks/useCloudOrg", () => ({
-	useCloudOrg: () => ({
-		org: { id: "org-1", slug: "acme", displayName: "Acme", role: "admin" },
-		isLoading: false,
-		error: undefined,
-		ready: true,
-	}),
 }));
 
 const PROJECT_AGENTS = vi.hoisted(() => ({ workerAgent: "codex", orchestratorAgent: "codex", reviewerAgent: "codex" }));
@@ -418,48 +311,10 @@ beforeEach(() => {
 	hostMocks.aGet.mockReset(); hostMocks.aPost.mockReset();
 	hostMocks.bGet.mockReset(); hostMocks.bPost.mockReset();
 	apiMocks.apiErrorMessage.mockClear();
-	window.localStorage.removeItem("ao.cloudFree.public");
-	// The deployment's public free-hour read: unreachable unless a test answers it.
-	cloudMocks.getPublicFreeCloud.mockReset().mockRejectedValue(new TypeError("fetch failed"));
-	cloudMocks.cloudEnabled = false;
-	cloudMocks.gateLoading = false;
-	cloudMocks.coderAvailable = false;
-	cloudMocks.coderDefault = false;
-	cloudMocks.providers = null;
-	cloudMocks.coderTemplates = [];
-	cloudMocks.orgCoderConfig = null;
-	cloudMocks.sessionStatus = "unauthenticated";
-	cloudMocks.createProject.mockReset();
-	// The user's personal connections: a logged-in Claude Code harness, and no
-	// GitHub credential (so the GitHub connect panel shows by default).
-	cloudMocks.listUserProviderConnections.mockReset().mockResolvedValue({
-		providerConnections: [
-			{
-				id: "conn-1",
-				provider: "claude-code",
-				label: "default",
-				config: {},
-				validationState: "valid",
-				createdAt: "2026-01-01T00:00:00Z",
-				updatedAt: "2026-01-01T00:00:00Z",
-			},
-		],
-	});
-	// Default: no GitHub App installation, so the connect button shows.
-	cloudMocks.startGitHubInstallation.mockReset().mockResolvedValue({ installationUrl: "https://github.com/apps/ao/installations/new", expiresAt: "" });
-	cloudMocks.getGitHubUser.mockReset().mockResolvedValue({ connected: false, installations: [] });
-	cloudMocks.listGitHubInstallations.mockReset().mockResolvedValue({ installations: [] });
-	cloudMocks.syncGitHubInstallation.mockReset().mockResolvedValue({ installation: {} });
-	cloudMocks.listGitHubRepositories.mockReset().mockResolvedValue({ items: [], page: { hasMore: false } });
-	cloudMocks.createGitHubProject.mockReset().mockResolvedValue({ project: { id: "cp-app" } });
-	cloudMocks.createGitHubRepository.mockReset();
 	bridgeMocks.pushFolderToRepository.mockReset();
-	cloudMocks.createStandaloneProject.mockReset().mockResolvedValue({ project: { id: "cp-standalone" } });
-	cloudMocks.getCoderTemplateParameters.mockReset().mockResolvedValue({ parameters: [] });
 	githubDaemonMocks.getGitHubStatus.mockReset().mockResolvedValue({ connected: false });
 	githubDaemonMocks.listGitHubRepos.mockReset().mockResolvedValue({ repos: [] });
 	githubDaemonMocks.saveGitHubPAT.mockReset().mockResolvedValue(undefined);
-	cloudMocks.signIn.mockReset();
 	window.localStorage.clear();
 	useUiStore.setState({ globalToast: null, globalToasts: [], projectCreationPending: false, autoStartOrchestratorProjectIds: new Set() });
 });

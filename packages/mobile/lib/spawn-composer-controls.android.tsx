@@ -257,9 +257,9 @@ function SelectorMenu({ label, accessibilityLabel, leading, options, selectedId,
 }
 
 /** A machine's glyph: a computer, or Orchestrator Cloud's cloud. */
-function HostGlyph({ host }: { host?: SpawnComposerOption }) {
+function HostGlyph({ }: { host?: SpawnComposerOption }) {
 	const t = useTheme();
-	return <Icon source={materialDrawable(host?.icon === "cloud" ? "cloud" : "laptop")} size={iconSize.lg} tint={t.textSecondary} />;
+	return <Icon source={materialDrawable("laptop")} size={iconSize.lg} tint={t.textSecondary} />;
 }
 
 function ProjectGlyph({ project }: { project?: SpawnComposerOption }) {

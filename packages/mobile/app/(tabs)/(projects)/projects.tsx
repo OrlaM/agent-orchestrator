@@ -1,14 +1,7 @@
-import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { useCallback, useMemo, useRef } from "react";
 import { FlatList, Platform, RefreshControl, StyleSheet, View } from "react-native";
 import { BoardHeaderItems } from "../../../lib/BoardHeaderItems";
-import { useCloud } from "../../../lib/cloud/CloudProvider";
-import { cloudAgentsOffered, freeHourOffer, freeHourPitch } from "../../../lib/cloud/plan";
-import { useCloudPlan } from "../../../lib/cloud/planStore";
-import { useCloudPlanWatch } from "../../../lib/cloud/useCloudPlanWatch";
-import { CLOUD_HOST_ID } from "../../../lib/cloud/mapping";
-import type { SharedProjectEntry } from "../../../lib/cloud/sharedRows";
-import { useSharedProjects } from "../../../lib/cloud/useSharedProjects";
 import { boardTitle } from "../../../lib/board-tabs";
 import { useScrollToTopOnReselect } from "../../../lib/boardTabReselect";
 import { hostedProjectKey, hostedProjectSections, type HostedProjectRow } from "../../../lib/hostedRows";
@@ -30,7 +23,7 @@ import { useRefreshActions } from "../../../lib/useRefreshActions";
 import { useBoardFailure } from "../../../lib/useBoardFailure";
 import { TabPageScroll } from "../../../lib/TabPageScroll";
 import { space } from "../../../lib/tokens";
-import { Button, EmptyState, ListSectionHeader } from "../../../lib/ui";
+import { Button, EmptyState } from "../../../lib/ui";
 import { reachIsLoading } from "../../../lib/machineConnection";
 
 export { RouteErrorBoundary as ErrorBoundary } from "../../../lib/RouteErrorBoundary";
@@ -47,50 +40,32 @@ export default function ProjectsScreen() {
 		error,
 		allProjects,
 		hostStates,
-		cloud,
 		notificationsUnread,
 		refreshAll,
 	} = useApp();
 	// Each card's machine dot. Changes only when some machine's state does.
 	const freshness = useMachineFreshness();
-	const { status: cloudStatus, notificationsUnread: cloudUnread, watch: watchCloud, projectsLoaded: cloudProjectsLoaded, projectsError: cloudProjectsError, refreshProjects: refreshCloudProjects, client: cloudClient, org: cloudOrg } = useCloud();
-	// A Free organization runs no cloud agents, so a new cloud project could never run anything.
-	const cloudPlan = useCloudPlan(cloudClient, cloud ? cloudOrg?.id : undefined);
-	const canCreateCloudProject = Boolean(cloud) && cloudAgentsOffered(cloudPlan, cloudOrg?.offering) === true;
 	// A new person's free first hour, said where they start: an empty list.
-	const freeHourLead = canCreateCloudProject ? freeHourPitch(cloudPlan?.summary) : undefined;
+	const freeHourLead = undefined;
 	// Read again while it is offered here, so an hour used elsewhere stops showing.
-	const pageFocused = useIsFocused();
-	useCloudPlanWatch(cloudClient, cloud ? cloudOrg?.id : undefined, pageFocused && Boolean(freeHourOffer(cloudPlan?.summary)));
-	const cloudReady = Boolean(cloud) && cloudProjectsLoaded;
-	const cloudPending = !cloud && (cloudStatus === "loading" || cloudStatus === "connecting");
-	// Signed in to Cloud with its first list not in yet: still loading, not
-	// "No projects". A first read that failed says so, with Retry: projects
-	// aren't polled, so nothing else would read them again.
-	const cloudLoading = Boolean(cloud) && !cloudProjectsLoaded && !cloudProjectsError;
-	const cloudFailed = Boolean(cloud) && !cloudProjectsLoaded && Boolean(cloudProjectsError);
-	useFocusEffect(useCallback(() => watchCloud(), [watchCloud]));
-	// A project goes on a connected machine, from one of its folders or a
-	// clone, or in Orchestrator Cloud; the sheet offers whichever can be made.
 	const canCreateLocalProject = useMemo(() => connectedSpawnHosts(hostStates).length > 0, [hostStates]);
-	const newProject = useCallback(() => router.push("/cloud/new-project"), [router]);
-	// With no machine connected the sheet can only make a cloud project, so it says so.
-	const newProjectLabel = canCreateLocalProject ? "New project" : "New cloud project";
+	const newProject = useCallback(() => router.push("/new-project"), [router]);
+	const newProjectLabel = "New project";
 	// No haptic of its own: each platform's refresh control gives the feedback
 	// it gives everywhere, and the Retry buttons that run it too buzz once.
 	// Retry never drives the pull spinner: see useRefreshActions.
 	const { refreshing, onRefresh, retrying, retry } = useRefreshActions(refreshAll);
-	const unpaired = !configured && hostStates.length === 0 && !cloud && !cloudPending;
+	const unpaired = !configured && hostStates.length === 0;
 	// The title's accessory: under the large title on iOS, pinned under the bar
 	// on Android, where the bar's frost washed out a line placed in the page.
 	// It speaks for the one machine when every project is on it; with several
 	// machines, each card's machine wears its own dot.
-	const freshnessLine = unpaired ? null : <FreshnessLine hostId={!cloud && hostStates.length === 1 ? hostStates[0].hostId : undefined} onRetry={retry} />;
+	const freshnessLine = unpaired ? null : <FreshnessLine hostId={hostStates.length === 1 ? hostStates[0].hostId : undefined} onRetry={retry} />;
 	// On iOS, New project sits at the end of the page's own title line, so
 	// the bar keeps the board's items as they are. Android's large title is the
 	// bar's own, on the row its actions sit on, so there it is the bar's "+".
 	const largeTitle = useInlineLargeTitle(boardTitle("(projects)"), {
-		action: canCreateCloudProject || canCreateLocalProject ? <TitleActionButton icon="add" accessibilityLabel={newProjectLabel} onPress={newProject} testID="new-project-title" /> : undefined,
+		action: canCreateLocalProject ? <TitleActionButton icon="add" accessibilityLabel={newProjectLabel} onPress={newProject} testID="new-project-title" /> : undefined,
 		accessory: freshnessLine,
 	});
 	const tabBar = useTabBarFrost();
@@ -102,51 +77,19 @@ export default function ProjectsScreen() {
 		: Boolean(error);
 	const unreadCount = (hostStates.length > 1
 		? hostStates.reduce((count, host) => count + host.notificationsUnread, 0)
-		: notificationsUnread) + (cloud ? cloudUnread : 0);
+		: notificationsUnread) + (0);
 	const { busyProjects, openOrchestrator } = useOrchestratorLauncher();
 	// One list of rows, no status headers: each row already says how its
 	// orchestrator is doing. The sections' order is kept, so projects that need
 	// attention still come first.
 	// Orchestrator Cloud's projects sit beside each machine's, marked by the cloud environment.
 	const rows = useMemo(
-		() => hostedProjectSections(cloud ? [...hostStates, cloud] : hostStates).flatMap((section) => section.data),
-		[cloud, hostStates],
+		() => hostedProjectSections(hostStates).flatMap((section) => section.data),
+		[ hostStates],
 	);
-	// Projects people in other organizations shared with this person, after
-	// the person's own, as the desktop lists them below its own projects.
-	const { entries: sharedEntries } = useSharedProjects();
 	const failure = useBoardFailure();
-	// The same guards as the render below: nothing while unpaired or while the
-	// spinner stands in for the list.
-	const spinnerShown = (fleetLoading || cloudPending || cloudLoading) && allProjects.length === 0 && !cloudReady;
 
-	const openSharedProject = (entry: SharedProjectEntry) => {
-		router.push({ pathname: "/project/[id]", params: { id: entry.shared.project.id, hostId: CLOUD_HOST_ID, orgId: entry.shared.orgId } });
-	};
-	// A guest opens a running orchestrator, in its own organization; it never starts one.
-	const openSharedOrchestrator = (entry: SharedProjectEntry) => {
-		const link = entry.row.link;
-		if (!link || entry.row.action !== "open") return;
-		router.push({ pathname: "/session/[id]", params: { id: link.id, projectId: entry.shared.project.id, hostId: CLOUD_HOST_ID, orgId: entry.shared.orgId } });
-	};
-	const sharedSection = sharedEntries.length > 0 ? (
-		<View testID="shared-with-you">
-			<ListSectionHeader label="Shared with you" count={sharedEntries.length} icon="shared" />
-			{sharedEntries.map((entry) => (
-				<ProjectCard
-					key={entry.shared.key}
-					row={entry.row}
-					busy={false}
-					showMachine={false}
-					shared={{ lines: entry.lines }}
-					onOpenProject={() => openSharedProject(entry)}
-					onOrchestrator={() => openSharedOrchestrator(entry)}
-				/>
-			))}
-		</View>
-	) : undefined;
-
-	const showMachine = hostStates.length + (cloud ? 1 : 0) > 1;
+	const showMachine = hostStates.length + (0) > 1;
 	const openProject = useCallback((row: OrchestratorProjectRow) => {
 		const hostId = "hostId" in row.project && typeof row.project.hostId === "string" ? row.project.hostId : undefined;
 		if (!hostId) return;
@@ -179,7 +122,7 @@ export default function ProjectsScreen() {
 
 	return (
 		<View style={styles.screen}>
-			{(fleetLoading || cloudPending || cloudLoading) && allProjects.length === 0 && !cloudReady ? (
+			{(fleetLoading) && allProjects.length === 0 ? (
 				<TabPageScroll>
 					{largeTitle.header}
 					{largeTitle.accessory}
@@ -200,20 +143,11 @@ export default function ProjectsScreen() {
 					contentContainerStyle={{ flexGrow: 1, paddingBottom: space.xxl + tabBar.inset }}
 					refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} progressViewOffset={largeTitle.topInset} {...refreshControlColors(t)} />}
 					ListHeaderComponent={<>{largeTitle.header}{largeTitle.accessory}</>}
-					ListFooterComponent={sharedSection}
 					onScroll={largeTitle.onScroll}
 					scrollEventThrottle={largeTitle.onScroll ? 16 : undefined}
 					renderItem={renderProjectCard}
 					ListEmptyComponent={
-						// Only shared projects: they are the list, with no "No projects" over them.
-						sharedSection ? undefined : cloudFailed ? (
-							<EmptyState
-								icon="cloud"
-								title="Couldn't load cloud projects"
-								message={cloudProjectsError ?? undefined}
-								action={<Button title="Retry" icon="refresh-cw" variant="secondary" onPress={() => void refreshCloudProjects()} />}
-							/>
-						) : fleetError && !cloud ? (
+						fleetError ? (
 							<EmptyState
 								icon={hostStates.length > 1 ? "unplug" : failure.icon}
 								title={hostStates.length > 1 ? "No machines connected" : failure.title}
@@ -224,14 +158,14 @@ export default function ProjectsScreen() {
 							<EmptyState
 								icon="folder"
 								title="No projects"
-								message={[freeHourLead, canCreateLocalProject ? (canCreateCloudProject ? "Add a folder from your computer, clone a repository, or start a cloud project." : "Add a folder from your computer or clone a repository.") : canCreateCloudProject ? "Create a cloud project from a GitHub repository, or add one in Orchestrator on your computer." : "Add a project in Orchestrator to get started."].filter(Boolean).join(" ")}
-								action={canCreateLocalProject || canCreateCloudProject ? <Button title={newProjectLabel} icon={canCreateLocalProject ? "plus" : "cloud"} onPress={newProject} /> : undefined}
+								message={[freeHourLead, canCreateLocalProject ? ("Add a folder from your computer or clone a repository.") : "Add a project in Orchestrator to get started."].filter(Boolean).join(" ")}
+								action={canCreateLocalProject ? <Button title={newProjectLabel} icon={"plus"} onPress={newProject} /> : undefined}
 							/>
 						)
 					}
 				/>
 			)}
-			<BoardHeaderItems unread={unreadCount} onAdd={Platform.OS === "android" && (canCreateCloudProject || canCreateLocalProject) ? newProject : undefined} addLabel={newProjectLabel} />
+			<BoardHeaderItems unread={unreadCount} onAdd={Platform.OS === "android" && (canCreateLocalProject) ? newProject : undefined} addLabel={newProjectLabel} />
 			{largeTitle.edge}
 			{tabBar.frost}
 		</View>

@@ -30,7 +30,6 @@ vi.mock("./settings/HarnessSettingsSection", () => ({
 // The real section reads the cloud gate and /me; here it only marks where the
 // General page places it.
 vi.mock("./settings/DefaultCloudSandboxRow", () => ({
-	DefaultCloudSandboxSection: () => <div data-testid="default-cloud-sandbox-section" />,
 }));
 
 vi.mock("./settings/DictationSection", () => ({ DictationSection: () => <div data-testid="dictation-section" /> }));
@@ -144,10 +143,6 @@ vi.mock("../lib/bridge", () => ({
 		featureBuilds: { list: featListBuilds, getActive: featGetActive },
 		editorHandoff: { getEditors, setPreferredEditor },
 	},
-}));
-
-vi.mock("../lib/cloud-session", () => ({
-	useCloudSession: () => ({ status: "authenticated", session: { user: { id: "test-user" } } }),
 }));
 
 function renderForm(section: GlobalSettingsSection = "all", focusAgentId?: string, hostId?: string) {

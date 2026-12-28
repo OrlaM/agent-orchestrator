@@ -1,7 +1,6 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DashboardSession } from "./api";
-import { View } from "react-native";
 
 const fixtures = vi.hoisted(() => ({
 	platform: "ios",
@@ -76,7 +75,6 @@ vi.mock("./refreshControlColors", () => ({ refreshControlColors: () => ({}) }));
 
 import { WorkerBoardList } from "./worker-board-list";
 import { setSectionFolded } from "./boardSectionsStore";
-import { fontScaleCap } from "./tokens";
 
 let renderer: ReactTestRenderer;
 

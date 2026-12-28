@@ -28,9 +28,9 @@ function CenterPane() {
 }
 
 /** Test-only stand-in for the shell: settings sidebar section beside the settings pane. */
-export function SettingsDialog({ routedProjectIsCloud, onHome }: { routedProjectIsCloud?: boolean; onHome?: () => void } = {}) {
+export function SettingsDialog({ onHome }: { onHome?: () => void } = {}) {
 	return (
-		<SettingsProvider routedProjectIsCloud={routedProjectIsCloud}>
+		<SettingsProvider>
 			<TooltipProvider>
 				<SidebarProvider>
 					<Nav onHome={onHome} />

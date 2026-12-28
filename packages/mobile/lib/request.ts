@@ -1,4 +1,4 @@
-import { AoError } from "../../shared/telemetry/ao-error";
+import { AoError } from "../../shared/ao-error";
 import { laneKey, requestLanes, requestPriority, type LanePlace } from "./requestLanes";
 
 // Every network request the app makes goes through here (see

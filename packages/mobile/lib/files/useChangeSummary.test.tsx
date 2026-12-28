@@ -8,7 +8,7 @@ const fixture = vi.hoisted(() => ({ asked: [] as string[] }));
 vi.mock("expo-router", () => ({ useFocusEffect: () => {} }));
 vi.mock("./backend", () => ({
 	daemonFilesBackend: (config: ServerConfig) => ({
-		key: config.host, cloud: false,
+		key: config.host,
 		manifest: async () => {
 			fixture.asked.push(config.host);
 			return { summary: { files: 5, additions: 45, deletions: 15 } };

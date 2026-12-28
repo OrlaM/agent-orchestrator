@@ -1,4 +1,4 @@
-import type { ComposerMention } from "./cloud-mentions";
+import type { ComposerMention } from "./composer-mentions";
 
 // A draft is saved as text (chat-drafts); the people and teams its chips
 // name are kept beside it here, per draft, so a restored draft (a remount, a

@@ -279,6 +279,7 @@ function Shell() {
 				    not begun: its settings sit above the composer at the bottom, and
 				    starting the task replaces it with that conversation. */}
 				{/* Android: the chat's pill bar over its frost, as Settings has. */}
+				<Stack.Screen name="new-project" options={{ title: "New project", presentation: "modal" }} />
 				<Stack.Screen name="spawn" options={{ title: "New task", ...GLASS_HEADER_OPTIONS, ...pillHeaderOptions() }} />
 				{/* Share to: its own sheet over what was open, so it can grow into a composer. */}
 				<Stack.Screen name="share" options={{ presentation: "transparentModal", animation: "none", headerShown: false, gestureEnabled: false, contentStyle: { backgroundColor: "transparent" } }} />

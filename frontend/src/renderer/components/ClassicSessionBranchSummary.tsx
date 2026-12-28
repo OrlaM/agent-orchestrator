@@ -14,7 +14,6 @@ import {
 	GitPullRequestDraft,
 	Pencil,
 } from "@/components/app-icons";
-import { useCloudBranchFacts } from "../hooks/useCloudBranchFacts";
 import { sessionWorkspaceFilesQueryOptions, type WorkspaceFileSummary } from "../hooks/useSessionWorkspaceFiles";
 import { clientForSessionHost } from "../lib/host-clients";
 import { sessionUiKey } from "../lib/hosts";
@@ -90,18 +89,12 @@ export function ClassicSessionBranchSummary({
 	// own. An imported chat has no branch until it is opened. A Cloud worker's
 	// work comes from its worker's review summary, not this computer.
 	const showGit = session.kind !== "orchestrator" && !session.needsResume;
-	const localGit = showGit && !session.cloud;
+	const localGit = showGit;
 	// No worktree yet means a guaranteed 404; read it once the start publishes one.
 	const manifest = useQuery({ ...sessionWorkspaceFilesQueryOptions(session.id, undefined, hostId), enabled: localGit && sessionWorkspaceReady(session) });
-	const cloudFacts = useCloudBranchFacts(session, showGit && Boolean(session.cloud));
 
 	const sections = manifest.data?.sections;
-	const facts: GitFacts = cloudFacts ? {
-		loaded: cloudFacts.loaded,
-		uncommitted: cloudFacts.uncommitted,
-		committed: cloudFacts.committed,
-		base: displayBaseRef(cloudFacts.baseRef),
-	} : {
+	const facts: GitFacts = {
 		loaded: manifest.data !== undefined,
 		uncommitted: sections ? uniqueByPath([...sections.staged, ...sections.unstaged, ...sections.untracked]) : [],
 		committed: sections?.committed ?? [],
@@ -110,7 +103,7 @@ export function ClassicSessionBranchSummary({
 		base: manifest.data?.compareMode === "head_fallback" ? undefined : displayBaseRef(manifest.data?.compareBaseRef),
 	};
 	// A Cloud branch has no push facts to plan a git step from; its rows only report the work.
-	const plan = cloudFacts ? null : gitActionPlan(facts, openPRNumber, merged);
+	const plan = gitActionPlan(facts, openPRNumber, merged);
 
 	const send = useMutation({
 		mutationFn: async (kind: SessionGitActionKind) => {

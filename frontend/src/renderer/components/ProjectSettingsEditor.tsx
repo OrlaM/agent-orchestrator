@@ -100,7 +100,7 @@ const roleFields: Record<ProjectSettingsRole, RoleFields> = {
 
 // Both persistence adapters render this page. Drafts, validation, autosave and
 // common controls live here so a UI change applies to local and Cloud projects.
-export function ProjectSettingsEditor({ initialValues, section, capabilities, details, workspaceRepos, repository, renderAgent, defaultReviewer = () => "", modelScope, modelHostId, defaultPermissions, cloudOrgId, reviewerWarning, autoReviewDescription, intakeDescription, save, onSaveState, saveUnchanged = false, disabled = false, intakeWarning, generalExtra, orchestratorExtra, repositories, refreshOrchestratorDefaults = false }: {
+export function ProjectSettingsEditor({ initialValues, section, capabilities, details, workspaceRepos, repository, renderAgent, defaultReviewer = () => "", modelScope, modelHostId, defaultPermissions, reviewerWarning, autoReviewDescription, intakeDescription, save, onSaveState, saveUnchanged = false, disabled = false, intakeWarning, generalExtra, orchestratorExtra, repositories, refreshOrchestratorDefaults = false }: {
 	initialValues: ProjectSettingsDraft;
 	section: SettingsSection;
 	capabilities: Capabilities;
@@ -110,8 +110,6 @@ export function ProjectSettingsEditor({ initialValues, section, capabilities, de
 	renderAgent: (props: ProjectAgentPickerProps) => ReactNode;
 	defaultReviewer?: (draft: ProjectSettingsDraft) => string;
 	modelScope: (agent: string) => string;
-	/** A Cloud project's organization: its models are Cloud's for the account. */
-	cloudOrgId?: string;
 	/** Self-hosted daemon whose model catalog the role pickers read. */
 	modelHostId?: string;
 	/** The mode a role starts in while the project sets none. */
@@ -220,7 +218,7 @@ export function ProjectSettingsEditor({ initialValues, section, capabilities, de
 			(!draft.workerAgent || !draft.orchestratorAgent)) return { field: "agents", message: t("settings.project.agentsRequired") };
 		if (!draft.displayName.trim()) return { field: "displayName", message: t(capabilities.orchestrator ? "settings.orchestrator.nameRequired" : "settings.project.nameRequired") };
 		if ([...draft.displayName.trim()].length > nameLimit && draft.displayName.trim() !== initialValues.displayName.trim()) return { field: "displayName", message: t(capabilities.orchestrator ? "settings.orchestrator.nameTooLong" : "settings.project.nameTooLong", { max: nameLimit }) };
-		if (capabilities.requiredBranch && (!draft.defaultBranch.trim() || [...draft.defaultBranch.trim()].length > 255)) return { field: "defaultBranch", message: t("settings.cloudProject.identityValidation") };
+		if (capabilities.requiredBranch && (!draft.defaultBranch.trim() || [...draft.defaultBranch.trim()].length > 255)) return { field: "defaultBranch", message: t("settings.projectDefaults.identityValidation") };
 		if (visibleRoles.some((role) => !validity[role])) return { field: "tuning", message: t("settings.project.tuningInvalid") };
 		return undefined;
 	};
@@ -275,7 +273,7 @@ export function ProjectSettingsEditor({ initialValues, section, capabilities, de
 			{settingRow("attribution", ["attributionCommitTrailer", "attributionPRFooter"], <ProjectAttributionToggles commitTrailer={draft.attributionCommitTrailer ?? true} prFooter={draft.attributionPRFooter ?? true} onChange={patch} />)}
 		</ProjectSettingsSection>}
 	</>;
-	return <ProjectSettingsFormView id="project-settings-form" className={`project-settings-form${capabilities.runtimeDefaults ? " cloud-project-settings-form" : ""}`} onSubmit={submit}>
+	return <ProjectSettingsFormView id="project-settings-form" onSubmit={submit}>
 		<fieldset disabled={disabled || mutation.isPending} className="flex min-w-0 flex-col gap-(--size-settings-section-gap)">
 			{section === "general" && capabilities.orchestrator ? <>
 				<ProjectSettingsSection title={t("settings.orchestrator.details")} grouped>
@@ -342,13 +340,13 @@ export function ProjectSettingsEditor({ initialValues, section, capabilities, de
 					return <ProjectSettingsSection key={role} title={t(`settings.models.${role}Role`)} grouped>
 						{/* A warning wraps onto its own line under the whole row, starting at the label. Top-aligned, so it grows the row downward and moves nothing; the control-height label box keeps "Agent" level with the pickers. */}
 						{settingRow(`${role}-agent`, [fields.agent, fields.model, fields.mode, fields.effort], <ProjectSettingsRow label={t("settings.project.agent")} className="flex-wrap items-start justify-end gap-x-2 gap-y-1.5 [&>:first-child]:mr-auto [&>:first-child]:min-h-control-md [&>:last-child]:contents"><div className="contents"><div className="min-w-0">{renderAgent({ disabled: capabilities.lockedAgents, role, draft, value: selectedAgent, invalid: inlineError !== undefined && failed?.field === "agents" && !selectedAgent, onChange: (value) => setDraft((current) => ({ ...current, [fields.agent]: value, ...(value !== current[fields.agent] ? { [fields.model]: "", [fields.mode]: "", [fields.effort]: "", ...(role === "reviewer" || capabilities.runtimeDefaults ? { [fields.permissions]: "" } : {}) } : {}) })) })}</div>
-						<div className="contents"><AgentModelField pinCatalogDefaults warningClassName="order-last basis-full px-0" role={role} agentId={agent} projectId={modelScope(agent)} hostId={modelHostId} cloudOrgId={cloudOrgId} model={inheritsWorker ? draft.workerModel : draft[fields.model]} savedModel={savedModel} mode={draft[fields.mode]} effort={inheritsWorker ? draft.workerEffort : draft[fields.effort]}
+						<div className="contents"><AgentModelField pinCatalogDefaults warningClassName="order-last basis-full px-0" role={role} agentId={agent} projectId={modelScope(agent)} hostId={modelHostId} model={inheritsWorker ? draft.workerModel : draft[fields.model]} savedModel={savedModel} mode={draft[fields.mode]} effort={inheritsWorker ? draft.workerEffort : draft[fields.effort]}
 							allowCustomFallback={capabilities.runtimeDefaults} followCatalogDefaults={!capabilities.runtimeDefaults}
 							supportedEfforts={capabilities.runtimeDefaults ? agent === "codex" ? ["low", "medium", "high", "xhigh", "max"] : agent === "claude-code" ? ["low", "medium", "high", "max"] : undefined : undefined}
-							emptyLabel={capabilities.runtimeDefaults && agent === "" ? t("settings.cloudProject.sessionModel") : undefined}
+							emptyLabel={capabilities.runtimeDefaults && agent === "" ? t("settings.projectDefaults.sessionModel") : undefined}
 							independentMode={capabilities.runtimeDefaults && agent === "cursor"}
 							onModelChange={(value) => updateConfig(fields.model, value)} onModeChange={(value) => updateConfig(fields.mode, value)} onEffortChange={(value) => updateConfig(fields.effort, value)} onValidityChange={(valid) => setValidity((current) => current[role] === valid ? current : { ...current, [role]: valid })} />
-							{capabilities.runtimeDefaults && agent === "cursor" && <SettingsOptionMenu aria-label={t(`settings.models.${role}Mode`)} value={draft[fields.mode]} triggerClassName="w-fit" options={[{ value: "", label: t("settings.cloudProject.agentMode") }, { value: "plan", label: t("settings.cloudProject.plan") }, { value: "ask", label: t("settings.cloudProject.ask") }]} onChange={(value) => updateConfig(fields.mode, value)} />}
+							{capabilities.runtimeDefaults && agent === "cursor" && <SettingsOptionMenu aria-label={t(`settings.models.${role}Mode`)} value={draft[fields.mode]} triggerClassName="w-fit" options={[{ value: "", label: t("settings.projectDefaults.agentMode") }, { value: "plan", label: t("settings.projectDefaults.plan") }, { value: "ask", label: t("settings.projectDefaults.ask") }]} onChange={(value) => updateConfig(fields.mode, value)} />}
 						</div></div></ProjectSettingsRow>)}
 						{/* Local reviewers run with a fixed approval mode chosen by each reviewer adapter, so a reviewer value would never apply. */}
 						{(role !== "reviewer" || capabilities.runtimeDefaults) && settingRow(`${role}-permissions`, [fields.permissions], <ProjectSettingsRow label={t("settings.project.approval")}><div className="min-w-0"><ProjectRolePermissions role={role} agent={agent} value={draft[fields.permissions] || (defaultPermissions?.(agent) ?? "")} runtimeDefaults={capabilities.runtimeDefaults} onChange={updatePermissions} /></div></ProjectSettingsRow>)}
@@ -367,6 +365,6 @@ function ProjectRolePermissions({ role, agent, value, runtimeDefaults, onChange 
 	const { t } = useTranslation();
 	const label = t("settings.project.roleApproval", { role: t(`settings.models.${role}Role`) });
 	const values = runtimeDefaults ? ["", "default", "auto", ...(agent === "opencode" ? [] : ["accept-edits"]), "bypass-permissions"] : [...(agent === "codex" ? [] : ["default"]), "auto", "accept-edits", "bypass-permissions"];
-	const options = values.map((permission) => ({ value: permission, label: permission === "" ? t("settings.cloudProject.sessionPolicy") : permission === "default" ? t(agent === "claude-code" ? "settings.project.permissionUseClaude" : "settings.project.permissionUseAgent") : t(permission === "accept-edits" ? "settings.project.permissionAcceptEdits" : permission === "auto" ? "settings.project.permissionAuto" : "settings.project.permissionBypass") }));
+	const options = values.map((permission) => ({ value: permission, label: permission === "" ? t("settings.projectDefaults.sessionPolicy") : permission === "default" ? t(agent === "claude-code" ? "settings.project.permissionUseClaude" : "settings.project.permissionUseAgent") : t(permission === "accept-edits" ? "settings.project.permissionAcceptEdits" : permission === "auto" ? "settings.project.permissionAuto" : "settings.project.permissionBypass") }));
 	return <SettingsOptionMenu aria-label={label} value={runtimeDefaults ? value : value === "default" && agent === "codex" ? "bypass-permissions" : value || "auto"} options={options} disabled={runtimeDefaults && !agent} placeholder={t("settings.project.permissionNotReported")} triggerClassName="w-fit" onChange={onChange} />;
 }

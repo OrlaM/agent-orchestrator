@@ -140,7 +140,7 @@ func (s *Service) SwitchProviderReport(ctx context.Context, id domain.SessionID,
 	}
 	defer unlock()
 	var result domain.ProviderSwitchResult
-	err = s.switchProvider(ctx, id, request, &result, false)
+	err = s.switchProvider(ctx, id, request, &result)
 	if !errors.Is(err, domain.ErrProviderAlreadyActive) || (request.Model == "" && request.Effort == "" && request.PermissionMode == "") {
 		return result, err
 	}
@@ -209,7 +209,7 @@ func (s *Service) SwitchProviderAndSend(ctx context.Context, id domain.SessionID
 		// A retry after the switch went through finds the target already active,
 		// and so does a window that picked the agent another one already brought
 		// in. Either way the message runs with what its sender picked.
-		if err := s.switchProvider(ctx, id, request, &domain.ProviderSwitchResult{}, true); errors.Is(err, domain.ErrProviderAlreadyActive) {
+		if err := s.switchProvider(ctx, id, request, &domain.ProviderSwitchResult{}); errors.Is(err, domain.ErrProviderAlreadyActive) {
 			if request.QueueWhenBusy && request.ResumeTurnID == "" && len(s.queuedForSwitch(ctx, id)) > 0 {
 				// A message queued ahead takes the chat to another agent before this one
 				// runs, so it queues with the switch back to the agent it was sent to.
@@ -400,7 +400,7 @@ func (s *Service) switchForQueuedMessage(ctx context.Context, id domain.SessionI
 		}
 		// The agent may be the picked one by now: another window switched to it, or
 		// the daemon restarted after the switch and before the message was released.
-		if err = s.switchProvider(context.WithValue(ctx, queuedSwitchKey{}, true), id, request, &domain.ProviderSwitchResult{}, true); errors.Is(err, domain.ErrProviderAlreadyActive) {
+		if err = s.switchProvider(ctx, id, request, &domain.ProviderSwitchResult{}); errors.Is(err, domain.ErrProviderAlreadyActive) {
 			_, err = s.applyPicksToActiveTarget(ctx, id, request, &domain.ProviderSwitchResult{})
 		}
 	}
@@ -578,7 +578,7 @@ func (s *Service) messageDelivered(ctx context.Context, id domain.SessionID, cli
 
 // switchProvider moves the session to request's agent and, when that changed
 // the agent, records the choice. A failed record is logged, not the switch's error.
-func (s *Service) switchProvider(ctx context.Context, id domain.SessionID, request domain.ProviderSwitchRequest, result *domain.ProviderSwitchResult, withMessage bool) error {
+func (s *Service) switchProvider(ctx context.Context, id domain.SessionID, request domain.ProviderSwitchRequest, result *domain.ProviderSwitchResult) error {
 	if request.ResetContext && s.reader != nil {
 		conversation, err := s.store.ConversationForSession(ctx, id)
 		if err != nil {
@@ -597,17 +597,10 @@ func (s *Service) switchProvider(ctx context.Context, id domain.SessionID, reque
 		}
 	}
 	var before domain.AgentHarness
-	var report *agentSwitchReport
 	if stored, found, err := s.sessions.GetSession(ctx, id); err == nil && found {
 		before = stored.Harness
-		report = s.beginAgentSwitch(ctx, id, stored, request, withMessage)
 	}
 	err := s.switchProviderAgent(ctx, id, request, result)
-	if request.QueueWhenBusy && withMessage && ctx.Value(queuedSwitchKey{}) == nil && s.switchWaitsForAgent(ctx, id, err) {
-		report.queued()
-	} else {
-		report.finish(err)
-	}
 	if err != nil {
 		s.recheckSwitchTarget(request.TargetHarness, err)
 		return err

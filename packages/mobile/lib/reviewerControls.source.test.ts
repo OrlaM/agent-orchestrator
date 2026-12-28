@@ -107,8 +107,6 @@ describe("reviewer control integration", () => {
 
 	it("chooses Open, Restore, or Stop from what is actually available", () => {
 		expect(detail).toContain("const daemonControls = reviewerControls(data, review, sessionId);");
-		// Cloud reviewers run as conversations, with no session to restore or stop.
-		expect(detail).toContain('const controls = isCloudHost(currentHostId) ? { open: daemonControls.open === "chat" ? "chat" as const : undefined, restore: false, stop: false } : daemonControls;');
 		expect(detail).toContain('...(controls.open ? [{ id: "open", label: controls.open === "chat" ? "Open reviewer chat" : "Open reviewer terminal"');
 		expect(detail).toContain('...(controls.restore ? [{ id: "restore", label: "Restore reviewer"');
 		expect(detail).toContain("Push a new commit to run another review.");
@@ -158,7 +156,6 @@ describe("reviewer control integration", () => {
 		expect(detail).toContain("const merge = pr ? mergeReadiness(pr, now) : undefined;");
 		expect(detail).toContain("await trackPRMerge(mergeKey, async () => { queued = (await live.merge(sessionId, pr, { method })).queued; return { queued }; })");
 		expect(backend).toContain("merge: (_sessionId, pr, options) => mergeSessionPR(config, pr, options),");
-		expect(backend).toContain("await client.mergePullRequest(orgId, sessionId, pr.number, pr.url, pr.headSha);");
 		expect(detail).toContain('This will ${method === "squash" ? "squash-merge" : method === "rebase" ? "rebase and merge" : "merge"} PR #${pr.number} in the remote repository.');
 	});
 

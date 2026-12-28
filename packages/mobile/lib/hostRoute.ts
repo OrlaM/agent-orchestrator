@@ -1,4 +1,4 @@
-import { CLOUD_HOST_ID, isCloudHost } from "./cloud/mapping";
+
 import type { ServerConfig } from "./config";
 import { classifyConnectionFailure, describeConnectionFailure, isPollRejected, type ConnectionErrorCopy } from "./connectionError";
 import { canRepairWithQr } from "./machineRecovery";
@@ -50,40 +50,26 @@ export function autoSpawnHostId({
 	draftHostId,
 	currentHostId,
 	hosts,
-	cloud,
 	configResolved,
-	cloudResolved,
 }: {
 	routeHostId?: string;
 	draftHostId?: string;
 	currentHostId?: string;
 	hosts: ReadonlyArray<{ hostId: string; ready: boolean; state: MachineState }>;
-	/** Signed in to Orchestrator Cloud. */
-	cloud: boolean;
 	configResolved: boolean;
-	cloudResolved: boolean;
 }): AutoSpawnHost {
 	const paired = (id: string | undefined) => hosts.find((host) => host.hostId === id);
-	if (isCloudHost(routeHostId)) {
-		return configResolved && cloudResolved ? { settled: true, hostId: cloud ? routeHostId! : null } : { settled: false };
-	}
 	if (routeHostId) {
 		if (paired(routeHostId)) return { settled: true, hostId: routeHostId };
 		return configResolved ? { settled: true, hostId: null } : { settled: false };
 	}
 	if (!configResolved) return { settled: false };
 	for (const id of [draftHostId, currentHostId]) {
-		if (isCloudHost(id)) {
-			if (!cloudResolved) return { settled: false };
-			if (cloud) return { settled: true, hostId: id! };
-			continue;
-		}
 		const host = paired(id);
 		if (host && (host.ready || host.state === "ok")) return { settled: true, hostId: host.hostId };
 	}
 	const connected = hosts.find((host) => host.ready);
 	if (connected) return { settled: true, hostId: connected.hostId };
-	if (cloud) return { settled: true, hostId: CLOUD_HOST_ID };
 	const kept = paired(draftHostId) ?? paired(currentHostId) ?? hosts[0];
 	return { settled: true, hostId: kept?.hostId ?? null };
 }

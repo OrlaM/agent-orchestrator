@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { components } from "../../api/schema";
-import { AoError } from "../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../packages/shared/ao-error";
 import { clientForSessionHost } from "../lib/host-clients";
 import { getEventsConnectionState, subscribeEventsConnection } from "../lib/events-connection";
 import { isLocal, sessionUiKey } from "../lib/hosts";

@@ -213,15 +213,6 @@ describe("saveArtifactToDevice", () => {
 		await expect(saveArtifactToDevice(backend(), "ao-1", artifact)).resolves.toBe("saved");
 	});
 
-	it("asks Cloud for fresh access when the download is refused, and says to try again", async () => {
-		fake.downloadError = new Error("Unable to download a file: response has status 403");
-		const renew = vi.fn();
-		await expect(saveArtifactToDevice(backend({ renew }), "ao-1", artifact)).rejects.toThrow("Access to the file expired. Try again.");
-		expect(renew).toHaveBeenCalledOnce();
-		expect(fake.saves).toEqual([]);
-		expect(fake.events.at(-1)).toBe("delete cache/artifact-saves");
-	});
-
 	it("says a file that is gone is gone", async () => {
 		fake.downloadError = new Error("Unable to download a file: response has status: 404");
 		await expect(saveArtifactToDevice(backend(), "ao-1", artifact)).rejects.toThrow("The file is no longer in this session's artifacts.");

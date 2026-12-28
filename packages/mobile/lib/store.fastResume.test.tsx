@@ -34,7 +34,6 @@ vi.mock("./hosts", () => ({
 	setActiveHost: vi.fn(),
 }));
 vi.mock("./account", () => ({ loadAccount: async () => null }));
-vi.mock("./cloud/CloudProvider", () => ({ useCloud: () => ({ org: null, projects: [], sessions: [], connections: [], chatHarnesses: [], client: {}, upsertSession: () => {}, refreshSessions: async () => {}, refresh: async () => {} }) }));
 vi.mock("./accountHosts", () => ({ syncAccountHosts: vi.fn(), cancelAccountHostSync: vi.fn() }));
 vi.mock("./installId", () => ({ primeInstallId: vi.fn() }));
 vi.mock("./chat/conversationEvents", () => ({ useConversationEventTransport: () => {} }));

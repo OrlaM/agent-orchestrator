@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { AoError } from "../../shared/telemetry/ao-error";
+import { AoError } from "../../shared/ao-error";
 import * as SecureStore from "expo-secure-store";
 import type { Endpoint } from "./endpoints";
 import type { MachineAppearance } from "./machineAppearance";

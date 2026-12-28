@@ -3,16 +3,10 @@ import type { SessionArtifact } from "../types/workspace";
 import { useTranslation } from "react-i18next";
 import {
 	groupArtifactsByProject,
-	sharedArtifactGroup,
-	withHostShareLinks,
 	withKeptArtifacts,
-	withShareAccess,
-} from "../lib/artifacts";
+	} from "../lib/artifacts";
 import { useShellMaybe } from "../lib/shell-context";
-import { useHostShareLinks, useReconciledShareLinks } from "../components/ShareArtifactPopover";
-import { useCloudOffering } from "./useCloudOffering";
 import { useKeptArtifacts } from "./useKeptArtifacts";
-import { useSharedArtifacts } from "./useSharedArtifacts";
 import { useRemoteWorkspaces, useWorkspaceQuery } from "./useWorkspaceQuery";
 
 /**
@@ -32,8 +26,7 @@ export function useAllArtifacts({ enabled = true }: {
 	enabled?: boolean;
 } = {}) {
 	const { t } = useTranslation();
-	const cloudArtifacts = useCloudOffering().artifacts;
-	const workspaceQuery = useWorkspaceQuery({ includeCloud: cloudArtifacts, subscribed: enabled });
+	const workspaceQuery = useWorkspaceQuery({ subscribed: enabled });
 	const workspaces = workspaceQuery.data;
 	// Every saved remote host, so an offline host's last list still shows.
 	const remoteHosts = useShellMaybe()?.remoteHosts;
@@ -42,23 +35,13 @@ export function useAllArtifacts({ enabled = true }: {
 	const remoteWorkspaces = remote.data;
 	const hostLabels = useMemo(() => new Map((remoteHosts ?? []).map((host) => [host.hostId, host.label])), [remoteHosts]);
 	const orchestratorTitle = t("shell.orchestrator");
-	// Published marks and the Sharing filter read each file's shareUrl; bring
-	// the publish records behind it up to date first.
-	const shareAccess = useReconciledShareLinks(enabled);
-	const hostShareLinks = useHostShareLinks(enabled);
 	// Artifacts kept after their session was deleted or their project removed.
 	const keptQuery = useKeptArtifacts(enabled);
 	const kept = keptQuery.data;
 	const noProjectName = t("artifacts.noProject");
-	// Links other people published that open for this person, listed under Cloud.
-	const sharedQuery = useSharedArtifacts(enabled);
-	const sharedWithMe = sharedQuery.data;
-	const sharedGroupName = t("artifacts.owner.shared");
 	const groups = useMemo(() => {
-		const own = withShareAccess(withHostShareLinks(withKeptArtifacts(groupArtifactsByProject([...(workspaces ?? []), ...remoteWorkspaces], orchestratorTitle), kept, workspaces ?? [], noProjectName), hostShareLinks), shareAccess);
-		const shared = sharedArtifactGroup(sharedWithMe, sharedGroupName);
-		return shared ? [...own, shared] : own;
-	}, [workspaces, remoteWorkspaces, orchestratorTitle, kept, noProjectName, hostShareLinks, shareAccess, sharedWithMe, sharedGroupName]);
+		return withKeptArtifacts(groupArtifactsByProject([...(workspaces ?? []), ...remoteWorkspaces], orchestratorTitle), kept, workspaces ?? [], noProjectName);
+	}, [workspaces, remoteWorkspaces, orchestratorTitle, kept, noProjectName]);
 	// Every session file, not only deliverables: path-kept notes are matched against all of them.
 	const sessionFiles = useMemo(() => {
 		const files = new Map<string, readonly SessionArtifact[]>();
@@ -68,6 +51,6 @@ export function useAllArtifacts({ enabled = true }: {
 		return files;
 	}, [workspaces, remoteWorkspaces]);
 	// A source still on its first read: its artifacts are not in the groups yet.
-	const pending = enabled && (workspaceQuery.isLoading || keptQuery.isLoading || sharedQuery.isLoading || remote.pendingHostIds.length > 0);
-	return { groups, pending, workspaceQuery, workspaces, remote, remoteHosts, hostLabels, sharedQuery, cloudArtifacts, sessionFiles };
+	const pending = enabled && (workspaceQuery.isLoading || keptQuery.isLoading || remote.pendingHostIds.length > 0);
+	return { groups, pending, workspaceQuery, workspaces, remote, remoteHosts, hostLabels, sessionFiles };
 }

@@ -5,7 +5,7 @@
 //             machine's host key is the seam for future vault sync.
 // items.sealed every item, AES-256-GCM under the data key.
 // audit.jsonl one line per fill attempt; never holds a secret.
-import { AoError } from "../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../packages/shared/ao-error";
 import { randomBytes, randomUUID } from "node:crypto";
 import { appendFile, chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";

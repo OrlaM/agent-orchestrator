@@ -51,8 +51,6 @@ import { ModelMenuChoices } from "./ModelMenuChoices";
 import { ProviderMark } from "./ProviderMark";
 import { AccountChip, ProviderMarkWithAccount } from "../AccountBadge";
 import type { AccountColor } from "../../lib/account-identity";
-import { cloudCatalogAsAgentCatalog, useCloudAgentCatalogOptions } from "../../hooks/useCloudModelCatalog";
-import type { CloudModelCatalog } from "../../lib/cloud-model-catalog";
 
 export interface PendingAgentSwitch {
 	harness: string;
@@ -97,15 +95,9 @@ export function autoCompactKind(harness: string | undefined, model = "", termina
 export interface AgentSwitchProps {
 	projectId: string;
 	/**
-	 * A Cloud task's organization: the agents' models are Cloud's for the
-	 * account (the ones its sessions run), not this computer's.
-	 */
-	cloudOrgId?: string;
-	/**
 	 * The agents a Cloud task runs on their own model endpoint, with the
 	 * endpoint's models, which take the place of Cloud's list for them.
 	 */
-	endpointCatalogs?: Readonly<Record<string, CloudModelCatalog>>;
 	hostId?: string;
 	pending?: PendingAgentSwitch;
 	/** The permission modes the pending agent runs in, strictest first, once known. */
@@ -126,7 +118,7 @@ export interface AgentSwitchProps {
 	 */
 	agents?: Array<{ id: string; label: string; unavailable?: string }>;
 	/** Which agents settings "Manage agents" opens: a Cloud session's are the Cloud ones. */
-	harnessView?: "local" | "cloud";
+	harnessView?: "local";
 	account?: AccountChoice;
 }
 
@@ -291,13 +283,11 @@ export function AgentModelPicker({
 	const pickerKeys = useShortcutKeys(terminal ? undefined : "model-picker");
 	const pickerShortcut = pickerKeys ? (pickerKeys.every((key) => key.length === 1) ? pickerKeys.join("") : pickerKeys.join("+")) : undefined;
 	const { pending, onPendingChange, projectId, hostId } = agentSwitch;
-	const cloudCatalogOptions = useCloudAgentCatalogOptions(agentSwitch.cloudOrgId);
 	// Each agent's model list: Cloud's for a Cloud task, else this computer's.
 	// Both resolve to the pickers' catalog shape (Cloud's through its select),
 	// which is all the queries below read.
 	const catalogOptions = (harness: string) =>
-		(endpointCatalogOptions(harness, agentSwitch.endpointCatalogs?.[harness]) ?? cloudCatalogOptions(harness) ??
-			agentModelsQueryOptions(harness, projectId, hostId)) as ReturnType<typeof agentModelsQueryOptions>;
+		agentModelsQueryOptions(harness, projectId, hostId);
 	// The agents to offer before a session exists, in place of the chat switch targets.
 	const choices = agentSwitch.agents;
 	const readiness = useAgentReadinessQuery(true, hostId).data?.agents;
@@ -350,7 +340,7 @@ export function AgentModelPicker({
 	);
 	// A Cloud picker (its models are the Cloud org's) manages the Cloud agents, even
 	// where the caller, like a new chat in a Cloud project, names no view.
-	const management = useAgentManagementMenu(undefined, hostId, agentSwitch.harnessView ?? (agentSwitch.cloudOrgId ? "cloud" : undefined));
+	const management = useAgentManagementMenu(undefined, hostId, agentSwitch.harnessView ?? (undefined));
 	const [open, setOpen] = useState(false);
 	const uncheckedTargets = useMemo(() => !readiness || choices || terminal ? [] : chatTargets.filter((id) => {
 		const agent = readiness.find((candidate) => candidate.id === id);
@@ -1349,14 +1339,3 @@ function AutoCompactChoices({ kind = "window", value, disabled, unavailable, onC
 	);
 }
 
-/** An endpoint's models as the pickers' catalog query: already known, never fetched. */
-function endpointCatalogOptions(harness: string, catalog: CloudModelCatalog | undefined) {
-	if (!catalog) return undefined;
-	const agentCatalog = cloudCatalogAsAgentCatalog(harness, catalog);
-	return {
-		queryKey: ["cloud-endpoint-model-catalog", harness, ...catalog.models.map((model) => `${model.id}${model.default ? "*" : ""}`)],
-		queryFn: () => agentCatalog,
-		initialData: agentCatalog,
-		staleTime: Infinity,
-	} as unknown as ReturnType<typeof agentModelsQueryOptions>;
-}

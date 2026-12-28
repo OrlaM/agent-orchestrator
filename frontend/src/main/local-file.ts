@@ -5,7 +5,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import type { Protocol } from "electron";
 import { fileMediaKind } from "../../../packages/shared/files/file-formats";
-import { AoError } from "../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../packages/shared/ao-error";
 import {
 	isUnpreviewableBinaryPath,
 	LOCAL_FILE_HOST,

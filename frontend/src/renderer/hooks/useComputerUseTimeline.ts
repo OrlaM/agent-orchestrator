@@ -15,7 +15,7 @@ export const computerUseTimelineQueryKey = (sessionId: string) => ["computer-use
  * id. The inspector tab and the view that opens it share this check.
  */
 export function localComputerUseSessionId(session: WorkspaceSession | undefined, hostId: string | undefined): string | undefined {
-	return session && !session.cloud && (!hostId || isLocal(hostId)) ? session.id : undefined;
+	return session && (!hostId || isLocal(hostId)) ? session.id : undefined;
 }
 
 /**

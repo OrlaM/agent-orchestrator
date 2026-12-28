@@ -1,7 +1,6 @@
 import { createContext, Fragment, useContext, type ComponentProps, type ReactNode } from "react";
-import { splitByMentions } from "../../lib/cloud-mentions";
+import { splitByMentions } from "../../lib/composer-mentions";
 import { cn } from "../../lib/utils";
-import { PersonAvatar, TeamTile } from "../teams/TeamVisuals";
 
 /**
  * Who reads the timeline, so a chip that names them, or a team that reached
@@ -32,7 +31,6 @@ export function MentionChip({ kind, name, tinted, className, ...props }: { kind:
 			data-mention-self={tinted ? "" : undefined}
 			{...props}
 		>
-			{kind === "person" ? <PersonAvatar name={name} size="xs" className="self-center" /> : <TeamTile name={name} size="xs" className="self-center" />}
 			<span className="min-w-0 overflow-clip text-ellipsis">{name}</span>
 		</span>
 	);

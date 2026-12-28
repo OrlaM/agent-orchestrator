@@ -14,7 +14,7 @@ import { ArtifactThumbnail, hasContentThumbnail } from "../../lib/ArtifactThumbn
 import { artifactVisual } from "../../lib/artifactVisual";
 import { headerTitleWidth } from "../../lib/pagerTitle";
 import { useArtifactActions } from "../../lib/artifact-menu";
-import { ARTIFACT_PROBE_BYTES, artifactCacheEntry, artifactCommentTarget, artifactFormatLabel, OPEN_CLOUD_FILE_HINT, openOnMachineHint, artifactLanguage, artifactPageAt, artifactViewerPages, artifactViewKind, canShowArtifactHistory, looksBinary, MAX_ARTIFACT_TEXT_BYTES, shownText, type SessionArtifact } from "../../lib/artifacts";
+import { ARTIFACT_PROBE_BYTES, artifactCacheEntry, artifactCommentTarget, artifactFormatLabel, openOnMachineHint, artifactLanguage, artifactPageAt, artifactViewerPages, artifactViewKind, canShowArtifactHistory, looksBinary, MAX_ARTIFACT_TEXT_BYTES, shownText, type SessionArtifact } from "../../lib/artifacts";
 import { backOr } from "../../lib/backNavigation";
 import { HighlightedCodeText } from "../../lib/chat/HighlightedCodeText";
 import { useRenderTheme } from "../../lib/chat/RenderFrame";
@@ -98,7 +98,7 @@ function ArtifactViewerContent() {
 	const { currentHostId } = app;
 	const hostMatches = hostRouteMatches(routeHostId, currentHostId);
 	// The paired machine's daemon, or Orchestrator Cloud for a cloud session.
-	const { backend, cloud, unavailable } = useArtifactsBackend(hostMatches ? sessionId : "");
+	const { backend } = useArtifactsBackend();
 	const t = useTheme();
 	const styles = useThemedStyles(makeStyles);
 	const { artifacts, loading } = useSessionArtifacts(hostMatches ? sessionId : "", backend);
@@ -253,10 +253,10 @@ function ArtifactViewerContent() {
 		: null, [askAbout, backend, sessionId, versionOf]);
 
 	if (!hostMatches) return <View style={styles.center}><EmptyState icon={{ ios: "doc.text", android: "description" }} title="This artifact belongs to another machine" message="Open it from that machine's session." action={<Button title="Open board" icon={{ ios: "square.grid.2x2", android: "dashboard" }} onPress={() => router.navigate("/")} />} /></View>;
-	if (unavailable) return <View style={styles.center}><EmptyState icon="cloud" title="Artifact unavailable" message={unavailable} /></View>;
+
 	// Not for a connection an app switch closed: that one reconnects. A machine
 	// that refused this phone says so rather than spinning (see machineState).
-	const machine = !backend && !cloud ? machineState(app) : "ok";
+	const machine = !backend ? machineState(app) : "ok";
 	if (machine === "rejected") return <View style={styles.center}><MachineRejectedState /></View>;
 	if (machine === "offline") return <View style={styles.center}><MachineOfflineState message="The artifact loads once the app reconnects." /></View>;
 	if (!backend || (!artifacts && loading)) return <View style={styles.center}><ActivityIndicator color={t.accent} /></View>;
@@ -547,7 +547,7 @@ const ArtifactBody = memo(function ArtifactBody({ backend, sessionId, artifact, 
 	activeRef.current = active;
 	const askHere = useCallback((quote?: string) => { if (activeRef.current) onAsk(quote); }, [onAsk]);
 	// Said where the phone gives up on a file (a format it cannot play).
-	const hint = useOpenOnMachineHint(backend.cloud);
+	const hint = useOpenOnMachineHint();
 	// A page swiped back to while the app reconnects waits for the machine to
 	// answer as itself before it loads with the credential (see heldBackend).
 	const verified = useVerifiedOnMount(backend);
@@ -568,16 +568,16 @@ const ArtifactBody = memo(function ArtifactBody({ backend, sessionId, artifact, 
 		case "video":
 		case "audio": {
 			const stream = backend.streamSource(sessionId, artifact.path, artifact.updatedAt);
-			return stream ? <ArtifactMedia source={stream} kind={kind} active={active && playable} name={artifact.name} label={artifactFormatLabel(artifact)} hint={hint} renew={backend.renew} /> : <NoPreview artifact={artifact} cloud={backend.cloud} />;
+			return stream ? <ArtifactMedia source={stream} kind={kind} active={active && playable} name={artifact.name} label={artifactFormatLabel(artifact)} hint={hint} renew={backend.renew} /> : <NoPreview artifact={artifact} />;
 		}
 		case "pdf":
 			// Android's WebView has no PDF viewer: the platform's renderer draws it instead.
 			return Platform.OS === "android" ? <ArtifactPdf backend={backend} sessionId={sessionId} artifact={artifact} active={active} label={artifactFormatLabel(artifact)} hint={hint} /> : <ArtifactWeb backend={backend} file={file} version={artifact.updatedAt} />;
 		case "binary":
-			return <NoPreview artifact={artifact} cloud={backend.cloud} />;
+			return <NoPreview artifact={artifact} />;
 		case "image": {
 			const image = backend.imageSource(sessionId, artifact.path, artifact.updatedAt);
-			return image ? <ArtifactImage backend={backend} sessionId={sessionId} artifact={artifact} source={image} /> : <NoPreview artifact={artifact} cloud={backend.cloud} />;
+			return image ? <ArtifactImage backend={backend} sessionId={sessionId} artifact={artifact} source={image} /> : <NoPreview artifact={artifact} />;
 		}
 		case "markdown":
 		case "text":
@@ -591,8 +591,8 @@ const ArtifactBody = memo(function ArtifactBody({ backend, sessionId, artifact, 
 });
 
 /** A file the phone has no viewer for, said as the desktop says it, with what the file is. */
-function NoPreview({ artifact, cloud }: { artifact: Pick<SessionArtifact, "path" | "size">; cloud: boolean }) {
-	const hint = useOpenOnMachineHint(cloud);
+function NoPreview({ artifact }: { artifact: Pick<SessionArtifact, "path" | "size">; }) {
+	const hint = useOpenOnMachineHint();
 	return <Unavailable title="Preview not available" message={`${artifactFormatLabel(artifact)}\n${hint}`} />;
 }
 
@@ -601,18 +601,17 @@ function NoPreview({ artifact, cloud }: { artifact: Pick<SessionArtifact, "path"
  * desktop app's artifact menu ("Show in Finder"), as its platform names it;
  * for a Cloud session, which has no machine, from its artifacts in the app.
  */
-function useOpenOnMachineHint(cloud: boolean): string {
+function useOpenOnMachineHint(): string {
 	const { currentHostId, hostStates } = useApp();
 	const [host, setHost] = useState<{ id: string; name: string; platform: string }>();
 	useEffect(() => {
-		if (cloud || !currentHostId) return;
+		if (!currentHostId) return;
 		let live = true;
 		findHost(currentHostId).then((found) => {
 			if (live && found) setHost({ id: found.id, name: found.name, platform: found.platform });
 		}, () => {});
 		return () => { live = false; };
-	}, [cloud, currentHostId]);
-	if (cloud) return OPEN_CLOUD_FILE_HINT;
+	}, [ currentHostId]);
 	const saved = host?.id === currentHostId ? host : undefined;
 	const name = saved?.name || hostStates.find((state) => state.hostId === currentHostId)?.name;
 	return openOnMachineHint(name, saved?.platform);
@@ -672,7 +671,7 @@ function LargeArtifact({ backend, sessionId, artifact }: { backend: ArtifactsBac
 		return () => controller.abort();
 	}, [artifact.path, backend, key, sessionId]);
 	if (probe?.key !== key) return <View style={styles.center}><ActivityIndicator color={t.accent} /></View>;
-	if (probe.binary) return <NoPreview artifact={artifact} cloud={backend.cloud} />;
+	if (probe.binary) return <NoPreview artifact={artifact} />;
 	return <ArtifactWeb backend={backend} file={{ sessionId, path: artifact.path }} version={artifact.updatedAt} />;
 }
 
@@ -716,7 +715,7 @@ function ArtifactWeb({ backend, file, version, page, active = true, versionOf = 
 	// links copied beside it (artifactPageFolder.ts). Cloud's loads from its
 	// signed address, as the desktop frames it: that keeps the control plane's
 	// sandbox on it, and its own links work.
-	const local = Boolean(page) && !backend.cloud;
+	const local = Boolean(page);
 	const kept = useLocalArtifactPage({ enabled: local, backend, sessionId: page?.sessionId ?? "", path: page?.path ?? "", version, versionOf, attempt });
 	// A kept page carries AO's theme bootstrap; it takes the app's live theme, as a chat frame does.
 	const theme = useRenderTheme();
@@ -771,7 +770,7 @@ function ArtifactWeb({ backend, file, version, page, active = true, versionOf = 
 				} : undefined)}
 				// Cloud's page is as the agent wrote it, with no theme: on white, as
 				// a browser (and the desktop's frame) shows it.
-				style={[styles.web, backend.cloud && !pageFile && styles.paper]}
+				style={[styles.web, false]}
 				// Under the clear glass bar, the page scrolls on beneath it.
 				contentInsetAdjustmentBehavior="automatic"
 				// Android: the page keeps its own drags (panning a wide or zoomed page, a
@@ -795,7 +794,7 @@ function ArtifactWeb({ backend, file, version, page, active = true, versionOf = 
 						backend.renew();
 						return;
 					}
-					setError(status === 404 ? (backend.cloud ? "This file is no longer in the session's artifacts." : "The worker no longer has this file.") : backend.cloud ? "This artifact didn't load. Retry." : "This artifact didn't load. Retry, or check it on that machine.");
+					setError(status === 404 ? ("The worker no longer has this file.") : "This artifact didn't load. Retry, or check it on that machine.");
 				}}
 				onError={(event) => setError(event.nativeEvent.description || "This artifact didn't load.")}
 				// The page's own process stopped (most often out of memory): say so,
@@ -957,7 +956,7 @@ function ArtifactText({ backend, sessionId, artifact, kind, versionOf, onAsk }: 
 		if (state?.key === key && state.error) return <Unavailable title="Couldn't load the artifact" message={state.error} action={<Button title="Try again" icon="refresh-cw" onPress={() => setAttempt((n) => n + 1)} />} />;
 		return <View style={styles.center}><ActivityIndicator color={t.accent} /></View>;
 	}
-	if (looksBinary(text)) return <NoPreview artifact={artifact} cloud={backend.cloud} />;
+	if (looksBinary(text)) return <NoPreview artifact={artifact} />;
 	// A long file shows its start: a text view is laid out whole, on Android on the UI thread.
 	const shown = shownText(text);
 	const cut = shown.truncated ? <View style={[styles.truncated, { marginTop: glassInset }]}><Text style={styles.truncatedText}>Showing the start of this file. Copy contents in the ⋯ menu copies all of it.</Text></View> : null;

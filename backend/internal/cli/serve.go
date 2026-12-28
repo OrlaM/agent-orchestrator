@@ -688,11 +688,6 @@ func serveEnv(base []string, port int, optedOut bool, version string) []string {
 	if port != 0 {
 		env["AO_PORT"] = strconv.Itoa(port)
 	}
-	for key := range env {
-		if strings.HasPrefix(key, "AO_TELEMETRY_") || key == "AO_SENTRY_DSN" {
-			delete(env, key)
-		}
-	}
 	return envList(env)
 }
 

@@ -18,7 +18,6 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/envelope"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/requestscope"
 	"github.com/aoagents/agent-orchestrator/backend/internal/mobilebridge"
-	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/systeminstall"
 )
 
@@ -52,9 +51,9 @@ type LANManager struct {
 // NewLANManager wraps handler in the LAN control-block and authMiddleware
 // (backed by the shared state) and returns a manager that can start/stop the
 // network-facing listener. Most callers want NewMobileLAN, which owns the state.
-func NewLANManager(handler http.Handler, state *authState, defaultPort int, log *slog.Logger, sink ports.EventSink) *LANManager {
+func NewLANManager(handler http.Handler, state *authState, defaultPort int, log *slog.Logger) *LANManager {
 	lock := newLockout(time.Now)
-	auth := authMiddleware(state, lock, newMobileConnectReporter(sink, time.Now))
+	auth := authMiddleware(state, lock)
 	m := &LANManager{
 		handler:     lanControlBlock(auth(remoteJSONCompression(handler))),
 		defaultPort: defaultPort,
@@ -168,9 +167,9 @@ func IsLANControlBlockedPathForTest(path string) bool { return isLANControlBlock
 // outside this package (the daemon) cannot construct an authState directly
 // since it is unexported; this gives them a LANManager that owns one, and the
 // daemon rotates the connection password exclusively via SetPasswordHash.
-func NewMobileLAN(handler http.Handler, hostID string, defaultPort int, log *slog.Logger, sink ports.EventSink) *LANManager {
+func NewMobileLAN(handler http.Handler, hostID string, defaultPort int, log *slog.Logger) *LANManager {
 	guard := expectedHostGuard(hostID)
-	m := NewLANManager(guard(handler), &authState{}, defaultPort, log, sink)
+	m := NewLANManager(guard(handler), &authState{}, defaultPort, log)
 	m.loopback = guard(m.loopback)
 	m.guard = guard
 	return m

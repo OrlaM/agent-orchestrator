@@ -257,16 +257,6 @@ describe("ArtifactFileView", () => {
 		expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:3001/api/v1/sessions/sess-1/preview/files/sub%20dir/report%20%231%3F.txt?source=artifact&raw=true");
 	});
 
-	it.each([
-		"http://127.0.0.1:4200/remote/capability/notes.txt?raw=true",
-		"https://artifacts.example.test/signed/notes.txt?signature=example",
-	])("preserves a remote or cloud content URL: %s", async (rawUrl) => {
-		fetchMock.mockResolvedValue(new Response("remote content", { status: 200 }));
-		renderWithQuery(<ArtifactFileView artifactName="notes.txt" path="notes.txt" rawUrl={rawUrl} sessionId="sess-1" />);
-		await screen.findByText("remote content");
-		expect(fetchMock).toHaveBeenCalledWith(rawUrl);
-	});
-
 	it.each(["../secret.txt", "sub/../../secret.txt", "/secret.txt", "sub\\secret.txt"])("rejects an invalid local artifact path before making a request: %s", async (path) => {
 		renderWithQuery(<ArtifactFileView artifactName="secret.txt" path={path} rawUrl={RAW_URL} sessionId="sess-1" />);
 		await screen.findByRole("button", { name: "Retry" });

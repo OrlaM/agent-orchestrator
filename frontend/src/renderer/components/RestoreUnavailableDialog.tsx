@@ -30,12 +30,6 @@ export function RestoreUnavailableDialog({ open, session, hostId, onOpenChange, 
 
 	const recreate = async () => {
 		if (checkingProject) return;
-		// Cloud sessions keep their agents in Cloud project settings.
-		if (!hasOrchestratorAgent && session.cloud?.orgId) {
-			onOpenChange(false);
-			useUiStore.getState().openProjectSettings(session.workspaceId, { cloudOrgId: session.cloud.orgId });
-			return;
-		}
 		setBusy(true);
 		setError(undefined);
 		try {
@@ -88,7 +82,7 @@ export function RestoreUnavailableDialog({ open, session, hostId, onOpenChange, 
 							onClick={recreate}
 							loading={busy || checkingProject} loadingLabel={t(checkingProject ? "restoreUnavailable.checkingProject" : "createProject.creating")}
 						>
-							{hasOrchestratorAgent || !session.cloud?.orgId
+							{hasOrchestratorAgent || true
 								? t("restoreUnavailable.createOrchestrator")
 								: t("restoreUnavailable.configureOrchestrator")}
 						</Button>

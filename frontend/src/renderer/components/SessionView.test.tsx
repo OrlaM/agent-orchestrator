@@ -1,6 +1,5 @@
-import type { CloudErrorCopy } from "../lib/cloud-error-copy";
-import { StrictMode, useEffect, useState, type ReactNode } from "react";
-import type { ChatFileReference, FileAnnotationResolution } from "../../shared/chat-file-reference";
+
+import { StrictMode, useEffect, type ReactNode } from "react";
 import { noPRDetails } from "../lib/pr-display";
 import { queryShown } from "../lib/dom-selectors";
 import type { SessionPRSummary } from "../hooks/useSessionScmSummary";
@@ -13,7 +12,6 @@ import { activatePRTab, deactivatePRTab, openPRTab, resetPRTabs } from "../lib/p
 import { panelTabId } from "../lib/dock-panels";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionView } from "./SessionView";
-import { aoBridge } from "../lib/bridge";
 import { appShortcutBus } from "../test/app-shortcut-bus";
 import { useFilesTopbarHost } from "./files-topbar-host";
 import { SessionTopbarProvider } from "./SessionTopbarPortal";
@@ -28,37 +26,15 @@ import { useTerminalResetStore } from "../stores/terminal-reset-store";
 import type { WorkspaceSession, WorkspaceSummary } from "../types/workspace";
 import { setChatDraftBoundary } from "../lib/chat-draft-boundary";
 import { chatDraftScopeKey } from "../lib/chat-drafts";
-import { seedCloudOpening } from "../lib/cloud-opening";
-import { noteCloudWorkerStarting, resetCloudWorkerStartingForTests } from "../lib/cloud-worker-starting";
-import { CloudCpError } from "../lib/cloud-cp/errors";
 import { useFileAttachments, type FileAttachment } from "../hooks/useFileAttachments";
-import { forgetSharedSessions, rememberSharedSessions } from "../lib/shared-session-memory";
 import { useMainViewVisible } from "../lib/main-view-visibility";
-import { unsavedFileQuitGuard } from "../lib/unsaved-file-guard";
 
 const navigateMock = vi.hoisted(() => vi.fn());
 const annotationOpen = vi.hoisted(() => ({ current: undefined as import("../../shared/chat-file-reference").OpenFileAnnotation | undefined }));
 const openShellTerminalMock = vi.hoisted(() => vi.fn());
 const adoptedShellHandles = vi.hoisted(() => new Map<string, string>());
 const closeShellTerminalMock = vi.hoisted(() => vi.fn());
-const cloudReviewGetMock = vi.hoisted(() => vi.fn());
-const cloudCpClientMock = vi.hoisted(() => ({
-	resumeSession: vi.fn(async () => ({ session: {} })),
-	requestWorkspaceCheckout: vi.fn(async () => undefined),
-	listChatEvents: vi.fn(),
-	getSession: vi.fn(),
-	getSessionReviewState: cloudReviewGetMock,
-	retrySessionStartup: vi.fn(),
-	// The presence heartbeat beats once the test document has focus.
-	touchSessionPresence: vi.fn(async () => undefined),
-}));
-const cloudResumeMock = cloudCpClientMock.resumeSession;
-const cloudRetryStartupMock = cloudCpClientMock.retrySessionStartup;
-const cloudGetSessionMock = cloudCpClientMock.getSession;
-const getCloudSessionMock = cloudCpClientMock.getSession;
-const listSessionEventsMock = cloudCpClientMock.listChatEvents;
 const autoAttachSessionTerminal = vi.hoisted(() => ({ current: true }));
-const refreshCloudSessionLifecycleMock = vi.hoisted(() => vi.fn(async () => undefined));
 const subscribeSessionEventsMock = vi.hoisted(() => vi.fn(async (_options: {
 	onEvent: (event: { type: string; createdAt: string; sessionId: string; sequence: number; payload: unknown }) => void;
 }) => undefined));
@@ -90,26 +66,11 @@ const inspectorVisibilityRenders = vi.hoisted(() => [] as boolean[]);
 const chatSurfaceRenders = vi.hoisted(() => [] as string[]);
 const artifactFeedbackConsumes = vi.hoisted(() => [] as number[]);
 const chatSurfaceTransitionRenders = vi.hoisted(() => [] as boolean[]);
-const cloudChip = vi.hoisted(() => ({
-	reference: undefined as unknown as ChatFileReference,
-	resolution: { state: "unchanged" } as FileAnnotationResolution,
-}));
 const chatSurfaceWorkState = vi.hoisted(() => ({
 	controllerBusy: false,
 	hasRunningTurn: false,
 	queuedTurnCount: 0,
 }));
-const cloudSessionQueryState = vi.hoisted(() => ({
-	data: undefined as WorkspaceSession | undefined,
-	isLoading: false,
-	isError: false,
-	error: null as unknown,
-}));
-// The person's own Cloud workspace.
-const ownCloudOrgState = vi.hoisted(() => ({ org: { id: "cloud-org", slug: "mine", displayName: "Mine", role: "owner" } as { id: string; slug: string; displayName: string; role: string } | undefined }));
-const cloudSessionLookup = vi.hoisted(() => vi.fn());
-const cloudSessionPoll = vi.hoisted(() => vi.fn());
-const cloudGateState = vi.hoisted(() => ({ cloudEnabled: true }));
 const workspaceSessionLookup = vi.hoisted(() => vi.fn());
 const resumeAgentPostMock = vi.hoisted(() => vi.fn());
 
@@ -182,37 +143,6 @@ vi.mock("../hooks/useComputerUseTimeline", async (importOriginal) => ({
 }));
 vi.mock("../hooks/useWindowFullScreen", () => ({
 	useWindowFullScreen: () => nativeFullScreenMock(),
-}));
-vi.mock("../hooks/useCloudGate", () => ({
-	useCloudGate: () => ({ cloudEnabled: cloudGateState.cloudEnabled, localEnabled: true, client: "" }),
-}));
-// A test that names the session organization's features gets them; the rest
-// read the offering as the real hook does.
-const sessionOfferingFeatures = vi.hoisted(() => ({ current: undefined as string[] | undefined }));
-vi.mock("../hooks/useCloudOffering", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("../hooks/useCloudOffering")>();
-	return {
-		...actual,
-		useCloudOffering: (...args: Parameters<typeof actual.useCloudOffering>) => {
-			const offering = actual.useCloudOffering(...args);
-			return sessionOfferingFeatures.current ? { ...offering, features: sessionOfferingFeatures.current } : offering;
-		},
-	};
-});
-vi.mock("../hooks/useCloudOrg", () => ({
-	useCloudOrg: () => ({ org: ownCloudOrgState.org, isLoading: false, error: null, refetch: vi.fn(), ready: true }),
-}));
-vi.mock("../hooks/useCloudCp", () => ({
-	useCloudCp: () => ({
-		baseUrl: "https://cloud.example.test",
-		userId: "guest-user",
-		client: cloudCpClientMock,
-		ready: true,
-	}),
-}));
-vi.mock("../lib/cloud-cp/stream-bridge", () => ({
-	subscribeSessionEventsBridged: subscribeSessionEventsMock,
-	subscribeSessionLiveBridged: vi.fn(async () => undefined),
 }));
 vi.mock("../hooks/useSessionInterfaceTransition", async (importOriginal) => ({
 	...await importOriginal<typeof import("../hooks/useSessionInterfaceTransition")>(),
@@ -340,16 +270,6 @@ const { workspaces, workspaceQueryState, shellTerminalsState } = vi.hoisted(() =
 	};
 	return { workspaces, workspaceQueryState, shellTerminalsState };
 });
-
-// The terminal and inspector body pull in xterm/SSE machinery irrelevant to
-// the split under test.
-// The shared project control stands in as a marker: these tests check where it
-// renders, and SharedProjectPanel.test covers what it shows.
-vi.mock("./SharedProjectPanel", () => ({
-	SharedProjectPanel: ({ orchestrator }: { orchestrator: { id: string } }) => (
-		<button type="button" data-testid="shared-project-control">{orchestrator.id}</button>
-	),
-}));
 vi.mock("./SessionTopbarActions", () => ({
 	SessionTopbarActions: ({
 		sessionAction,
@@ -532,21 +452,6 @@ vi.mock("./chat/SessionChatSurface", async () => {
 	}),
 	};
 });
-
-vi.mock("./chat/CloudSessionChatSurface", async (importOriginal) => ({
-	...await importOriginal<typeof import("./chat/CloudSessionChatSurface")>(),
-	CloudSessionChatSurface: ({ headerActions, sessionTabAction, controllerTransitioning, newWorkDisabled, accountMoving, accountMoveQueues, onConversationWorkChange, onOpenFileAnnotation, reviewerTerminal, reviewerTarget, onOpenReviewerTerminal, onSelectChat, shellTarget }: { onOpenFileAnnotation?: (reference: ChatFileReference, resolution: FileAnnotationResolution) => void; sessionTabAction?: ReactNode; controllerTransitioning?: boolean; newWorkDisabled?: boolean; accountMoving?: boolean; accountMoveQueues?: boolean; onConversationWorkChange?: (state: typeof chatSurfaceWorkState) => void; reviewerTerminal?: { handleId: string; harness: string }; reviewerTarget?: { handleId: string; harness: string }; onOpenReviewerTerminal?: (target: { handleId: string; harness: string }) => void; onSelectChat?: () => void; shellTarget?: { handleId: string }; headerActions?: ReactNode }) => (
-		<div data-testid="cloud-chat-surface" data-transitioning={controllerTransitioning ? "true" : "false"} data-new-work-disabled={newWorkDisabled ? "true" : "false"} data-account-moving={accountMoving ? "true" : "false"} data-account-move-queues={accountMoveQueues ? "true" : "false"}>
-			<div data-testid="cloud-chat-header-actions">{headerActions}</div>
-			{sessionTabAction}
-			<button type="button" onClick={() => onConversationWorkChange?.({ ...chatSurfaceWorkState })}>report cloud chat work</button>
-			<button type="button" onClick={() => onSelectChat?.()}>cloud chat tab</button>
-			<button type="button" onClick={() => onOpenFileAnnotation?.(cloudChip.reference, cloudChip.resolution)}>open cloud chip</button>
-			{reviewerTerminal ? <button type="button" onClick={() => onOpenReviewerTerminal?.(reviewerTerminal)}>cloud reviewer tab</button> : null}
-			<span data-testid="cloud-chat-target">{reviewerTarget ? `reviewer:${reviewerTarget.handleId}:${reviewerTarget.harness}` : shellTarget ? `shell:${shellTarget.handleId}` : "chat"}</span>
-		</div>
-	),
-}));
 vi.mock("./TerminalAgentControls", () => ({ TerminalAgentPickerRow: () => null }));
 // The session tab's ⋮ menu is stood in for by its interface switch row, as a button.
 vi.mock("./TabContextMenu", async (importOriginal) => {
@@ -571,11 +476,6 @@ vi.mock("./chat/ReviewerChatSurface", () => ({
 		<div data-testid="reviewer-chat-surface">{reviewId}</div>
 	),
 }));
-vi.mock("./chat/CloudReviewerChatSurface", () => ({
-	CloudReviewerChatSurface: ({ reviewId }: { reviewId: string }) => (
-		<div data-testid="reviewer-chat-surface">{reviewId}</div>
-	),
-}));
 vi.mock("./CenterPane", () => ({
 	CenterPane: ({
 		agentInputDisabled,
@@ -586,7 +486,6 @@ vi.mock("./CenterPane", () => ({
 		onCloseShellTerminal,
 		onSelectShellTerminal,
 		onSelectSessionTerminal,
-		onSessionTerminalAttached,
 		onSelectReviewerTerminal,
 		topbarActions,
 		sessionTabAction,
@@ -618,11 +517,6 @@ vi.mock("./CenterPane", () => ({
 		terminalTarget?: { kind: string; handleId?: string };
 		auxiliaryTabOrder?: string[];
 	}) => {
-		useEffect(() => {
-			if (autoAttachSessionTerminal.current && session?.cloud && session.runtimeConnected && (session.cloud.observedState === "running" || session.terminalGeneration)) {
-				onSessionTerminalAttached?.(true);
-			}
-		}, [onSessionTerminalAttached, session?.cloud, session?.runtimeConnected, session?.terminalGeneration]);
 		return (
 		<div data-testid="terminal-center" data-terminal-switching-label={terminalSwitchingLabel} data-agent-input-disabled={agentInputDisabled ? "true" : "false"} data-terminal-generation={terminalGeneration ?? ""}>
 
@@ -759,42 +653,6 @@ vi.mock("./SessionFileWorkspace", () => ({
 			</div>
 		);
 	},
-}));
-const cloudFileSave = vi.hoisted(() => vi.fn(async (_path?: string): Promise<true | CloudErrorCopy> => true));
-const snapshotFileSave = vi.hoisted(() => vi.fn(async (): Promise<true | CloudErrorCopy> => ({ summary: "Read-only snapshot", retryable: false })));
-vi.mock("./CloudWorkspaceDiff", () => ({
-	CloudFileContentPane: ({ annotationRange, commitSha, fileKey, initialMode, path, scope, source, onDirtyChange, onSaveReady }: { fileKey?: string; annotationRange?: { line: number; endLine: number; lines: Array<{ newNo: number | null }> }; commitSha?: string; initialMode?: string; path: string; scope?: string; source?: { kind: string; view?: { prNumber?: number }; commitShas?: string[] }; onDirtyChange?: (path: string, dirty: boolean) => void; onSaveReady?: (path: string, save: (() => Promise<true | CloudErrorCopy>) | null) => void }) => {
-		const tabKey = fileKey ?? path;
-		const [dirty, setDirty] = useState(false);
-		const save = source?.kind === "snapshot" ? snapshotFileSave : cloudFileSave;
-		useEffect(() => {
-			// Like the real pane: a successful save leaves the file clean.
-			const saveFile = async () => {
-				const saved = await save(tabKey);
-				if (saved === true) setDirty(false);
-				return saved;
-			};
-			onSaveReady?.(tabKey, saveFile);
-			return () => onSaveReady?.(tabKey, null);
-		}, [onSaveReady, tabKey, save]);
-		useEffect(() => { onDirtyChange?.(tabKey, dirty); }, [onDirtyChange, tabKey, dirty]);
-		useEffect(() => () => onDirtyChange?.(tabKey, false), [onDirtyChange, tabKey]);
-		return <><div data-commit={commitSha ?? ""} data-mode={initialMode} data-range={annotationRange ? `${annotationRange.line}-${annotationRange.endLine}:${annotationRange.lines.map((row) => row.newNo).join(",")}` : ""} data-scope={scope ?? ""} data-source={source ? `${source.kind}:${source.view?.prNumber ?? ""}:${source.commitShas?.join(",") ?? ""}` : ""} data-testid="cloud-file-workspace">{path}</div><button onClick={() => setDirty(true)} type="button">edit cloud file</button></>;
-	},
-	CloudWorkspaceDiff: ({ isMaximized, onOpenFile, onToggleMaximized }: { isMaximized?: boolean; onOpenFile?: (path: string, options?: import("./FileContentPane").FileOpenOptions) => void; onToggleMaximized?: (next: boolean) => void }) => (
-		<>
-			<button onClick={() => onOpenFile?.("src/cloud.ts")} type="button">open cloud file</button>
-			<button onClick={() => onOpenFile?.("src/other.ts")} type="button">open other cloud file</button>
-			<button onClick={() => onOpenFile?.("src/cloud.ts", { mode: "file", source: { kind: "snapshot", view: { branch: "feature", expectedTipSha: "a".repeat(40) }, label: "feature" } })} type="button">open cloud snapshot</button>
-			{onToggleMaximized ? <button onClick={() => onToggleMaximized(!isMaximized)} type="button">{isMaximized ? "cloud files center" : "cloud files rail"}</button> : null}
-		</>
-	),
-}));
-// What the session view tells the cloud notification reader.
-vi.mock("./CloudSessionNotificationReader", () => ({
-	CloudSessionNotificationReader: ({ conversationShown = true }: { conversationShown?: boolean }) => (
-		<span data-conversation-shown={conversationShown ? "true" : "false"} data-testid="cloud-notification-reader" />
-	),
 }));
 const { browserDestroy, browserOpenLink, browserViewOptions, browserViewState } = vi.hoisted(() => ({
 	browserDestroy: vi.fn(),
@@ -958,15 +816,6 @@ vi.mock("../lib/shell-context", async (importOriginal) => ({
 }));
 vi.mock("../hooks/useWorkspaceQuery", () => ({
 	workspaceQueryKeyForHost: (hostId?: string) => hostId ? ["remote-workspaces", hostId] : ["workspaces"],
-	toCloudWorkspaceSession: vi.fn(),
-	refetchCloudProjectsForUnknownSessions: vi.fn(),
-	refreshCloudSessionLifecycle: refreshCloudSessionLifecycleMock,
-	useCloudSessionQuery: (orgId: string | undefined, sessionId: string, enabled: boolean, poll?: boolean) => {
-		cloudSessionLookup(orgId, sessionId, enabled);
-		cloudSessionPoll(poll);
-		return cloudSessionQueryState;
-	},
-	cloudSessionsQueryKey: ["cloud-sessions"],
 	useRemoteSessionProjectKind: () => undefined,
 	workspaceQueryKey: ["workspaces"],
 	useWorkspaceQuery: () => ({
@@ -1140,7 +989,6 @@ describe("SessionView", () => {
 	}
 
 	beforeEach(() => {
-		cloudGateState.cloudEnabled = true;
 		for (const sessionId of ["sess-1", "sess-2", "sess-orch", "sess-cross-project"]) {
 			setChatDraftBoundary(sessionId, "composer", undefined);
 			setChatDraftBoundary(sessionId, "inline-edit", undefined);
@@ -1155,17 +1003,14 @@ describe("SessionView", () => {
 		window.localStorage.clear();
 		for (const session of workspaces.flatMap((workspace) => workspace.sessions)) {
 			delete session.activity;
-			delete session.cloud;
 			delete session.previewUrl;
 			delete session.previewRevision;
 			delete session.isTerminated;
 			delete session.runtimeConnected;
 			delete session.needsResume;
-			delete session.cloud;
 			session.status = "working";
 			session.provider = "claude-code";
 			delete session.mode;
-			delete session.cloud;
 			session.prs = [];
 		}
 		workspaceQueryState.data = workspaces;
@@ -1211,20 +1056,8 @@ describe("SessionView", () => {
 			optimistic: true,
 		}));
 		closeShellTerminalMock.mockReset();
-		cloudResumeMock.mockReset();
-		cloudResumeMock.mockResolvedValue({ session: {} });
-		cloudRetryStartupMock.mockReset();
-		cloudRetryStartupMock.mockResolvedValue({ session: {} });
-		cloudReviewGetMock.mockReset();
-		cloudReviewGetMock.mockResolvedValue({ sessionId: "sess-2", reviews: [], runs: [] });
-		cloudGetSessionMock.mockReset();
 		subscribeSessionEventsMock.mockClear();
-		refreshCloudSessionLifecycleMock.mockClear();
-		listSessionEventsMock.mockReset();
-		listSessionEventsMock.mockResolvedValue({ events: [], hasMore: false, nextAfter: 0 });
-		getCloudSessionMock.mockReset();
 		autoAttachSessionTerminal.current = true;
-		cloudGetSessionMock.mockResolvedValue({ session: { activityState: "idle", status: "idle" } });
 		interfaceTransitionMock.start.mockReset();
 		interfaceTransitionMock.refreshStatus.mockReset();
 		interfaceTransitionMock.refreshStatus.mockImplementation(
@@ -1239,11 +1072,6 @@ describe("SessionView", () => {
 		interfaceTransitionState.settling = false;
 		interfaceTransitionState.startError = undefined;
 		interfaceTransitionState.status = undefined;
-		cloudSessionQueryState.data = undefined;
-		cloudSessionQueryState.isLoading = false;
-		cloudSessionQueryState.isError = false;
-		cloudSessionQueryState.error = null;
-		forgetSharedSessions();
 		settingsState.chatHarnesses = undefined;
 		chatSurfaceWorkState.controllerBusy = false;
 		chatSurfaceWorkState.hasRunningTurn = false;
@@ -1545,55 +1373,6 @@ describe("SessionView", () => {
 		expect(resumeAgentPostMock).toHaveBeenCalledTimes(1);
 	});
 
-
-	it("tells the cloud notification reader the conversation is covered while maximized Files or a reviewer chat is in front", () => {
-		const cloudSession: WorkspaceSession = { ...workerSession("sess-1"), workspaceId: "cloud-project", mode: "chat", cloud: { orgId: "cloud-org" } };
-		workspaceQueryState.data = [
-			...workspaces,
-			{ id: "cloud-project", name: "Cloud project", kind: "cloud", path: "", sessions: [cloudSession] },
-		];
-		act(() => useUiStore.getState().setInspectorOpen("sess-1", true));
-		const view = render(<SessionView cloudOrgId="cloud-org" projectId="cloud-project" sessionId="sess-1" />);
-		const shown = () => screen.getByTestId("cloud-notification-reader").getAttribute("data-conversation-shown");
-		expect(shown()).toBe("true");
-		fireEvent.click(screen.getByRole("button", { name: "open files" }));
-		expect(shown()).toBe("true");
-		fireEvent.click(screen.getByRole("button", { name: "cloud files rail" }));
-		expect(shown()).toBe("false");
-		fireEvent.click(screen.getByRole("button", { name: "cloud files center" }));
-		expect(shown()).toBe("true");
-		act(() => view.client.setQueryData(["session-reviews", "sess-1"], {
-			reviewerHandleId: "review-chat:review-1",
-			reviewerSurface: { mode: "chat", reviewId: "review-1", harness: "codex" },
-			reviews: [], runs: [],
-		}));
-		fireEvent.click(screen.getByRole("button", { name: "open reviewer chat" }));
-		expect(screen.getByTestId("reviewer-chat-surface")).toBeInTheDocument();
-		expect(shown()).toBe("false");
-	});
-
-	// A Cloud thread opens on the PR's diff in the centre: Cloud's Files view takes no thread request.
-
-	it.each([
-		["opens a running Cloud worker's links in its own Browser tab", undefined, true],
-		["leaves an ended Cloud worker's links to the system browser, as a local one's", true, false],
-	] as const)("%s", (_name, isTerminated, inApp) => {
-		browserOpenLink.mockClear();
-		const openExternal = vi.spyOn(aoBridge.app, "openExternal").mockResolvedValue(undefined);
-		const cloudWorker: WorkspaceSession = { ...workerSession("sess-1"), workspaceId: "cloud-project", isTerminated, cloud: { orgId: "cloud-org" } };
-		workspaceQueryState.data = [
-			...workspaces,
-			{ id: "cloud-project", name: "Cloud project", kind: "cloud", path: "", sessions: [cloudWorker] },
-		];
-		act(() => useUiStore.getState().setInspectorOpen("sess-1", true));
-		render(<SessionView cloudOrgId="cloud-org" projectId="cloud-project" sessionId="sess-1" />);
-		fireEvent.click(screen.getByRole("link", { name: "open pr on github" }));
-		const url = "https://github.com/acme/app/pull/7";
-		expect(browserOpenLink.mock.calls).toEqual(inApp ? [[url]] : []);
-		expect(openExternal.mock.calls).toEqual(inApp ? [] : [[url]]);
-		openExternal.mockRestore();
-	});
-
 	it("waits for the direct session lookup after the workspace list has loaded", () => {
 		workspaceQueryState.data = [];
 		workspaceQueryState.directLoading = true;
@@ -1601,40 +1380,6 @@ describe("SessionView", () => {
 		expect(screen.queryByText(/Session not found/)).not.toBeInTheDocument();
 		workspaceQueryState.directLoading = false;
 		view.rerender(<SessionView projectId="proj-1" sessionId="starting-orchestrator" />);
-		expect(screen.getByText(/Session not found/)).toBeInTheDocument();
-	});
-
-	it("says a session from another workspace is no longer shared, not that it was cleaned up", async () => {
-		const { CloudCpError } = await vi.importActual<typeof import("../lib/cloud-cp")>("../lib/cloud-cp");
-		workspaceQueryState.data = [];
-		cloudSessionQueryState.isError = true;
-		cloudSessionQueryState.error = new CloudCpError("You do not have access to this session.", { status: 403, code: "forbidden" });
-		render(<SessionView cloudOrgId="owners-org" projectId="shared-project" sessionId="unshared" />);
-		expect(screen.getByText("This session is no longer shared with you. Pick another from the sidebar.")).toBeInTheDocument();
-		expect(screen.queryByText(/cleaned up/)).not.toBeInTheDocument();
-	});
-
-	it("says a session shared earlier is no longer shared once it drops off the list, though its route names no workspace", () => {
-		// The shared list showed it earlier in this run; now the owner removed access.
-		rememberSharedSessions("https://cloud.example.test", "guest-user", ["was-shared"]);
-		workspaceQueryState.data = [];
-		render(<SessionView projectId="shared-project" sessionId="was-shared" />);
-		expect(screen.getByText("This session is no longer shared with you. Pick another from the sidebar.")).toBeInTheDocument();
-	});
-
-	it("still says not found for a missing session that was never shared, or shared with another account", () => {
-		rememberSharedSessions("https://cloud.example.test", "another-account", ["was-shared"]);
-		workspaceQueryState.data = [];
-		render(<SessionView projectId="my-project" sessionId="was-shared" />);
-		expect(screen.getByText(/Session not found/)).toBeInTheDocument();
-	});
-
-	it("still says not found for a missing session in the person's own workspace", async () => {
-		const { CloudCpError } = await vi.importActual<typeof import("../lib/cloud-cp")>("../lib/cloud-cp");
-		workspaceQueryState.data = [];
-		cloudSessionQueryState.isError = true;
-		cloudSessionQueryState.error = new CloudCpError("Not found.", { status: 404, code: "not_found" });
-		render(<SessionView cloudOrgId="cloud-org" projectId="my-project" sessionId="deleted" />);
 		expect(screen.getByText(/Session not found/)).toBeInTheDocument();
 	});
 
@@ -2022,656 +1767,6 @@ describe("SessionView", () => {
 		fireEvent.click(newTerminalButton);
 		expect(openShellTerminalMock).toHaveBeenCalledWith({ projectId: "proj-1", sessionId: "sess-2" });
 		expect(useUiStore.getState().activeShellTerminalHandleId).toBe("pending-shell:test");
-	});
-
-	it("routes a cloud session's new terminal through its control-plane identity", () => {
-		const session = workerSession("sess-2");
-		session.cloud = { orgId: "cloud-org" };
-
-		render(<SessionView sessionId="sess-2" />);
-		fireEvent.click(screen.getByRole("button", { name: "New terminal" }));
-
-		expect(openShellTerminalMock).toHaveBeenCalledWith(
-			{ projectId: "proj-1", sessionId: "sess-2", cloud: { orgId: "cloud-org" } },
-		);
-	});
-
-	it("resumes a cloud session only after its detail view is opened", async () => {
-		const session = workerSession("sess-2");
-		session.runtimeConnected = false;
-		session.cloud = {
-			orgId: "cloud-org",
-			sandboxProvider: "coder",
-			desiredState: "paused",
-			observedState: "stopped",
-		};
-
-		render(<SessionView sessionId="sess-2" />);
-
-		expect(screen.getByRole("status")).toHaveTextContent("Paused by Coder");
-		await waitFor(() => expect(cloudResumeMock).toHaveBeenCalledWith("cloud-org", "sess-2"));
-		expect(cloudResumeMock).toHaveBeenCalledTimes(1);
-	});
-
-	it("wakes a session opened again after a plan-held one was shown in between", async () => {
-		const opened = workerSession("sess-2");
-		opened.runtimeConnected = false;
-		opened.cloud = { orgId: "cloud-org", sandboxProvider: "freestyle", desiredState: "paused", observedState: "stopped" };
-		const held = workerSession("sess-1");
-		const heldCloud = held.cloud;
-		held.cloud = {
-			orgId: "cloud-org", sandboxProvider: "freestyle", desiredState: "paused", observedState: "stopped",
-			pausedReason: "window_limit", pausedResetsAt: new Date(Date.now() + 3_600_000).toISOString(), pausedAutoResume: true,
-		};
-		try {
-			const view = render(<SessionView sessionId="sess-2" />);
-			await waitFor(() => expect(cloudResumeMock).toHaveBeenCalledWith("cloud-org", "sess-2"));
-			view.rerender(<SessionView sessionId="sess-1" />);
-			view.rerender(<SessionView sessionId="sess-2" />);
-			await waitFor(() => expect(cloudResumeMock).toHaveBeenCalledTimes(2));
-			// The plan-held session itself is never woken: the control plane resumes it.
-			expect(cloudResumeMock.mock.calls).toEqual([["cloud-org", "sess-2"], ["cloud-org", "sess-2"]]);
-		} finally {
-			held.cloud = heldCloud;
-		}
-	});
-
-	it("does not ask a waking session's absent worker to prepare its workspace", async () => {
-		const checkout = cloudCpClientMock.requestWorkspaceCheckout;
-		checkout.mockClear();
-		const session = workerSession("sess-2");
-		session.runtimeConnected = false;
-		session.cloud = { orgId: "cloud-org", sandboxProvider: "freestyle", desiredState: "paused", observedState: "stopped" };
-		render(<SessionView sessionId="sess-2" />);
-		await waitFor(() => expect(cloudResumeMock).toHaveBeenCalledWith("cloud-org", "sess-2"));
-		// The checkout would follow the resume; let that chain settle first.
-		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
-		expect(checkout).not.toHaveBeenCalled();
-	});
-
-	it("retries a failed startup on open even while the session's reads wait out a starting answer", async () => {
-		const checkout = cloudCpClientMock.requestWorkspaceCheckout;
-		const id = "sess-2";
-		const starting = new CloudCpError("The session is still starting. Try again shortly.", { status: 409, code: "WORKER_STARTING", retryAfterMs: 60_000 });
-		for (const [code, prepares] of [
-			// A failed restore or checkout waits for this request, so it is sent.
-			["conversation_restore_failed", true],
-			["repository_checkout_failed", true],
-			// A workspace still being prepared is already doing what it asks.
-			[undefined, false],
-		] as const) {
-			resetCloudWorkerStartingForTests();
-			noteCloudWorkerStarting("cloud-org", id, starting);
-			checkout.mockClear();
-			cloudResumeMock.mockClear();
-			const session = workerSession(id);
-			session.runtimeConnected = true;
-			session.cloud = {
-				orgId: "cloud-org",
-				sandboxProvider: "freestyle",
-				desiredState: "running",
-				observedState: "running",
-				startupError: code ? { code, message: "The conversation could not be restored.", at: "2026-11-23T20:30:00Z" } : undefined,
-			};
-			const view = render(<SessionView sessionId={id} />);
-			await waitFor(() => expect(cloudResumeMock).toHaveBeenCalledWith("cloud-org", id));
-			if (prepares) {
-				await waitFor(() => expect(checkout).toHaveBeenCalledWith("cloud-org", id));
-			} else {
-				// The checkout would follow the resume; let that chain settle first.
-				await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
-				expect(checkout).not.toHaveBeenCalled();
-			}
-			view.unmount();
-		}
-		resetCloudWorkerStartingForTests();
-	});
-
-	it("asks the worker to prepare the workspace on open, but never re-runs a failed Setup just for viewing it", async () => {
-		const checkout = cloudCpClientMock.requestWorkspaceCheckout;
-		const id = "sess-2";
-		for (const [code, prepares] of [
-			["repository_checkout_failed", true],
-			["project_setup_failed", false],
-		] as const) {
-			checkout.mockClear();
-			cloudResumeMock.mockClear();
-			const session = workerSession(id);
-			session.cloud = {
-				orgId: "cloud-org",
-				sandboxProvider: "freestyle",
-				desiredState: "running",
-				observedState: "running",
-				startupError: { code, message: "Setup step 1 failed: exit status 3.", at: "2026-10-19T13:21:45Z" },
-			};
-			const view = render(<SessionView sessionId={id} />);
-			await waitFor(() => expect(cloudResumeMock).toHaveBeenCalledWith("cloud-org", id));
-			if (prepares) {
-				await waitFor(() => expect(checkout).toHaveBeenCalledWith("cloud-org", id));
-			} else {
-				// The checkout would follow the resume; let that chain settle first.
-				await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
-				expect(checkout).not.toHaveBeenCalled();
-			}
-			view.unmount();
-		}
-	});
-
-	it("shows only the multi-step loader while a cloud workspace is connecting", () => {
-		const session = workerSession("sess-2");
-		session.runtimeConnected = false;
-		session.cloud = {
-			orgId: "cloud-org",
-			sandboxProvider: "coder",
-			desiredState: "running",
-			// The workspace exists and AO is starting its worker inside it.
-			observedState: "bootstrapping",
-		};
-
-		render(<SessionView sessionId="sess-2" />);
-
-		const loaderScreen = screen.getByTestId("cloud-session-loader-screen");
-		const loader = within(loaderScreen).getByRole("status", { name: "Session setup activity" });
-		expect(loaderScreen).toHaveClass("absolute", "inset-0", "grid", "place-items-center", "bg-background");
-		// The loader covers the session pane but MUST stay within the app z-scale,
-		// below the overlay layer (dialogs/dropdowns at z-overlay). A raw high z
-		// (previously z-[200]) painted over any shell modal opened while a cloud
-		// session loads (New Task, the project three-dots menu), hiding it while
-		// its Radix modal still locked body pointer-events and froze the whole UI.
-		expect(loaderScreen).toHaveClass("z-chrome");
-		expect(loaderScreen.className).not.toMatch(/z-\[\d+\]/);
-		expect(loaderScreen.children).toHaveLength(1);
-		expect(loader).toHaveTextContent("Connecting to the worker");
-		expect(loader).toHaveTextContent("Creating the workspace");
-		expect(loader).toHaveTextContent("Preparing your repository and agent");
-		expect(loader).toHaveTextContent("Connecting your terminal");
-		expect(within(loader).getByTestId("multi-step-loader-step").querySelector(".multi-step-loader__shimmer")).toBeInTheDocument();
-		expect(within(loader).queryByRole("progressbar")).not.toBeInTheDocument();
-		expect(loader).not.toHaveTextContent("Coder");
-		expect(loader).not.toHaveClass("right-4", "top-4");
-		expect(document.querySelector("[data-cloud-lifecycle-stage]")).not.toBeInTheDocument();
-	});
-
-	it("replays confirmed startup progress and opens a live event stream", async () => {
-		const session = workerSession("sess-2");
-		session.runtimeConnected = false;
-		session.cloud = {
-			orgId: "cloud-org",
-			sandboxProvider: "coder",
-			desiredState: "running",
-			observedState: "provisioning",
-		};
-		const recent = new Date(Date.now() - 5_000).toISOString();
-		listSessionEventsMock.mockResolvedValueOnce({
-			events: [
-				{ type: "agent.ready", createdAt: new Date(Date.now() - 12 * 60 * 60 * 1_000).toISOString(), sequence: 1 },
-				{ type: "sandbox.provisioning", createdAt: recent, sequence: 2 },
-				{ type: "worker.ready", createdAt: recent, sequence: 3 },
-			],
-			hasMore: false,
-			nextAfter: 3,
-		});
-		render(<SessionView sessionId="sess-2" />);
-		await waitFor(() => expect(screen.getByTestId("multi-step-loader-step")).toHaveTextContent("Preparing your repository and agent"));
-		expect(listSessionEventsMock).toHaveBeenCalledWith("cloud-org", "sess-2", { after: 0, limit: 500 }, expect.any(Object));
-		expect(subscribeSessionEventsMock).toHaveBeenCalledWith(expect.objectContaining({ orgId: "cloud-org", sessionId: "sess-2", after: 0 }));
-	});
-
-	it("refreshes the sessions list once the loader's own poll sees the worker connect", async () => {
-		const session = workerSession("sess-2");
-		session.runtimeConnected = false;
-		session.cloud = { orgId: "cloud-org", sandboxProvider: "freestyle", desiredState: "running", observedState: "bootstrapping" };
-		cloudGetSessionMock.mockResolvedValue({ session: { observedState: "bootstrapping", runtimeConnected: false } });
-		render(<SessionView sessionId="sess-2" />);
-		await waitFor(() => expect(cloudGetSessionMock).toHaveBeenCalled());
-		expect(refreshCloudSessionLifecycleMock).not.toHaveBeenCalled();
-		cloudGetSessionMock.mockResolvedValue({ session: { observedState: "running", runtimeConnected: true } });
-		await waitFor(() => expect(refreshCloudSessionLifecycleMock).toHaveBeenCalled(), { timeout: 3_000 });
-	});
-
-	it("refreshes the sessions list when the loader's stream reports this worker connecting", async () => {
-		const session = workerSession("sess-2");
-		session.runtimeConnected = false;
-		session.cloud = { orgId: "cloud-org", sandboxProvider: "freestyle", desiredState: "running", observedState: "bootstrapping" };
-		cloudGetSessionMock.mockResolvedValue({ session: { observedState: "bootstrapping", runtimeConnected: false } });
-		render(<SessionView sessionId="sess-2" />);
-		await waitFor(() => expect(subscribeSessionEventsMock).toHaveBeenCalled());
-		const { onEvent } = subscribeSessionEventsMock.mock.lastCall![0];
-		// An earlier worker's connect, replayed from before this loader, is not this one.
-		act(() => onEvent({ type: "worker.connected", createdAt: new Date(Date.now() - 10 * 60_000).toISOString(), sessionId: "sess-2", sequence: 1, payload: {} }));
-		expect(refreshCloudSessionLifecycleMock).not.toHaveBeenCalled();
-		act(() => onEvent({ type: "worker.connected", createdAt: new Date().toISOString(), sessionId: "sess-2", sequence: 2, payload: {} }));
-		expect(refreshCloudSessionLifecycleMock).toHaveBeenCalledTimes(1);
-	});
-
-	it("advances the active phrase when a later startup event arrives", async () => {
-		const session = workerSession("sess-2");
-		session.runtimeConnected = false;
-		session.cloud = {
-			orgId: "cloud-org",
-			sandboxProvider: "coder",
-			desiredState: "running",
-			observedState: "requested",
-		};
-		listSessionEventsMock
-			.mockResolvedValueOnce({ events: [], hasMore: false, nextAfter: 0 })
-			.mockResolvedValueOnce({
-				events: [{ type: "worker.connected", createdAt: new Date().toISOString(), sequence: 1 }],
-				hasMore: false,
-				nextAfter: 1,
-			});
-		render(<SessionView sessionId="sess-2" />);
-		expect(screen.getByTestId("multi-step-loader-step")).toHaveTextContent("Creating the workspace");
-		await waitFor(() => expect(screen.getByTestId("multi-step-loader-step")).toHaveTextContent("Preparing your repository and agent"), { timeout: 3_000 });
-		expect(listSessionEventsMock).toHaveBeenLastCalledWith("cloud-org", "sess-2", { after: 0, limit: 500 }, expect.any(Object));
-	});
-
-	it("moves past worker connection when the worker checks in before worker.ready", async () => {
-		const session = workerSession("sess-2");
-		session.runtimeConnected = false;
-		session.cloud = {
-			orgId: "cloud-org",
-			sandboxProvider: "coder",
-			desiredState: "running",
-			observedState: "bootstrapping",
-		};
-		listSessionEventsMock.mockResolvedValueOnce({
-			events: [
-				{ type: "sandbox.provisioning", createdAt: new Date().toISOString(), sequence: 1 },
-				{ type: "worker.connected", createdAt: new Date().toISOString(), sequence: 2 },
-			],
-			hasMore: false,
-			nextAfter: 2,
-		});
-
-		render(<SessionView sessionId="sess-2" />);
-
-		await waitFor(() => expect(screen.getByTestId("multi-step-loader-step")).toHaveTextContent("Preparing your repository and agent"));
-	});
-
-	it("advances from session facts when event replay has no startup events", async () => {
-		const session = workerSession("sess-2");
-		session.runtimeConnected = false;
-		session.cloud = {
-			orgId: "cloud-org",
-			sandboxProvider: "coder",
-			desiredState: "running",
-			observedState: "provisioning",
-		};
-		const view = render(<SessionView sessionId="sess-2" />);
-		// Provisioning is still creating the workspace.
-		await waitFor(() => expect(screen.getByTestId("multi-step-loader-step")).toHaveTextContent("Creating the workspace"));
-
-		// Bootstrapping: the workspace exists and its worker is starting.
-		session.cloud.observedState = "bootstrapping";
-		view.rerender(<SessionView sessionId="sess-2" />);
-		await waitFor(() => expect(screen.getByTestId("multi-step-loader-step")).toHaveTextContent("Connecting to the worker"));
-
-		session.runtimeConnected = true;
-		view.rerender(<SessionView sessionId="sess-2" />);
-		await waitFor(() => expect(screen.getByTestId("multi-step-loader-step")).toHaveTextContent("Preparing your repository and agent"));
-	});
-
-	it("polls worker connection without treating sandbox running as agent readiness", async () => {
-		const session = workerSession("sess-2");
-		session.runtimeConnected = false;
-		session.cloud = {
-			orgId: "cloud-org",
-			sandboxProvider: "coder",
-			desiredState: "running",
-			observedState: "provisioning",
-		};
-		getCloudSessionMock
-			.mockResolvedValueOnce({ session: { observedState: "bootstrapping", runtimeConnected: true } })
-			.mockResolvedValue({ session: { observedState: "running", runtimeConnected: true } });
-
-		render(<SessionView sessionId="sess-2" />);
-
-		await waitFor(() => expect(screen.getByTestId("multi-step-loader-step")).toHaveTextContent("Preparing your repository and agent"));
-		await waitFor(() => expect(getCloudSessionMock).toHaveBeenCalledTimes(2), { timeout: 3_000 });
-		expect(screen.getByTestId("multi-step-loader-step")).toHaveTextContent("Preparing your repository and agent");
-		expect(getCloudSessionMock).toHaveBeenCalledWith("cloud-org", "sess-2", expect.any(Object));
-	});
-
-	it("shows the latest confirmed startup phrase when replay returns several milestones together", async () => {
-		const session = workerSession("sess-2");
-		session.runtimeConnected = false;
-		session.cloud = {
-			orgId: "cloud-org",
-			sandboxProvider: "coder",
-			desiredState: "running",
-			observedState: "requested",
-		};
-		const now = new Date().toISOString();
-		listSessionEventsMock.mockResolvedValueOnce({
-			events: [
-				{ type: "sandbox.provisioning", createdAt: now, sequence: 1 },
-				{ type: "worker.connected", createdAt: now, sequence: 2 },
-				{ type: "agent.ready", createdAt: now, sequence: 3 },
-			],
-			hasMore: false,
-			nextAfter: 3,
-		});
-
-		render(<SessionView sessionId="sess-2" />);
-		expect(screen.getByTestId("multi-step-loader-step")).toHaveTextContent("Creating the workspace");
-		await waitFor(() => expect(screen.getByTestId("multi-step-loader-step")).toHaveTextContent("Connecting your terminal"));
-	});
-
-	it("advances on live startup events without waiting for another HTTP poll", async () => {
-		const session = workerSession("sess-2");
-		session.runtimeConnected = false;
-		session.cloud = { orgId: "cloud-org", sandboxProvider: "coder", desiredState: "running", observedState: "requested" };
-		render(<SessionView sessionId="sess-2" />);
-		await waitFor(() => expect(subscribeSessionEventsMock).toHaveBeenCalled());
-		const onEvent = subscribeSessionEventsMock.mock.calls[0][0].onEvent;
-		for (const [type, sequence, phrase] of [
-			// The start of workspace creation does not complete the workspace step.
-			["sandbox.provisioning", 1, "Creating the workspace"],
-			["worker.connected", 2, "Preparing your repository and agent"],
-			["agent.ready", 3, "Connecting your terminal"],
-		] as const) {
-			act(() => onEvent({ type, sequence, sessionId: "sess-2", createdAt: new Date().toISOString(), payload: {} }));
-			expect(screen.getByTestId("multi-step-loader-step")).toHaveTextContent(phrase);
-		}
-		expect(listSessionEventsMock).toHaveBeenCalledTimes(1);
-	});
-
-	it("removes the cloud lifecycle badge once the session is connected", () => {
-		const session = workerSession("sess-2");
-		session.runtimeConnected = true;
-		session.cloud = {
-			orgId: "cloud-org",
-			sandboxProvider: "coder",
-			desiredState: "running",
-			observedState: "running",
-		};
-
-		render(<SessionView sessionId="sess-2" />);
-
-		expect(document.querySelector("[data-cloud-lifecycle-stage]")).not.toBeInTheDocument();
-		expect(screen.queryByText("Connected")).not.toBeInTheDocument();
-	});
-
-	it("keeps the multi-step loader visible while a restored cloud session reconnects", () => {
-		const session = workerSession("sess-2");
-		session.runtimeConnected = true;
-		session.cloud = {
-			orgId: "cloud-org",
-			sandboxProvider: "coder",
-			desiredState: "running",
-			observedState: "running",
-		};
-		useTerminalResetStore.setState({ reconnecting: { "sess-2": true } });
-
-		render(<SessionView sessionId="sess-2" />);
-
-		expect(screen.getByTestId("cloud-session-loader-screen")).toBeInTheDocument();
-		expect(screen.getByTestId("multi-step-loader-step")).toHaveTextContent("Connecting your terminal");
-	});
-
-	describe("the first message of a session starting behind the startup screen", () => {
-		const queued = "Your message, sent when the workspace is ready";
-		const opening = (interfaceMode?: "chat" | "tui") => ({ clientMessageId: "req-1", text: "Fix the flaky login test", createdAt: new Date().toISOString(), ...(interfaceMode ? { interfaceMode } : {}) });
-
-
-		it("shows from the first frame, before a just-created Chat session resolves", async () => {
-			workspaceQueryState.data = [];
-			cloudSessionQueryState.isLoading = true;
-			try {
-				const view = render(<SessionView cloudOrgId="cloud-org" projectId="cloud-project" sessionId="sess-1" />);
-				act(() => seedCloudOpening(view.client, "cloud-org", "sess-1", opening("chat")));
-				expect(await within(screen.getByTestId("cloud-session-loader-screen")).findByRole("figure", { name: queued })).toBeInTheDocument();
-				// One started in the terminal does not show it: the agent gets it as its prompt.
-				act(() => seedCloudOpening(view.client, "cloud-org", "sess-1", opening("tui")));
-				await waitFor(() => expect(screen.queryByRole("figure", { name: queued })).not.toBeInTheDocument());
-			} finally {
-				cloudSessionQueryState.isLoading = false;
-			}
-		});
-
-		it("does not show on a terminal session's startup screen", async () => {
-			const session = workerSession("sess-2");
-			session.runtimeConnected = false;
-			session.cloud = { orgId: "cloud-org", sandboxProvider: "coder", desiredState: "running", observedState: "provisioning" };
-			const view = render(<SessionView sessionId="sess-2" />);
-			act(() => seedCloudOpening(view.client, "cloud-org", "sess-2", opening()));
-			await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
-			expect(screen.getByTestId("cloud-session-loader-screen")).toBeInTheDocument();
-			expect(screen.queryByRole("figure", { name: queued })).not.toBeInTheDocument();
-		});
-
-	});
-
-
-	it("reads a booting terminal session's events once, then only as a safety net while its stream is open", async () => {
-		vi.useFakeTimers({ shouldAdvanceTime: true });
-		subscribeSessionEventsMock.mockImplementation(async (options) => {
-			const { onOpen, signal } = options as unknown as { onOpen?: () => void; signal: AbortSignal };
-			onOpen?.();
-			await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
-		});
-		try {
-			const session = workerSession("sess-2");
-			session.runtimeConnected = false;
-			session.cloud = { orgId: "cloud-org", sandboxProvider: "coder", desiredState: "running", observedState: "provisioning" };
-			render(<SessionView sessionId="sess-2" />);
-			await waitFor(() => expect(listSessionEventsMock).toHaveBeenCalledTimes(1));
-			await act(async () => { await vi.advanceTimersByTimeAsync(9_000); });
-			expect(listSessionEventsMock).toHaveBeenCalledTimes(1);
-			await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
-			expect(listSessionEventsMock).toHaveBeenCalledTimes(2);
-		} finally {
-			subscribeSessionEventsMock.mockImplementation(async () => undefined);
-			vi.useRealTimers();
-		}
-	});
-
-	it("keeps the startup screen for a new terminal-mode cloud session", () => {
-		const session = workerSession("sess-2");
-		session.mode = "tui";
-		session.runtimeConnected = false;
-		session.cloud = { orgId: "cloud-org", sandboxProvider: "freestyle", desiredState: "running", observedState: "provisioning" };
-
-		render(<SessionView sessionId="sess-2" />);
-		expect(screen.getByTestId("cloud-session-loader-screen")).toBeInTheDocument();
-	});
-
-	it("does not skip agent preparation just because the worker reports running", async () => {
-		autoAttachSessionTerminal.current = false;
-		const session = workerSession("sess-2");
-		session.mode = "tui";
-		session.runtimeConnected = true;
-		session.cloud = {
-			orgId: "cloud-org",
-			sandboxProvider: "coder",
-			desiredState: "running",
-			observedState: "running",
-		};
-
-		render(<SessionView sessionId="sess-2" />);
-
-		expect(screen.getByTestId("multi-step-loader-step")).toHaveTextContent("Preparing your repository and agent");
-		await waitFor(() => expect(subscribeSessionEventsMock).toHaveBeenCalled());
-		act(() => subscribeSessionEventsMock.mock.calls[0][0].onEvent({
-			type: "agent.ready", sessionId: "sess-2", sequence: 1, createdAt: new Date().toISOString(), payload: {},
-		}));
-		expect(screen.getByTestId("multi-step-loader-step")).toHaveTextContent("Connecting your terminal");
-	});
-
-
-	it("checks the final step when terminal content is ready, then reveals it", () => {
-		vi.useFakeTimers();
-		try {
-			autoAttachSessionTerminal.current = false;
-			const session = workerSession("sess-2");
-			session.mode = "tui";
-			session.runtimeConnected = true;
-			session.cloud = { orgId: "cloud-org", sandboxProvider: "coder", desiredState: "running", observedState: "running" };
-			const view = render(<SessionView sessionId="sess-2" />);
-			act(() => vi.advanceTimersByTime(200));
-			autoAttachSessionTerminal.current = true;
-			session.terminalGeneration = "ready";
-			view.rerender(<SessionView sessionId="sess-2" />);
-			expect(screen.getAllByTestId("multi-step-loader-check")).toHaveLength(4);
-			expect(screen.getByTestId("cloud-session-loader-screen")).toHaveClass("cloud-session-loader--complete");
-			act(() => vi.advanceTimersByTime(360));
-			expect(screen.queryByTestId("cloud-session-loader-screen")).not.toBeInTheDocument();
-			view.unmount();
-		} finally {
-			vi.useRealTimers();
-		}
-	});
-
-	it("does not re-raise the full-screen loader when a connected cloud session's runtime relay drops mid-turn", () => {
-		const session = workerSession("sess-2");
-		session.runtimeConnected = true;
-		session.cloud = {
-			orgId: "cloud-org",
-			sandboxProvider: "coder",
-			desiredState: "running",
-			observedState: "running",
-		};
-		const view = render(<SessionView sessionId="sess-2" />);
-		// Connected: no lifecycle loader over the terminal.
-		expect(screen.queryByTestId("cloud-session-loader-screen")).not.toBeInTheDocument();
-
-		// The worker relay row lapses mid-turn: runtimeConnected flips false while the
-		// sandbox stays running (stage -> "restoring_agent"). The connect latch must
-		// keep the terminal visible instead of re-raising the full-screen loader.
-		session.runtimeConnected = false;
-		view.rerender(<SessionView sessionId="sess-2" />);
-		expect(screen.queryByTestId("cloud-session-loader-screen")).not.toBeInTheDocument();
-	});
-
-	it("shows the live agent terminal (not the loader) while the sandbox is still bootstrapping", () => {
-		// Fresh spawn: the agent runs its first turn while observed is still
-		// "bootstrapping" (flips to "running" only afterwards). Once the agent
-		// terminal is minted (terminalGeneration set) and the relay is connected,
-		// the terminal is streaming and must be visible, not covered by the loader.
-		const session = workerSession("sess-2");
-		session.runtimeConnected = true;
-		session.terminalGeneration = "6234";
-		session.cloud = {
-			orgId: "cloud-org",
-			sandboxProvider: "coder",
-			desiredState: "running",
-			observedState: "bootstrapping",
-		};
-		render(<SessionView sessionId="sess-2" />);
-		expect(screen.queryByTestId("cloud-session-loader-screen")).not.toBeInTheDocument();
-	});
-
-	it("keeps the loader while bootstrapping before the agent terminal is minted", () => {
-		const session = workerSession("sess-2");
-		session.runtimeConnected = true;
-		session.terminalGeneration = undefined;
-		session.cloud = {
-			orgId: "cloud-org",
-			sandboxProvider: "coder",
-			desiredState: "running",
-			observedState: "bootstrapping",
-		};
-		render(<SessionView sessionId="sess-2" />);
-		expect(screen.getByTestId("cloud-session-loader-screen")).toBeInTheDocument();
-	});
-
-	describe("cloud startup errors", () => {
-		const startupError = {
-			code: "workspace_not_ready",
-			message: "Your Coder workspace wasn't ready after 20 minutes.",
-			at: "2026-10-08T00:00:00Z",
-		};
-		function failedCloudSession(cloud: Partial<NonNullable<WorkspaceSession["cloud"]>>) {
-			const session = workerSession("sess-2");
-			session.runtimeConnected = false;
-			session.cloud = { orgId: "cloud-org", sandboxProvider: "coder", desiredState: "running", observedState: "terminated", ...cloud };
-			return session;
-		}
-
-		it("replaces the pane with the server's reason and retries startup once AO gives up", async () => {
-			failedCloudSession({ runtimeState: "terminated", startupError });
-			const view = render(<SessionView sessionId="sess-2" />);
-			const invalidate = vi.spyOn(view.client, "invalidateQueries");
-
-			const errorState = screen.getByTestId("cloud-session-startup-error");
-			expect(within(errorState).getByRole("heading", { name: "This session couldn't start" })).toBeInTheDocument();
-			expect(errorState).toHaveTextContent(startupError.message);
-			expect(screen.queryByTestId("cloud-session-loader-screen")).not.toBeInTheDocument();
-			// The topbar stays usable above the error state.
-			expect(screen.getByTestId("session-topbar-host").contains(errorState)).toBe(false);
-
-			// Retry waits while the resume that opening the session sent is in flight.
-			await waitFor(() => expect(within(errorState).getByRole("button", { name: "Retry" })).toBeEnabled());
-			fireEvent.click(within(errorState).getByRole("button", { name: "Retry" }));
-			await waitFor(() => expect(cloudRetryStartupMock).toHaveBeenCalledWith("cloud-org", "sess-2"));
-			await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["cloud-sessions"] }));
-		});
-
-		it("keeps a transiently failed runtime on the loader with its startup reason", () => {
-			// "failed" is retried by the reconciler with backoff, so it is not final.
-			failedCloudSession({ runtimeState: "failed", observedState: "failed", startupError });
-			render(<SessionView sessionId="sess-2" />);
-			expect(screen.getByTestId("cloud-session-loader-screen")).toBeInTheDocument();
-			expect(screen.getByTestId("cloud-session-startup-note")).toHaveTextContent(startupError.message);
-			expect(screen.queryByTestId("cloud-session-startup-error")).not.toBeInTheDocument();
-		});
-
-		it("keeps the loader with a still-retrying note while AO keeps trying", () => {
-			failedCloudSession({ runtimeState: "bootstrapping", observedState: "bootstrapping", startupError });
-			render(<SessionView sessionId="sess-2" />);
-			expect(screen.getByTestId("cloud-session-loader-screen")).toBeInTheDocument();
-			expect(screen.getByTestId("cloud-session-startup-note")).toHaveTextContent(
-				`${startupError.message} Orchestrator is still retrying.`,
-			);
-			expect(screen.queryByTestId("cloud-session-startup-error")).not.toBeInTheDocument();
-		});
-
-		// The control plane says it is waiting on the sandbox provider (an
-		// outage) and still retrying: the session says so in the app's words,
-		// with nothing that looks failed and no Retry to click again.
-		it("shows a provider outage as waiting on the sandbox provider, not as failed", () => {
-			const providerWait = { code: "provider_unavailable", message: "Waiting on the sandbox provider, which isn't responding right now.", at: "2026-11-28T13:00:00Z" };
-			failedCloudSession({ runtimeState: "restoring", observedState: "restoring", startupError: providerWait });
-			render(<SessionView sessionId="sess-2" />);
-			expect(screen.getByTestId("cloud-session-loader-screen")).toBeInTheDocument();
-			expect(screen.getByTestId("cloud-session-startup-note")).toHaveTextContent(
-				"Waiting on the sandbox provider. Orchestrator is still retrying.",
-			);
-			expect(screen.queryByTestId("cloud-session-startup-error")).not.toBeInTheDocument();
-			expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
-		});
-
-		it("names the provider when AO stopped waiting on it", () => {
-			const parked = { code: "provider_unavailable", message: "The sandbox provider didn't respond for 10 minutes.", at: "2026-11-28T13:10:00Z" };
-			failedCloudSession({ runtimeState: "terminated", startupError: parked });
-			render(<SessionView sessionId="sess-2" />);
-			const errorState = screen.getByTestId("cloud-session-startup-error");
-			expect(within(errorState).getByRole("heading", { name: "The sandbox provider didn't respond" })).toBeInTheDocument();
-			expect(within(errorState).getByRole("button", { name: "Retry" })).toBeInTheDocument();
-		});
-
-		it("never leaves an ended cloud session blank without a startup reason", () => {
-			failedCloudSession({ runtimeState: "terminated", runtimeError: "sandbox was deleted" });
-			render(<SessionView sessionId="sess-2" />);
-			const errorState = screen.getByTestId("cloud-session-startup-error");
-			expect(within(errorState).getByRole("heading", { name: "This session isn't running" })).toBeInTheDocument();
-			expect(errorState).toHaveTextContent("sandbox was deleted");
-			expect(within(errorState).queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
-		});
-
-		it("falls back to a generic message when the runtime reports no error", () => {
-			failedCloudSession({ runtimeState: "terminated" });
-			render(<SessionView sessionId="sess-2" />);
-			expect(screen.getByTestId("cloud-session-startup-error")).toHaveTextContent("Its cloud workspace is no longer running.");
-		});
-
-		it("shows startup progress instead of a blank pane while a failed runtime is retried", () => {
-			failedCloudSession({ runtimeState: "failed", observedState: "failed" });
-			render(<SessionView sessionId="sess-2" />);
-			expect(screen.getByTestId("cloud-session-loader-screen")).toBeInTheDocument();
-			expect(screen.queryByTestId("cloud-session-startup-error")).not.toBeInTheDocument();
-		});
 	});
 
 	it("shows a pending Terminal import archive and switches to Terminal after adoption", () => {
@@ -4999,14 +4094,6 @@ describe("SessionView", () => {
 		expect(useUiStore.getState().inspectorSessions["sess-1"]?.view).toBe("device");
 	});
 
-	it("keeps the device watcher off for cloud sessions", () => {
-		const worker = workspaces.flatMap((workspace) => workspace.sessions).find((candidate) => candidate.id === "sess-1")!;
-		(worker as { cloud?: unknown }).cloud = { orgId: "cloud-org" };
-		useUiStore.setState({ developerMode: true });
-		render(<SessionView sessionId="sess-1" />);
-		expect(deviceRevealWatcherProps.current).toMatchObject({ enabled: false });
-	});
-
 	it("collapses the resize handle and hides the inspector panel immediately on close", () => {
 		render(<SessionView sessionId="sess-1" />);
 
@@ -5840,29 +4927,6 @@ describe("SessionView", () => {
 		}
 	});
 
-	it("takes the baseline from a cloud session's artifact list once it loads", () => {
-		const worker = workerSession("sess-1");
-		// The session arrives before its artifact list.
-		worker.artifactFilesPending = true;
-		try {
-			const view = render(<SessionView sessionId="sess-1" />);
-			delete worker.artifactFilesPending;
-			worker.artifactFiles = [{ id: "a1", kind: "markdown", name: "old.md", path: "old.md", size: 10, updatedAt: "2026-06-10T00:00:00Z", registered: true }];
-			view.rerender(<SessionView sessionId="sess-1" />);
-			expect(useUiStore.getState().inspectorSessions["sess-1"]?.view).not.toBe("artifacts");
-
-			worker.artifactFiles = [
-				...worker.artifactFiles,
-				{ id: "a2", kind: "file", name: "new.csv", path: "new.csv", size: 10, updatedAt: "2026-06-11T00:00:00Z", registered: true },
-			];
-			view.rerender(<SessionView sessionId="sess-1" />);
-			expect(useUiStore.getState().inspectorSessions["sess-1"]?.view).toBe("artifacts");
-		} finally {
-			delete worker.artifactFilesPending;
-			delete worker.artifactFiles;
-		}
-	});
-
 	it("only badges Artifacts for a registration while the user is in Files", () => {
 		const worker = workerSession("sess-1");
 		worker.artifactFiles = [];
@@ -6083,158 +5147,6 @@ describe("SessionView", () => {
 		expect(screen.queryByRole("button", { name: "files center" })).not.toBeInTheDocument();
 		expect(screen.getByText("terminal center")).toBeInTheDocument();
 	});
-
-	it("opens a selected cloud diff file in the shared center file tab", () => {
-		workerSession("sess-1").cloud = { orgId: "cloud-org", sandboxProvider: "docker" };
-		act(() => useUiStore.getState().setInspectorOpen("sess-1", true));
-		render(<SessionView sessionId="sess-1" />);
-
-		fireEvent.click(screen.getByRole("button", { name: "open files" }));
-		fireEvent.click(screen.getByRole("button", { name: "open cloud file" }));
-
-		expect(screen.getByRole("tab", { name: "cloud.ts" })).toHaveAttribute("aria-selected", "true");
-		expect(screen.getByTestId("cloud-file-workspace")).toHaveTextContent("src/cloud.ts");
-	});
-
-
-	it.each([false, true])("keeps the live file dirty and saveable beside its same-path snapshot (closeSnapshot=%s)", async (closeSnapshot) => {
-		cloudFileSave.mockResolvedValue(true);
-		cloudFileSave.mockClear();
-		snapshotFileSave.mockClear();
-		workerSession("sess-1").cloud = { orgId: "cloud-org", sandboxProvider: "docker" };
-		act(() => useUiStore.getState().setInspectorOpen("sess-1", true));
-		render(<SessionView sessionId="sess-1" />);
-		fireEvent.click(screen.getByRole("button", { name: "open files" }));
-		fireEvent.click(screen.getByRole("button", { name: "open cloud file" }));
-		fireEvent.click(screen.getByRole("button", { name: "edit cloud file" }));
-		fireEvent.click(screen.getByRole("button", { name: "open cloud snapshot" }));
-		expect(screen.getAllByTestId("cloud-file-workspace")).toHaveLength(2);
-		const snapshotTab = screen.getByRole("tab", { name: /cloud.ts.*feature/ });
-		if (closeSnapshot) fireEvent.click(within(snapshotTab.parentElement!).getByRole("button", { name: /Close/ }));
-		const liveTab = screen.getByRole("tab", { name: "cloud.ts" });
-		fireEvent.click(liveTab);
-		fireEvent.click(within(liveTab.parentElement!).getByRole("button", { name: "Close cloud.ts" }));
-		expect(screen.getByRole("dialog")).toHaveTextContent("src/cloud.ts has unsaved changes.");
-		fireEvent.click(screen.getByRole("button", { name: "Save" }));
-		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-		expect(cloudFileSave).toHaveBeenCalledTimes(1);
-		expect(snapshotFileSave).not.toHaveBeenCalled();
-		expect(screen.queryByRole("tab", { name: "cloud.ts" })).not.toBeInTheDocument();
-	});
-
-	it("ignores a save completion after leaving and returning to the same file", async () => {
-		let resolve!: (saved: true | CloudErrorCopy) => void;
-		cloudFileSave.mockImplementationOnce(() => new Promise<true | CloudErrorCopy>((done) => { resolve = done; }));
-		workerSession("sess-1").cloud = { orgId: "cloud-org", sandboxProvider: "docker" };
-		act(() => useUiStore.getState().setInspectorOpen("sess-1", true));
-		const view = render(<SessionView sessionId="sess-1" />);
-		fireEvent.click(screen.getByRole("button", { name: "open files" }));
-		fireEvent.click(screen.getByRole("button", { name: "open cloud file" }));
-		fireEvent.click(screen.getByRole("button", { name: "edit cloud file" }));
-		fireEvent.click(screen.getByRole("button", { name: "Close cloud.ts" }));
-		fireEvent.click(screen.getByRole("button", { name: "Save" }));
-		view.rerender(<SessionView sessionId="sess-2" />);
-		view.rerender(<SessionView sessionId="sess-1" />);
-		fireEvent.click(screen.getByRole("button", { name: "edit cloud file" }));
-		fireEvent.click(screen.getByRole("button", { name: "Close cloud.ts" }));
-		await act(async () => resolve(true));
-		expect(screen.getByTestId("cloud-file-workspace")).toBeInTheDocument();
-		expect(screen.getByRole("dialog")).toHaveTextContent("src/cloud.ts has unsaved changes.");
-		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-	});
-
-
-	const editCloudFile = () => {
-		workerSession("sess-1").cloud = { orgId: "cloud-org", sandboxProvider: "docker" };
-		act(() => useUiStore.getState().setInspectorOpen("sess-1", true));
-		const view = render(<SessionView sessionId="sess-1" />);
-		fireEvent.click(screen.getByRole("button", { name: "open files" }));
-		fireEvent.click(screen.getByRole("button", { name: "open cloud file" }));
-		fireEvent.click(screen.getByRole("button", { name: "edit cloud file" }));
-		return view;
-	};
-	const leaving = { current: { pathname: "/sessions/sess-1" }, next: { pathname: "/sessions/sess-2" } };
-
-
-	it("keeps the session when saving before leaving fails", async () => {
-		cloudFileSave.mockResolvedValueOnce({ summary: "Could not save. The file changed.", retryable: false });
-		editCloudFile();
-		let blocked!: Promise<boolean>;
-		act(() => { blocked = Promise.resolve(routeBlockerState.files!.shouldBlockFn(leaving)); });
-		fireEvent.click(await screen.findByRole("button", { name: "Save" }));
-		expect(await screen.findByRole("alert")).toHaveTextContent("Could not save.");
-		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-		await expect(blocked).resolves.toBe(true);
-		expect(screen.getByTestId("cloud-file-workspace")).toBeInTheDocument();
-	});
-
-	it("retries Save all after a partial failure without saving the already-saved file again", async () => {
-		cloudFileSave.mockReset();
-		cloudFileSave.mockImplementation(async (path?: string) => (path?.includes("other") && cloudFileSave.mock.calls.filter(([called]) => called === path).length === 1
-			? { summary: "Could not save. The file changed.", retryable: false }
-			: true));
-		workerSession("sess-1").cloud = { orgId: "cloud-org", sandboxProvider: "docker" };
-		act(() => useUiStore.getState().setInspectorOpen("sess-1", true));
-		render(<SessionView sessionId="sess-1" />);
-		fireEvent.click(screen.getByRole("button", { name: "open files" }));
-		fireEvent.click(screen.getByRole("button", { name: "open cloud file" }));
-		fireEvent.click(screen.getAllByRole("button", { name: "edit cloud file" })[0]);
-		fireEvent.click(screen.getByRole("button", { name: "open other cloud file" }));
-		fireEvent.click(screen.getAllByRole("button", { name: "edit cloud file" })[1]);
-		let blocked!: Promise<boolean>;
-		act(() => { blocked = Promise.resolve(routeBlockerState.files!.shouldBlockFn(leaving)); });
-		expect(await screen.findByRole("dialog", { name: "Save changes before leaving?" })).toHaveTextContent("2 files have unsaved changes.");
-		fireEvent.click(screen.getByRole("button", { name: "Save all" }));
-		expect(await screen.findByRole("alert")).toHaveTextContent("Could not save.");
-		const savedPaths = () => cloudFileSave.mock.calls.map(([path]) => path);
-		expect(savedPaths()).toHaveLength(2);
-		const [first, second] = savedPaths();
-		fireEvent.click(screen.getByRole("button", { name: "Save all" }));
-		await expect(blocked).resolves.toBe(false);
-		// The first file saved once; only the one that failed was tried again.
-		expect(savedPaths()).toEqual([first, second, second]);
-		cloudFileSave.mockReset();
-		cloudFileSave.mockResolvedValue(true);
-	});
-
-	it("does not ask for navigation that stays on the session, or with no edits", async () => {
-		workerSession("sess-1").cloud = { orgId: "cloud-org", sandboxProvider: "docker" };
-		act(() => useUiStore.getState().setInspectorOpen("sess-1", true));
-		render(<SessionView sessionId="sess-1" />);
-		expect(routeBlockerState.files).toMatchObject({ disabled: true });
-		expect(routeBlockerState.files!.enableBeforeUnload()).toBe(false);
-		fireEvent.click(screen.getByRole("button", { name: "open files" }));
-		fireEvent.click(screen.getByRole("button", { name: "open cloud file" }));
-		fireEvent.click(screen.getByRole("button", { name: "edit cloud file" }));
-		await expect(Promise.resolve(routeBlockerState.files!.shouldBlockFn({ current: leaving.current, next: leaving.current }))).resolves.toBe(false);
-		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-	});
-
-	it.each(["quit", "leave"] as const)("keeps the %s question when ⌘W tries to close the edited file under it", async (intent) => {
-		editCloudFile();
-		let answer!: Promise<boolean>;
-		act(() => {
-			answer = intent === "quit" ? unsavedFileQuitGuard()!() : Promise.resolve(routeBlockerState.files!.shouldBlockFn(leaving));
-		});
-		const title = intent === "quit" ? "Save changes before quitting?" : "Save changes before leaving?";
-		expect(await screen.findByRole("dialog", { name: title })).toBeInTheDocument();
-		// ⌘W reaches the active file tab's close even with the dialog open.
-		fireEvent.click(screen.getByRole("button", { name: "Close cloud.ts", hidden: true }));
-		expect(screen.getByRole("dialog", { name: title })).toBeInTheDocument();
-		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-		// The question still answers: quitting is refused, leaving stays blocked.
-		await expect(answer).resolves.toBe(intent === "leave");
-		expect(screen.getByTestId("cloud-file-workspace")).toBeInTheDocument();
-	});
-
-	it("drops the ⌘Q guard once the edits are gone", async () => {
-		const view = editCloudFile();
-		expect(unsavedFileQuitGuard()).not.toBeNull();
-		view.unmount();
-		expect(unsavedFileQuitGuard()).toBeNull();
-	});
-
-
 	it("opens a selected tree file in a center tab while retaining the right-side tree", () => {
 		act(() => useUiStore.getState().setInspectorOpen("sess-1", true));
 		render(<SessionView sessionId="sess-1" />);

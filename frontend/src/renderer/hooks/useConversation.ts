@@ -1,7 +1,7 @@
 import { apiErrorException } from "../lib/api-error-exception";
 import { markAgentSwitched } from "../lib/agent-switch-coachmark";
 import { cacheAgentReadiness, ensureAgentReadiness } from "./useAgentReadinessQuery";
-import { AoError } from "../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../packages/shared/ao-error";
 import type { ChatFileReference } from "../../shared/chat-file-reference";
 /**
  * Live conversation data for a Chat session.

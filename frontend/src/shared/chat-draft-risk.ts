@@ -5,8 +5,6 @@ export const CHAT_DRAFT_FLUSH_RESULT_CHANNEL = "chat-draft:flush-result";
 export const CHAT_DRAFT_BOUNDARY_KINDS = [
 	"persistence-failed",
 	"pending-attachments",
-	// An edited Cloud file whose changes are only in this window.
-	"unsaved-files",
 ] as const;
 
 export type ChatDraftBoundaryKind = (typeof CHAT_DRAFT_BOUNDARY_KINDS)[number];

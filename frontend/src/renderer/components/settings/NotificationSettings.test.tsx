@@ -28,14 +28,14 @@ vi.mock("../../hooks/useSettings", () => ({
 }));
 
 // Settings > Notifications (mentions and comment replies, kept by AO Cloud).
-vi.mock("../../hooks/useNotificationPreferences", () => ({ useNotificationPreferences: () => mentionsMock() }));
+vi.mock("../../hooks/useNotificationPreferences", () => ({ }));
 
 vi.mock("../../hooks/useEditorHandoff", () => ({
 	useEditorPreference: () => ({ data: { editors: [] }, isPending: false, isError: false }),
 	useSetPreferredEditor: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
 }));
 
-vi.mock("./DefaultCloudSandboxRow", () => ({ DefaultCloudSandboxSection: () => null }));
+vi.mock("./DefaultCloudSandboxRow", () => ({ }));
 vi.mock("./CliLinkSettingsRow", () => ({ CliLinkSettings: () => null }));
 
 import { GeneralSettingsSection } from "./GeneralSettingsSection";
@@ -59,8 +59,6 @@ function settings(overrides: Partial<Settings> = {}): Settings {
 		chatHarnesses: [],
 		client: "",
 		localEnabled: true,
-		cloudEnabled: true,
-		cloudControlPlaneUrl: "",
 		trackerIntakeEnabled: false,
 		...overrides,
 	};
@@ -105,7 +103,7 @@ describe("Settings › Notifications on this computer", () => {
 		expect(back).toHaveFocus();
 		expect(screen.getByRole("heading", { name: "Manage notifications" })).toBeInTheDocument();
 		expect(screen.queryByRole("switch", { name: "Sound notifications" })).not.toBeInTheDocument();
-		for (const kind of ["Agent needs you", "Pull request opened", "Review complete", "Pull request merged", "Automations", "Everything else"]) {
+		for (const kind of ["Agent needs you", "Pull request opened", "Review complete", "Pull request merged", "Everything else"]) {
 			expect(screen.getByRole("switch", { name: kind })).toBeChecked();
 		}
 		// Nothing sends a CI failed notification, so there is no switch for one.
@@ -151,27 +149,6 @@ describe("Settings › Notifications on this computer", () => {
 		patchMock.mockResolvedValue({ error: { message: "no" } });
 		await userEvent.click(screen.getByRole("switch", { name: "When it needs you" }));
 		expect(await screen.findByRole("alert")).toHaveTextContent("Could not save notification settings.");
-	});
-
-	it("in Orchestrator V2 keeps the same choice for Cloud orchestrators", async () => {
-		const save = vi.fn().mockResolvedValue({});
-		settingsMock.mockReturnValue(settings({ orchestratorMode: "v2", orchestratorNotifications: { needsYou: true, routines: false } }));
-		mentionsMock.mockReturnValue({ available: false, preferences: { mentions: true, teamMentions: true, orchestratorNeedsYou: true, orchestratorRoutines: false }, save });
-		renderPage();
-		await userEvent.click(screen.getByRole("button", { name: /Manage notifications/ }));
-		await userEvent.click(screen.getByRole("switch", { name: "Routines" }));
-		expect(save).toHaveBeenCalledWith({ orchestratorNeedsYou: true, orchestratorRoutines: true });
-		expect(patchMock).toHaveBeenCalledWith("/api/v1/settings/orchestrator-notifications", { body: { routines: true } });
-	});
-
-	it("in Orchestrator V2 shows the Cloud's choice and this computer follows it", async () => {
-		settingsMock.mockReturnValue(settings({ orchestratorMode: "v2", orchestratorNotifications: { needsYou: true, routines: false } }));
-		mentionsMock.mockReturnValue({ available: false, preferences: { mentions: true, teamMentions: true, orchestratorNeedsYou: false, orchestratorRoutines: true }, save: vi.fn() });
-		renderPage();
-		await userEvent.click(screen.getByRole("button", { name: /Manage notifications/ }));
-		expect(screen.getByRole("switch", { name: "When it needs you" })).not.toBeChecked();
-		expect(screen.getByRole("switch", { name: "Routines" })).toBeChecked();
-		expect(patchMock).toHaveBeenCalledWith("/api/v1/settings/orchestrator-notifications", { body: { needsYou: false, routines: true } });
 	});
 
 	it.each([
@@ -224,31 +201,6 @@ describe("Settings › Notifications on this computer", () => {
 		expect(screen.getByRole("alert")).toBeInTheDocument();
 	});
 
-	it("points back to the page's own switches for mentions and comment replies instead of repeating them", async () => {
-		mentionsMock.mockReturnValue({ available: true, preferences: { mentions: true, teamMentions: true, asideReplies: true } });
-		useUiStore.setState({ settingsModal: { scope: "global", section: "notifications" } });
-		renderPage();
-		await userEvent.click(screen.getByRole("button", { name: /Manage notifications/ }));
-
-		const link = screen.getByRole("button", { name: /Mentions and comments/ });
-		expect(link).toHaveTextContent("Their own switches are in Settings › Notifications");
-		expect(screen.queryByRole("switch", { name: /mention/i })).not.toBeInTheDocument();
-		await userEvent.click(link);
-		expect(screen.getByRole("switch", { name: "Someone mentions me" })).toBeChecked();
-		expect(screen.getByRole("switch", { name: "Someone mentions me" })).toHaveFocus();
-		expect(screen.getByRole("switch", { name: "Notifications" })).toBeInTheDocument();
-		expect(useUiStore.getState().settingsModal).toMatchObject({ scope: "global", section: "notifications" });
-	});
-
-	it("shows the mention switches under this computer's once the control plane has them", () => {
-		mentionsMock.mockReturnValue({ available: true, preferences: { mentions: true, teamMentions: false } });
-		renderPage();
-
-		expect(screen.getByRole("switch", { name: "Sound notifications" })).toBeInTheDocument();
-		expect(screen.getByRole("switch", { name: "Someone mentions me" })).toBeChecked();
-		expect(screen.getByRole("switch", { name: "Someone mentions a team I'm in" })).not.toBeChecked();
-	});
-
 	it("is this computer's alone without mentions", () => {
 		renderPage();
 
@@ -263,23 +215,5 @@ describe("Settings › Notifications on this computer", () => {
 		expect(screen.queryByRole("switch", { name: "Notifications" })).not.toBeInTheDocument();
 		expect(screen.queryByRole("switch", { name: "Sound notifications" })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: /Manage notifications/ })).not.toBeInTheDocument();
-	});
-
-	it("names only mentions on a control plane without comment replies", async () => {
-		mentionsMock.mockReturnValue({ available: true, preferences: { mentions: true, teamMentions: false } });
-		renderPage();
-		await userEvent.click(screen.getByRole("button", { name: /Manage notifications/ }));
-
-		expect(screen.getByRole("button", { name: /^Mentions/ })).toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: /Mentions and comments/ })).not.toBeInTheDocument();
-	});
-
-	it("leaves Cloud out of the machines without AO Cloud", async () => {
-		settingsMock.mockReturnValue(settings({ cloudEnabled: false }));
-		renderPage();
-		await userEvent.click(screen.getByRole("button", { name: /Manage notifications/ }));
-
-		expect(screen.queryByRole("switch", { name: "Cloud" })).not.toBeInTheDocument();
-		expect(screen.getByRole("switch", { name: "This computer" })).toBeInTheDocument();
 	});
 });

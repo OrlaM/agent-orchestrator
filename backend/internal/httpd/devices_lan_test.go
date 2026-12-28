@@ -78,7 +78,7 @@ func TestDevicesReachablePairedPhoneOnly(t *testing.T) {
 		APIDeps{Devices: svc}, ControlDeps{})
 	state := &authState{}
 	state.setHash(mobilebridge.HashPassword("pairing-secret"))
-	lan := httptest.NewServer(lanControlBlock(authMiddleware(state, newLockout(time.Now), nil)(router)))
+	lan := httptest.NewServer(lanControlBlock(authMiddleware(state, newLockout(time.Now))(router)))
 	t.Cleanup(lan.Close)
 
 	get := func(auth string) int {

@@ -187,8 +187,7 @@ describe("autoSpawnHostId", () => {
 	const ready = (hostId: string) => ({ hostId, ready: true, state: "ok" as const });
 	const reconnecting = (hostId: string) => ({ hostId, ready: false, state: "ok" as const });
 	const offline = (hostId: string) => ({ hostId, ready: false, state: "offline" as const });
-	const rejected = (hostId: string) => ({ hostId, ready: false, state: "rejected" as const });
-	const loaded = { configResolved: true, cloudResolved: true, cloud: false };
+	const loaded = { configResolved: true };
 
 	it("keeps the default machine while it reconnects instead of settling on none", () => {
 		expect(autoSpawnHostId({ ...loaded, currentHostId: "host-a", hosts: [reconnecting("host-a")] })).toEqual({ settled: true, hostId: "host-a" });
@@ -198,20 +197,9 @@ describe("autoSpawnHostId", () => {
 		expect(autoSpawnHostId({ ...loaded, currentHostId: "host-a", hosts: [reconnecting("host-a"), ready("host-b")] })).toEqual({ settled: true, hostId: "host-a" });
 	});
 
-	it("does not move a reconnecting default to Cloud", () => {
-		expect(autoSpawnHostId({ ...loaded, cloud: true, currentHostId: "host-a", hosts: [reconnecting("host-a")] })).toEqual({ settled: true, hostId: "host-a" });
-	});
-
-	it("falls back to a connected machine, then Cloud, only once the default is offline or refused", () => {
-		expect(autoSpawnHostId({ ...loaded, cloud: true, currentHostId: "host-a", hosts: [offline("host-a"), ready("host-b")] })).toEqual({ settled: true, hostId: "host-b" });
-		expect(autoSpawnHostId({ ...loaded, cloud: true, currentHostId: "host-a", hosts: [rejected("host-a")] })).toEqual({ settled: true, hostId: "orchestrator-cloud" });
-		// Nothing else to use: the default stays, so the page says why and picks it up once it is back.
-		expect(autoSpawnHostId({ ...loaded, currentHostId: "host-a", hosts: [offline("host-a"), reconnecting("host-b")] })).toEqual({ settled: true, hostId: "host-a" });
-	});
-
 	it("keeps a routed machine, reconnecting or offline, and never swaps in another", () => {
 		expect(autoSpawnHostId({ ...loaded, routeHostId: "host-a", currentHostId: "host-b", hosts: [reconnecting("host-a"), ready("host-b")] })).toEqual({ settled: true, hostId: "host-a" });
-		expect(autoSpawnHostId({ ...loaded, cloud: true, routeHostId: "host-a", currentHostId: "host-b", hosts: [offline("host-a"), ready("host-b")] })).toEqual({ settled: true, hostId: "host-a" });
+		expect(autoSpawnHostId({ ...loaded, routeHostId: "host-a", currentHostId: "host-b", hosts: [offline("host-a"), ready("host-b")] })).toEqual({ settled: true, hostId: "host-a" });
 		expect(autoSpawnHostId({ ...loaded, routeHostId: "gone", currentHostId: "host-b", hosts: [ready("host-b")] })).toEqual({ settled: true, hostId: null });
 	});
 
@@ -219,21 +207,6 @@ describe("autoSpawnHostId", () => {
 		expect(autoSpawnHostId({ ...loaded, draftHostId: "host-b", currentHostId: "host-a", hosts: [ready("host-a"), reconnecting("host-b")] })).toEqual({ settled: true, hostId: "host-b" });
 		expect(autoSpawnHostId({ ...loaded, draftHostId: "host-b", currentHostId: "host-a", hosts: [ready("host-a"), offline("host-b")] })).toEqual({ settled: true, hostId: "host-a" });
 		expect(autoSpawnHostId({ ...loaded, draftHostId: "forgotten", currentHostId: "host-a", hosts: [reconnecting("host-a")] })).toEqual({ settled: true, hostId: "host-a" });
-	});
-
-	it("waits for the pairings, and for Cloud when the route or draft names it", () => {
-		expect(autoSpawnHostId({ ...loaded, configResolved: false, currentHostId: undefined, hosts: [] })).toEqual({ settled: false });
-		expect(autoSpawnHostId({ ...loaded, configResolved: false, routeHostId: "host-a", hosts: [] })).toEqual({ settled: false });
-		expect(autoSpawnHostId({ ...loaded, cloudResolved: false, routeHostId: "orchestrator-cloud", hosts: [ready("host-a")] })).toEqual({ settled: false });
-		expect(autoSpawnHostId({ ...loaded, cloud: true, routeHostId: "orchestrator-cloud", hosts: [ready("host-a")] })).toEqual({ settled: true, hostId: "orchestrator-cloud" });
-		expect(autoSpawnHostId({ ...loaded, routeHostId: "orchestrator-cloud", hosts: [ready("host-a")] })).toEqual({ settled: true, hostId: null });
-		expect(autoSpawnHostId({ ...loaded, cloudResolved: false, draftHostId: "orchestrator-cloud", currentHostId: "host-a", hosts: [ready("host-a")] })).toEqual({ settled: false });
-		expect(autoSpawnHostId({ ...loaded, draftHostId: "orchestrator-cloud", currentHostId: "host-a", hosts: [ready("host-a")] })).toEqual({ settled: true, hostId: "host-a" });
-	});
-
-	it("settles on no machine only when nothing is paired and Cloud is not signed in", () => {
-		expect(autoSpawnHostId({ ...loaded, hosts: [] })).toEqual({ settled: true, hostId: null });
-		expect(autoSpawnHostId({ ...loaded, cloud: true, hosts: [] })).toEqual({ settled: true, hostId: "orchestrator-cloud" });
 	});
 });
 

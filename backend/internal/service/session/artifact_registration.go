@@ -3,15 +3,12 @@ package session
 import (
 	"cmp"
 	"context"
-	"maps"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
-	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
 )
 
@@ -38,38 +35,26 @@ func (s *Service) RegisterArtifacts(ctx context.Context, id domain.SessionID, wo
 		return ArtifactRegistration{}, err
 	}
 	dir := cmp.Or(rec.Metadata.ArtifactDir, sessionartifacts.Dir(s.dataDir, id))
-	source := domain.ArtifactSource(rec.Kind, rec.RequestedOutput)
 	paths := make([]string, 0, len(references))
-	bundles := map[string]bool{}
 	registrations := make([]domain.SessionArtifactRegistration, 0, len(references))
 	for _, reference := range references {
 		registration, err := sessionartifacts.Registrable(dir, sessionartifacts.FromWorkingDir(dir, workingDir, reference))
 		if err != nil {
-			s.emitArtifactRegisterFailed(source, artifactRegisterFailure(err))
 			return ArtifactRegistration{}, registrationError(dir, reference, err)
 		}
 		paths = append(paths, registration.Path)
-		if registration.Bundle {
-			bundles[registration.Path] = true
-		}
 		registrations = append(registrations, registration)
 	}
-	known, knownOK := s.registeredArtifactPaths(ctx, id)
 	registered, found, err := s.store.AddSessionArtifacts(ctx, id, registrations, s.clock())
 	if err != nil {
-		s.emitArtifactRegisterFailed(source, domain.ArtifactRegisterInternal)
 		return ArtifactRegistration{}, err
 	}
 	if !found {
 		// Deleted since its record was read above.
-		s.emitArtifactRegisterFailed(source, domain.ArtifactRegisterSessionNotFound)
 		return ArtifactRegistration{}, apierr.NotFound("SESSION_NOT_FOUND", "Unknown session")
 	}
 	files, err := sessionartifacts.ListRegistered(ctx, dir, registered)
 	// Sent before a failed listing returns: the registration itself went through.
-	if knownOK {
-		s.emitArtifactsRegistered(source, paths, bundles, known, files)
-	}
 	if err != nil {
 		return ArtifactRegistration{}, errors.Errorf("list artifacts of %s: %w", id, err)
 	}
@@ -84,110 +69,6 @@ func (s *Service) RegisterArtifacts(ctx context.Context, id domain.SessionID, wo
 		}
 	}
 	return result, nil
-}
-
-// registeredArtifactPaths is the session's registered paths before this
-// registration, so registering a path again is not counted as a new artifact.
-// It reports false when telemetry is off or the read fails.
-func (s *Service) registeredArtifactPaths(ctx context.Context, id domain.SessionID) (map[string]bool, bool) {
-	if s.telemetry == nil {
-		return nil, false
-	}
-	rows, err := s.store.ListSessionArtifactsForSessions(ctx, []domain.SessionID{id})
-	if err != nil {
-		return nil, false
-	}
-	known := map[string]bool{}
-	for _, row := range rows[id] {
-		if row.RegisteredAt != nil {
-			known[row.Path] = true
-		}
-	}
-	return known, true
-}
-
-// emitArtifactsRegistered sends one ao.artifacts.registered per content
-// category and size band among the newly registered paths, with how many
-// there were and where they came from. bundles holds the paths registration
-// found to be bundle directories, so an empty one, or one the listing missed,
-// still counts as a bundle. A path's size is read from files, the listing this
-// registration already made; the band is left out when the listing does not
-// have it. Never a path, name or session.
-func (s *Service) emitArtifactsRegistered(source string, paths []string, bundles, known map[string]bool, files []domain.SessionArtifactFile) {
-	type group struct{ category, size string }
-	counts := map[group]int{}
-	for _, path := range paths {
-		if known[path] {
-			continue
-		}
-		known[path] = true
-		size, listed := registeredSize(path, files)
-		g := group{category: domain.ArtifactContentCategory(path)}
-		if bundles[path] {
-			g.category = domain.ArtifactBundleCategory
-		}
-		if listed {
-			g.size = domain.ArtifactSizeBucket(size)
-		}
-		counts[g]++
-	}
-	groups := slices.SortedFunc(maps.Keys(counts), func(a, b group) int {
-		return cmp.Or(cmp.Compare(a.category, b.category), cmp.Compare(a.size, b.size))
-	})
-	for _, g := range groups {
-		payload := map[string]any{"source": source, "content_category": g.category, "count": counts[g]}
-		if g.size != "" {
-			payload["size_bucket"] = g.size
-		}
-		s.telemetry.Emit(context.Background(), ports.TelemetryEvent{
-			Name:       "ao.artifacts.registered",
-			Source:     "session_service",
-			OccurredAt: s.now(),
-			Level:      ports.TelemetryLevelInfo,
-			Payload:    payload,
-		})
-	}
-}
-
-// registeredSize is the size of the file at path, or of every file in the
-// bundle directory at path, as files lists them, and whether any was listed.
-func registeredSize(path string, files []domain.SessionArtifactFile) (size int64, listed bool) {
-	for _, file := range files {
-		if file.Path == path || strings.HasPrefix(file.Path, path+"/") {
-			size += file.Size
-			listed = true
-		}
-	}
-	return size, listed
-}
-
-// artifactRegisterFailure is the reason category of a path the daemon
-// refused to register.
-func artifactRegisterFailure(err error) string {
-	switch {
-	case errors.Is(err, sessionartifacts.ErrOutsideDir):
-		return domain.ArtifactRegisterOutsideDir
-	case errors.Is(err, sessionartifacts.ErrNotFound):
-		return domain.ArtifactRegisterNotFound
-	case errors.Is(err, sessionartifacts.ErrNotRegistrable):
-		return domain.ArtifactRegisterNotRegistrable
-	}
-	return domain.ArtifactRegisterInternal
-}
-
-// emitArtifactRegisterFailed sends ao.artifacts.register_failed with why the
-// daemon refused a registration: the reason category, never the path.
-func (s *Service) emitArtifactRegisterFailed(source, reason string) {
-	if s.telemetry == nil {
-		return
-	}
-	s.telemetry.Emit(context.Background(), ports.TelemetryEvent{
-		Name:       "ao.artifacts.register_failed",
-		Source:     "session_service",
-		OccurredAt: s.now(),
-		Level:      ports.TelemetryLevelInfo,
-		Payload:    map[string]any{"source": source, "reason": reason},
-	})
 }
 
 // UnregisterArtifact forgets one registered path, after the user deleted it.

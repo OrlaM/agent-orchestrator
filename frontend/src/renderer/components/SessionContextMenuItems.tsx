@@ -57,7 +57,7 @@ export function useSessionMenuEntries(session: WorkspaceSession | undefined, { o
 	const { mutate: pinSession } = usePinSession();
 	const { mutate: unpinSession } = useUnpinSession();
 	const developerMode = useUiStore((state) => state.developerMode);
-	const canMoveToHost = developerMode && session && sessionIsActive(session) && !session.cloud && !session.movedTo && !session.moveStarted &&
+	const canMoveToHost = (developerMode && session && sessionIsActive(session)) && !session.movedTo && !session.moveStarted &&
 		!isOrchestratorSession(session) && session.workspaceId && session.workspaceId !== STANDALONE_WORKSPACE_ID;
 	const { targets: moveTargets } = useMoveTargets(canMoveToHost ? session : undefined, { cachedOnly: true });
 	const move = useMoveSession(canMoveToHost ? session : undefined);
@@ -66,7 +66,7 @@ export function useSessionMenuEntries(session: WorkspaceSession | undefined, { o
 	// orchestrators and remote sessions resume elsewhere, so they skip the check.
 	const canResume = useCanResumeAgent(!session || session.hostId || isOrchestratorSession(session) ? undefined : session);
 	// Remote and Cloud sessions have no local workspace for Electron to hand off.
-	const hasLocalWorkspace = Boolean(session && !session.hostId && !session.cloud);
+	const hasLocalWorkspace = Boolean(session && !session.hostId);
 	const workspaceEntries = useSessionWorkspaceEntries(hasLocalWorkspace ? session : undefined);
 	const forkSession = useForkSessionFromMenu();
 	// A daemon, or a Cloud control plane that offers forks, says whether this
@@ -82,7 +82,7 @@ export function useSessionMenuEntries(session: WorkspaceSession | undefined, { o
 	// Rename and pin go to whoever owns the session: its daemon, or the control
 	// plane for a Cloud session. A session shared from another organization is
 	// the sharer's to name and lists outside this sidebar's pins.
-	const canRenameAndPin = !session.cloud?.shared;
+	const canRenameAndPin = true;
 	const resume = () => {
 		void resumeAgentOnOpen(session.id)
 			.catch((error: unknown) => {
@@ -204,7 +204,7 @@ export function useSessionMenuEntries(session: WorkspaceSession | undefined, { o
 		);
 	}
 	// Like removing a project, leaving takes no menu letter.
-	const leaveOrg = session.cloud?.shared ? session.cloud.orgId : undefined;
+	const leaveOrg = undefined;
 	if (leaveOrg && leaveSupported) {
 		entries.push(
 			{ kind: "separator", id: "session-leave-sep" },

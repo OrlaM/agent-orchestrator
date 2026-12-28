@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { GitHubIssueChoice } from "../../shared/github-issue-artifact";
 import { aoBridge } from "../lib/bridge";
-import { gitHubFullName } from "../lib/cloud-project-repos";
+import { gitHubFullName } from "../lib/project-repos";
 import { GitHubRepoPicker } from "./GitHubRepoPicker";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";

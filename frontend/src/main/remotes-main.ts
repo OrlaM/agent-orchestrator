@@ -1,4 +1,4 @@
-import { AoError, sentryErrorCode } from "../../../packages/shared/telemetry/ao-error";
+import { AoError, applicationErrorCode } from "../../../packages/shared/ao-error";
 import { execFile } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -7,7 +7,7 @@ import { IncompatibleRemoteVersionError, checkHostUpdate, pairDevice, probeRemot
 import { findRemote, removeSavedRemote, toHostViews, updateSavedRemote, type LendState } from "./remotes-ipc";
 import type { RemoteRegistry } from "./remote-registry";
 import { DEVICE_TOKEN_PREFIX, addRemote, completeDeviceStops, forgetRevoked, pendingDeviceStops, holdsPairingPassword, readRemotes, updateRemote, type RemoteChanges, type RemoteEntry } from "./remotes-store";
-import { captureMainError, ExpectedIpcError } from "./main-error-capture";
+import { ExpectedIpcError } from "./expected-ipc-error";
 
 // An isolated desktop run must not read or write the real user's credentials.
 // Without an override, keep the existing ~/.ao location.
@@ -314,9 +314,8 @@ export function registerRemotesIpc(
 		} catch (error) {
 			// Electron only serializes the message of an IPC rejection. Send
 			// coded failures as a structured result for the renderer bridge.
-			const code = includeErrorCode === true ? sentryErrorCode(error) : undefined;
+			const code = includeErrorCode === true ? applicationErrorCode(error) : undefined;
 			if (!code || !(error instanceof Error)) throw error;
-			captureMainError({ category: "ipc", reason: "handler", detail: "channel:remotes:list", error });
 			return { code, message: error.toString(), ...(error instanceof ExpectedIpcError ? { expected: true } : {}) };
 		}
 	}));

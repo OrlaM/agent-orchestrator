@@ -94,23 +94,6 @@ describe("chat path menus", () => {
 		expect(action).toHaveBeenCalledWith({ sessionId: "session-1", path: "/tmp/new folder/file.ts", action: "copy" });
 	});
 
-	it.each([
-		{ remoteHost: true },
-		{ sessionLinkHostId: "remote-a" },
-		{ sessionLinkSourceKind: "cloud" as const },
-	])("never calls local handoff for remote/cloud paths: %j", async (source) => {
-		const getState = vi.spyOn(aoBridge.editorHandoff, "getState");
-		const action = vi.spyOn(aoBridge.editorHandoff, "pathAction");
-		const copy = vi.spyOn(aoBridge.clipboard, "writeText").mockResolvedValue(undefined);
-		chat(`\`${reference}\``, source);
-		fireEvent.contextMenu(screen.getByRole("button"));
-		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Open in Orchestrator", "Copy path"]);
-		await userEvent.click(screen.getByRole("menuitem", { name: "Copy path" }));
-		expect(copy).toHaveBeenCalledExactlyOnceWith("/other-project/src/a file.ts");
-		expect(getState).not.toHaveBeenCalled();
-		expect(action).not.toHaveBeenCalled();
-	});
-
 	it("keeps remote markdown file navigation available with copy-only native actions", async () => {
 		const getState = vi.spyOn(aoBridge.editorHandoff, "getState");
 		const action = vi.spyOn(aoBridge.editorHandoff, "pathAction");

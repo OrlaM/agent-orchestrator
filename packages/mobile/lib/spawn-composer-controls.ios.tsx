@@ -13,7 +13,7 @@ import {
 	tint,
 	truncationMode,
 } from "@expo/ui/swift-ui/modifiers";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { logoKey } from "./harnessLogo";
 import { hasMenuIcon } from "./harnessMenuIcons";
@@ -218,7 +218,7 @@ function SelectorGlyph({ name, indicator = false }: { name: IOSSymbol; indicator
 }
 
 function hostSystemImage(host?: SpawnComposerOption): "cloud" | "laptopcomputer" {
-	return host?.icon === "cloud" ? "cloud" : "laptopcomputer";
+	return "laptopcomputer";
 }
 
 function projectSystemImage(project?: SpawnComposerOption): "plus.bubble" | "folder.badge.plus" | "folder" {

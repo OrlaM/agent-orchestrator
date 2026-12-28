@@ -199,7 +199,7 @@ export function ReadOnlyFileView({
 			);
 		}
 		return source.kind === "artifact"
-			? <BinaryArtifactPreview key={`${sessionId}:${detail.path}`} path={detail.path} sessionId={sessionId} local={!hostId && !source.cloud} />
+			? <BinaryArtifactPreview key={`${sessionId}:${detail.path}`} path={detail.path} sessionId={sessionId} local={!hostId} />
 			: <BinaryFilePreview key={`${sessionId}:${detail.path}`} path={detail.path} sessionId={sessionId} local={!hostId && (source.kind === "workspace" || source.kind === "local") && Boolean(window.ao?.localFile)} />;
 	}
 	if (detail.contentTruncated) {

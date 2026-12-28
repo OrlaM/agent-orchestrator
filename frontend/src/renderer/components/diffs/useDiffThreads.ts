@@ -49,8 +49,8 @@ export function useDiffThreads({ enabled, hostId, prUrl, session, showResolved, 
 	showResolved: boolean;
 	target: ReviewTarget;
 }): DiffThreads {
-	const on = enabled && session !== undefined && !session.cloud;
-	const query = useSessionScmSummary(session?.id, on, undefined, false, hostId);
+	const on = enabled && session !== undefined;
+	const query = useSessionScmSummary(session?.id, on, hostId);
 	const sessionPRs = on ? query.data?.prs : undefined;
 	// Two PRs can share a head commit; a review of one PR shows only its own threads.
 	const prs = useMemo(() => (prUrl ? sessionPRs?.filter((pr) => samePRUrl(pr.url, prUrl)) : sessionPRs), [prUrl, sessionPRs]);

@@ -1,7 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { cloudSessionsQueryKey, sharedCloudWorkspacesQueryKey } from "../../hooks/useWorkspaceQuery";
 import { subscribeArtifactFileChanges } from "../../lib/artifact-file-events";
 import type { ReportedArtifact } from "../../lib/render-frame";
 import { cn } from "../../lib/utils";
@@ -42,7 +41,6 @@ const ROW_CLASS = "flex h-8 min-w-0 max-w-full items-center gap-1.5 text-xs";
  */
 export function ReportedArtifactRow({ artifact }: { artifact: ReportedArtifact }) {
 	const { t } = useTranslation();
-	const queryClient = useQueryClient();
 	const links = useChatArtifactLinks(artifact.path);
 	// Dragged onto a chat, the row attaches the file.
 	const row = useChatArtifactRow(artifact.path);
@@ -52,13 +50,12 @@ export function ReportedArtifactRow({ artifact }: { artifact: ReportedArtifact }
 	const remoteHost = useChatRemoteHost();
 	const requestWorkspaceFileOpen = useUiStore((state) => state.requestWorkspaceFileOpen);
 	const Icon = artifactFileIcon({ kind: "html", path: artifact.path });
-	const cloud = chatArtifacts?.cloud;
-	const openable = Boolean(links) || Boolean(cloud && chatArtifacts);
+	const openable = Boolean(links);
 
 	if (!openable) {
 		// Before the session's list has loaded, the file is not known to be gone.
 		const unavailable = artifactsLoaded ? t("chat.artifact.unavailable") : undefined;
-		const follows = chatArtifacts && !cloud && !remoteHost;
+		const follows = chatArtifacts && !remoteHost;
 		return (
 			<div className={ROW_CLASS} data-testid="reported-artifact-row" title={unavailable}>
 				<Icon aria-hidden="true" className="size-icon-sm shrink-0 text-passive" />
@@ -83,7 +80,6 @@ export function ReportedArtifactRow({ artifact }: { artifact: ReportedArtifact }
 		// A cloud session's list can lag the chat; read it again now rather than
 		// at its next refresh, and open the path for the tab to show once listed.
 		if (!chatArtifacts) return;
-		void queryClient.invalidateQueries({ queryKey: cloud?.shared ? sharedCloudWorkspacesQueryKey : cloudSessionsQueryKey });
 		requestWorkspaceFileOpen(chatArtifacts.sessionId, artifact.path, undefined, "artifact");
 	};
 	// The button's name is its visible text, "Artifact <name>", so voice control

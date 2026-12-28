@@ -115,7 +115,7 @@ function failureLabelKey(server?: McpServer) {
 	const error = server?.error ?? "";
 	if (server?.failureReason === "startup_timeout" || /\b(?:timed? out|timeout|ETIMEDOUT|deadline exceeded)\b/i.test(error)) return "scriptRun.stepStatus.timedOut";
 	if (/\b(?:spawn .+ ENOENT|command not found|executable file not found)\b/i.test(error)) return "chat.connectors.commandNotFound";
-	if (/\b(?:ECONNREFUSED|ENOTFOUND|ENETUNREACH|EHOSTUNREACH|connection refused|no such host)\b/i.test(error)) return "settings.cloudCustomModels.status.unreachable";
+	if (/\b(?:ECONNREFUSED|ENOTFOUND|ENETUNREACH|EHOSTUNREACH|connection refused|no such host)\b/i.test(error)) return "settings.connectors.status.unreachable";
 	return stateKeys.failed;
 }
 

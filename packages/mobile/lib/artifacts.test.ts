@@ -7,7 +7,6 @@ import {
 	artifactExtensionLabel,
 	artifactFormatLabel,
 	contentRangeTotal,
-	OPEN_CLOUD_FILE_HINT,
 	openOnMachineHint,
 	artifactFilePath,
 	artifactMenuActions,
@@ -59,25 +58,6 @@ describe("parseArtifacts", () => {
 		]).map(({ path, previousPaths }) => ({ path, previousPaths }))).toEqual([
 			{ path: "final.md", previousPaths: ["draft.md", "notes/draft.md"] },
 			{ path: "fresh.md", previousPaths: undefined },
-		]);
-	});
-
-	it("keeps a machine's http(s) link as an unshown claim and drops anything else", () => {
-		const link = "https://orchestrator.inc/s/3f2a9c";
-		expect(parseArtifacts([
-			{ path: "report.html", kind: "html", shareUrl: link },
-			{ path: "local.html", kind: "html", shareUrl: "http://localhost:8787/s/abc" },
-			{ path: "script.html", kind: "html", shareUrl: "javascript:alert(1)" },
-			{ path: "relative.html", kind: "html", shareUrl: "/s/abc" },
-			{ path: "long.html", kind: "html", shareUrl: `https://orchestrator.inc/s/${"a".repeat(600)}` },
-			{ path: "empty.html", kind: "html", shareUrl: "" },
-		]).map(({ path, shareUrl, reportedShareUrl }) => ({ path, shareUrl, reportedShareUrl }))).toEqual([
-			{ path: "report.html", shareUrl: undefined, reportedShareUrl: link },
-			{ path: "local.html", shareUrl: undefined, reportedShareUrl: "http://localhost:8787/s/abc" },
-			{ path: "script.html", shareUrl: undefined, reportedShareUrl: undefined },
-			{ path: "relative.html", shareUrl: undefined, reportedShareUrl: undefined },
-			{ path: "long.html", shareUrl: undefined, reportedShareUrl: undefined },
-			{ path: "empty.html", shareUrl: undefined, reportedShareUrl: undefined },
 		]);
 	});
 });
@@ -185,11 +165,6 @@ describe("openOnMachineHint", () => {
 
 	it("points to the artifact menu when the platform is not known", () => {
 		expect(openOnMachineHint("Studio Mac", "")).toBe("Open it on Studio Mac from the artifact's ⋯ menu in the desktop app.");
-	});
-
-	it("names no machine for a Cloud session's file", () => {
-		expect(OPEN_CLOUD_FILE_HINT).toBe("Open it from the session's artifacts in the desktop app.");
-		expect(OPEN_CLOUD_FILE_HINT).not.toMatch(/machine|Finder/);
 	});
 
 	it("says the machine when its name is not known", () => {
@@ -337,17 +312,6 @@ describe("artifactMenuActions", () => {
 	it("leaves out Open in the viewer and Copy for text too large to load, but keeps Ask, Download and History", () => {
 		expect(artifactMenuActions({ path: "notes.md", kind: "markdown", size: 10 }, { inViewer: true })).toEqual(["ask", "copy", "download", "history", "delete"]);
 		expect(artifactMenuActions({ path: "dump.txt", kind: "file", size: 5 << 20 })).toEqual(["open", "ask", "download", "history", "delete"]);
-	});
-
-	it("offers Share link and Copy link for a published file, in the gallery and the viewer", () => {
-		const shareUrl = "https://orchestrator.inc/s/3f2a9c";
-		expect(artifactMenuActions({ path: "report.html", kind: "html", size: 10, shareUrl })).toEqual(["open", "share-link", "copy-link", "ask", "copy", "download", "history", "delete"]);
-		expect(artifactMenuActions({ path: "chart.png", kind: "file", size: 10, shareUrl }, { inViewer: true })).toEqual(["share-link", "copy-link", "ask", "download", "delete"]);
-	});
-
-	it("offers the publish page after the link, where the screen can open it", () => {
-		expect(artifactMenuActions({ path: "report.html", kind: "html", size: 10 }, { canPublish: true })).toEqual(["open", "publish", "ask", "copy", "download", "history", "delete"]);
-		expect(artifactMenuActions({ path: "chart.png", kind: "file", size: 10, shareUrl: "https://orchestrator.inc/s/3f2a9c" }, { inViewer: true, canPublish: true })).toEqual(["share-link", "copy-link", "publish", "ask", "download", "delete"]);
 	});
 });
 

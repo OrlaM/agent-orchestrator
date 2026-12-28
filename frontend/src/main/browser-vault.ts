@@ -1,7 +1,7 @@
 // Pure building blocks for the local credential vault: sealing, TOTP, origin
 // matching and redaction. Nothing here touches Electron, so tests and a future
 // remote-machine filler can share it.
-import { AoError } from "../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../packages/shared/ao-error";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 
 export const SECRET_MASK = "••••";

@@ -465,24 +465,6 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
-var telemetryEnvKeys = []string{
-	"AO_TELEMETRY_CI",
-	"AO_TELEMETRY_EVENTS",
-	"AO_TELEMETRY_METRICS",
-	"AO_TELEMETRY_REMOTE",
-	"AO_TELEMETRY_POSTHOG_KEY",
-	"AO_TELEMETRY_POSTHOG_HOST",
-	"AO_TELEMETRY_DISABLED_EVENTS",
-	"AO_TELEMETRY_APP_VERSION",
-	"AO_SENTRY_DSN",
-}
-
-func ScrubTelemetryEnv() {
-	for _, key := range telemetryEnvKeys {
-		_ = os.Unsetenv(key)
-	}
-}
-
 // ParseToggle parses boolean toggle strings (on/true/1/yes vs off/false/0/no).
 func ParseToggle(name, raw string) (bool, error) {
 	return parseToggleEnv(name, raw)

@@ -173,7 +173,6 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	if appVersion == "dev" {
 		appVersion = ""
 	}
-	config.ScrubTelemetryEnv()
 	_ = os.Setenv("GH_NO_UPDATE_NOTIFIER", "1")
 	_ = os.Setenv("GH_NO_EXTENSION_UPDATE_NOTIFIER", "1")
 	// A daemon started from an AO shell tab must not pass that tab's marker to
@@ -413,7 +412,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	webhooks.SetBotActive(func(context.Context, string) bool { return false })
 	notificationWriter.OnRepeatedQuestion(webhooks.QuestionRepeated)
 	webhookEvents, stopWebhookEvents := notificationHub.Subscribe("")
-	lcStack := startLifecycle(ctx, cfg.DataDir, store, runtimeAdapter, lifecycleMessenger, notificationWriter, webhooks, nil, agents, log, cdcPipe.sessionChanges())
+	lcStack := startLifecycle(ctx, cfg.DataDir, store, runtimeAdapter, lifecycleMessenger, notificationWriter, webhooks, agents, log, cdcPipe.sessionChanges())
 	// Wire the controller-facing session service over the same store + LCM, the
 	// selected runtime, routed git/scratch workspaces, the per-session agent
 	// resolver (AO_AGENT validated here for compatibility), and the agent
@@ -466,7 +465,6 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		ResolveNotification: notificationWriter.Resolve,
 		RepliesNotify:       settingsSvc.NotificationsRevampEnabled,
 		V2Orchestrator:      orchestratorAlerts.v2,
-		TurnsDispatched:     lcStack.LCM.ChatTurnsDispatched,
 		Store:               store,
 		Sessions:            store,
 		Renders:             attachmentstore.New(cfg.DataDir),
@@ -708,7 +706,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		}
 		return errors.Errorf("reviewer resolver: %w", err)
 	}
-	sessionSvc, reviewSvc, wiredSessMgr, err := startSession(ctx, cfg, runtimeAdapter, store, lcStack.LCM, lcStack.ArtifactVersions, messenger, nil, notificationWriter, agents, agentSvc, managedPreview, browserLifecycle, browserAuthority, chatLauncher{svc: chatSvc, persistentHostReconcileDone: persistentHostsReconciled}, reviewerChatsRecovered, settingsSvc, tracker, codexOperationGate, reviewers, reviewRefresher, log)
+	sessionSvc, reviewSvc, wiredSessMgr, err := startSession(ctx, cfg, runtimeAdapter, store, lcStack.LCM, lcStack.ArtifactVersions, messenger, notificationWriter, agents, agentSvc, managedPreview, browserLifecycle, browserAuthority, chatLauncher{svc: chatSvc, persistentHostReconcileDone: persistentHostsReconciled}, reviewerChatsRecovered, settingsSvc, tracker, codexOperationGate, reviewers, reviewRefresher, log)
 	if err != nil {
 		stop()
 		lcStack.Stop()
@@ -1138,7 +1136,6 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	sessMgr.SetVersionRefreshPolicy(func() sessionmanager.VersionRefreshPolicy {
 		return versionRefreshPolicy(ctx, cfg, settingsSvc)
 	})
-	chatSvc.SetVersionSwitchObserver(sessMgr.ObserveChatVersionSwitch)
 	systemInstall.SetOnSucceeded(func(target systeminstall.Target) {
 		if target == systeminstall.TargetCuaDriver {
 			computerUse.InvalidateProbeCache()
@@ -1338,7 +1335,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 			wired.SetUsageFlusher(usagePipeline)
 		}
 	}
-	lcStack.scmDone = startSCMObserver(ctx, store, lcStack.LCM, sessionSvc, cfg.GitLab, reviewRefresher, nil, prWatchWiring{
+	lcStack.scmDone = startSCMObserver(ctx, store, lcStack.LCM, sessionSvc, cfg.GitLab, reviewRefresher, prWatchWiring{
 		allowed: cfg.PRWatch,
 		enabled: func(ctx context.Context) bool {
 			return settingsSvc.OrchestratorMode(ctx).WithDefault() == domain.OrchestratorModeV2
@@ -1411,7 +1408,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	if cfg.BackgroundAgentProbes {
 		agentSvc.WarmCodexAccounts()
 	}
-	automationSvc, automationDone := startAutomations(ctx, store, sessionSvc, sessMgr, nil, log)
+	automationSvc, automationDone := startAutomations(ctx, store, sessionSvc, sessMgr, log)
 	lcStack.automationDone = automationDone
 	autoReview := autoreview.New(store, reviewSvc, autoreview.Config{Logger: log})
 	lcStack.autoReviewDone = autoReview.Start(ctx)
@@ -1534,7 +1531,6 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		Awake:              awakeSvc,
 		Projects:           projectSvc,
 		ArtifactVersions:   lcStack.ArtifactVersions,
-		ShareLinks:         sessionSvc.ShareLinks(),
 		HostID:             hostIdentity.HostID,
 		Endpoints:          bs,
 		HostUpdate:         hostupdate.New(appVersion, cfg.DataDir, browserBroker),
@@ -1697,7 +1693,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 
 	// Late-bind: the LAN listener shares the exact loopback router instance so
 	// the LAN surface and loopback surface never drift apart.
-	lan := httpd.NewMobileLAN(srv.Handler(), hostIdentity.HostID, mobilebridge.DefaultPort, log, nil)
+	lan := httpd.NewMobileLAN(srv.Handler(), hostIdentity.HostID, mobilebridge.DefaultPort, log)
 	lan.SetLender(lender)
 	lan.UseDeviceCredentials(accessDevices, pairingCodes)
 	lan.UseAgentTokens(agentTokens)

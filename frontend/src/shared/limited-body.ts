@@ -1,4 +1,4 @@
-import { AoError } from "../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../packages/shared/ao-error";
 
 /** The most an artifact read into memory to attach may be: the control plane's own artifact limit. */
 export const MAX_READ_ARTIFACT_BYTES = 100 * 1024 * 1024;

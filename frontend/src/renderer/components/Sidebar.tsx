@@ -26,7 +26,6 @@ import {
 	Layers,
 	Package,
 	Gauge,
-	LogIn,
 	LogOut,
 	MoreVertical,
 	PanelLeft,
@@ -40,7 +39,6 @@ import {
 	TriangleAlert,
 	ArrowLeft,
 	Monitor,
-	MessagesSquare,
 } from "@/components/app-icons";
 import {
 	createContext,
@@ -74,7 +72,6 @@ import {
 	sessionIsActive,
 	resolveNextNavigationAfterSessionKill,
 	workerSessions,
-	CLOUD_PROJECT_KIND,
 	ownScratchpadWorkspaces,
 	STANDALONE_PROJECT_KIND,
 	STANDALONE_WORKSPACE_ID,
@@ -93,22 +90,17 @@ import { isArchivedSession } from "../lib/standalone-archive";
 import { apiErrorCode, hasTrustedApiBaseUrl } from "../lib/api-client";
 import { useEdgeFade } from "../hooks/useEdgeFade";
 import { canResumeAgent, resumeAgentOnOpen, useCanResumeAgent } from "../hooks/useCanResumeAgent";
-import { cloudSessionsQueryKey, sameActivityIgnoringClock, useRemoteWorkspaces, useWorkspaceQuery, workspaceQueryKey, workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
-import { useCloudOffering } from "../hooks/useCloudOffering";
+import { sameActivityIgnoringClock, useRemoteWorkspaces, useWorkspaceQuery, workspaceQueryKey, workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
 import { useMoveProject, useMoveTargets } from "../hooks/useMoveSession";
 import type { MoveTarget } from "../lib/move-runner";
-import { useUnreadCommentThreads } from "../hooks/useCommentThreads";
 import { conversationQueryKey, conversationQueryOptions, refreshLocalConversationOnce, refreshRemoteConversationOnce } from "../hooks/useConversation";
 import { prefetchSessionCard } from "../lib/prefetch-session-card";
 import { usePinSession, useUnpinSession } from "../hooks/usePinSession";
-import { spawnCloudOrchestrator } from "../lib/cloud-orchestrator";
 import { resumeOrchestrator, spawnOrchestrator } from "../lib/spawn-orchestrator";
 import { formatTimeCompact, formatTimeTerse } from "../lib/format-time";
 import { useTerminateSession } from "../hooks/useTerminateSession";
 import { useResizable } from "../hooks/useResizable";
 import { useLatestCallback, useStableArray } from "../hooks/useStable";
-import { useCloudLocalAuth } from "../hooks/useCloudLocalAuth";
-import { useLocalSignInDialogStore } from "../stores/local-signin-dialog-store";
 import { useShellMaybe } from "../lib/shell-context";
 import { useUpdateStatus } from "../hooks/useUpdateStatus";
 import { MAX_SESSION_DISPLAY_NAME_LEN, useSessionRename } from "../hooks/useSessionRename";
@@ -149,8 +141,6 @@ import { Button } from "./ui/button";
 import { Pressable } from "./ui/pressable";
 import { menuFocusReturnTarget } from "./ui/menu-focus";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
-import { SharedProjectMark } from "./teams/SharedProjectMark";
-import { CloudMark } from "./CloudMark";
 import { ProjectIcon } from "./ProjectIcon";
 import { OrchestratorIcon } from "./icons";
 import { OrchestratorReplyIcon, orchestratorReplyLabel, ReplyBadge } from "./OrchestratorReplyIcon";
@@ -165,7 +155,6 @@ import { FOOTER_RAIL_BUTTON_CLASS, SidebarUpdateRail, SidebarUpdateRow } from ".
 import { SettingsSaveStatus, useSettingsPage, type SettingsSearchResult } from "./SettingsDialog";
 import { Input } from "./ui/input";
 import { useUiStore } from "../stores/ui-store";
-import { canLeaveSharedProject, useLeaveShareSupported } from "../lib/leave-share";
 import { useSidebarOrderStore } from "../stores/sidebar-order-store";
 import { useSessionImportStore } from "../stores/session-import-store";
 import { isSessionUnread, sessionReadKey, useSessionReadStore, useSessionUnread } from "../stores/session-read-store";
@@ -174,7 +163,6 @@ import { isUrgentMarker, useSidebarGroup } from "../hooks/useSidebarGroup";
 import { applyOrder, isPinnedWorker, pinnedFirst, splitGroupOrder } from "../lib/sidebar-order";
 import { useKeybindingsStore } from "../stores/keybindings-store";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { AccountAvatar, CloudAccountMenuHeader, useCloudAccountUser } from "./CloudAccount";
 import { SessionArchiveDialog, type SessionArchiveChoice } from "./SessionArchiveDialog";
 import { CreateProjectFlow, type CloneProjectInput, type CreateProjectInput } from "./CreateProjectFlow";
 import { ResizeHandle } from "./ResizeHandle";
@@ -185,7 +173,6 @@ import { useNewOrchestratorEntry } from "./projectbots/NewOrchestratorOnboarding
 import { ProjectOrchestratorsRail, useOpenProjectBotView, useProjectBotViewActive, useProjectOrchestratorBot } from "./projectbots/ProjectBotsSidebar";
 import { useOrchestratorMode } from "../hooks/useOrchestratorMode";
 import { isLinuxPlatform, isMacPlatform } from "../lib/platform";
-import { useCloudSession } from "../lib/cloud-session";
 import type { RemoteHost } from "../hooks/useRemoteHosts";
 import { sessionNavigateTarget } from "../lib/navigate-to-session";
 import { isNewChatLocation, isNewChatPathname, openNewTask } from "../lib/open-new-task";
@@ -573,7 +560,7 @@ type SidebarProps = {
 	 * Removes the project optimistically; the shell owns feedback and rollback.
 	 * `cloud` tells a local project from a cloud project with the same id.
 	 */
-	onRemoveProject: (projectId: string, cloud: boolean) => void;
+	onRemoveProject: (projectId: string) => void;
 	/** Fixed shell chrome that also consumes the live sidebar width. */
 	resizeAuxiliaryTargetRef?: RefObject<HTMLElement | null>;
 };
@@ -595,13 +582,12 @@ function useSelection() {
 	const goHome = useCallback(() => void navigate({ to: "/" }), [navigate]);
 	const goAutomations = useCallback(() => void navigate({ to: "/automations" }), [navigate]);
 	const goArtifacts = useCallback(() => void navigate({ to: "/artifacts" }), [navigate]);
-	const goThreads = useCallback(() => void navigate({ to: "/threads" }), [navigate]);
 	const goUsage = useCallback(() => void navigate({ to: "/usage" }), [navigate]);
 	const goStandaloneBoard = useCallback(() => void navigate({ to: "/sessions" }), [navigate]);
 	const goGlobalSettings = useCallback(() => openGlobalSettings(), [openGlobalSettings]);
 	// Asking to connect a phone is the consent to turn Connect Mobile on, so the code starts preparing at once.
 	const goConnectMobile = useCallback(() => openGlobalSettings("mobile", { startPairing: true }), [openGlobalSettings]);
-	const goSettings = useCallback((projectId: string, cloudOrgId?: string) => openProjectSettings(projectId, { cloudOrgId }), [openProjectSettings]);
+	const goSettings = useCallback((projectId: string) => openProjectSettings(projectId, { }), [openProjectSettings]);
 	const goProject = useCallback(
 		(projectId: string) => void navigate({ to: "/projects/$projectId", params: { projectId } }),
 		[navigate],
@@ -623,7 +609,6 @@ function useSelection() {
 		isHome: pathname === "/",
 		isAutomations: pathname === "/automations",
 		isArtifacts: pathname === "/artifacts",
-		isThreads: pathname === "/threads",
 		isUsage: pathname === "/usage",
 		activeRemoteHostId: params.hostId,
 		activeRemoteProjectId: params.hostId ? params.projectId : undefined,
@@ -633,7 +618,6 @@ function useSelection() {
 		goHome,
 		goAutomations,
 		goArtifacts,
-		goThreads,
 		goUsage,
 		goStandaloneBoard,
 		// Settings is a modal — open it in place so the current page (session
@@ -643,7 +627,7 @@ function useSelection() {
 		goSettings,
 		goProject,
 		goSession,
-	}), [goArtifacts, goAutomations, goThreads, goUsage, goConnectMobile, goGlobalSettings, goHome, goProject, goSession, goSettings, goStandaloneBoard, params.hostId, params.projectId, params.sessionId, pathname]);
+	}), [goArtifacts, goAutomations, goUsage, goConnectMobile, goGlobalSettings, goHome, goProject, goSession, goSettings, goStandaloneBoard, params.hostId, params.projectId, params.sessionId, pathname]);
 }
 
 // The sidebar's resize line traces the center panel's left border, wherever its inset puts it.
@@ -762,15 +746,12 @@ export const Sidebar = memo(function Sidebar({
 	const daemonStatus = useShellMaybe()?.daemonStatus ?? null;
 	const settingsPage = useSettingsPage();
 	const setCommandPaletteOpen = useUiStore((s) => s.setCommandPaletteOpen);
-	// Cloud projects count only while the control plane keeps artifacts, as on the Artifacts page.
-	const cloudArtifacts = useCloudOffering().artifacts;
 	// Kept artifacts are listed there too.
 	const kept = useKeptArtifacts().data;
 	// The Threads item and its unread count, once the control plane has the threads view.
-	const threads = useUnreadCommentThreads();
 	const artifactTotal = useMemo(
-		() => artifactCount(withKeptArtifacts(groupArtifactsByProject(cloudArtifacts ? workspaces : workspaces.filter((workspace) => workspace.kind !== "cloud")), kept, workspaces, "")),
-		[cloudArtifacts, workspaces, kept],
+		() => artifactCount(withKeptArtifacts(groupArtifactsByProject(workspaces), kept, workspaces, "")),
+		[ workspaces, kept],
 	);
 	const existingProjectPaths = useMemo(
 		() => workspaces
@@ -1365,20 +1346,6 @@ export const Sidebar = memo(function Sidebar({
 						/>
 					</SidebarMenuItem>
 					{/* The comment threads the person is in, once the control plane has the view. */}
-					{threads.supported ? (
-						<SidebarMenuItem>
-							<SidebarTopNavRow
-								active={selection.isThreads}
-								icon={<MessagesSquare aria-hidden="true" />}
-								label={t("threads.title")}
-								onClick={selection.goThreads}
-								tooltip={t("threads.title")}
-								trailing={threads.count > 0 ? String(threads.count) : undefined}
-								trailingLabel={threads.count > 0 ? t("threads.unreadCount", { count: threads.count }) : undefined}
-								trailingTone="unread"
-							/>
-						</SidebarMenuItem>
-					) : null}
 				</SidebarMenu>
 				{/* At the collapsed rail the project list is hidden, so in V2 each
 				    orchestrator stays reachable here as its face. Bounded and
@@ -1585,8 +1552,6 @@ export const Sidebar = memo(function Sidebar({
 							status={updateStatus}
 							tabIndex={isCollapsed ? 0 : -1}
 						/>
-						<CloudSignInRailButton tabIndex={isCollapsed ? 0 : -1} />
-						<CloudAccountRailButton tabIndex={isCollapsed ? 0 : -1} />
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<Pressable
@@ -1707,7 +1672,7 @@ type ProjectItemProps = {
 	selection: Selection;
 	consumeDragClick: (id: string) => boolean;
 	onToggle: (projectId: string) => void;
-	onRemoveProject: (projectId: string, cloud: boolean) => void;
+	onRemoveProject: (projectId: string) => void;
 	onProjectDragStart: (event: ReactDragEvent<HTMLElement>, projectId: string) => void;
 	onProjectDragEnd: () => void;
 	onProjectDragOver: (event: ReactDragEvent<HTMLElement>, overId: string) => void;
@@ -1969,7 +1934,7 @@ const ProjectItem = memo(function ProjectItem({
 		}
 		if (orchestrator) {
 			// Mirrors useProjectOrchestratorAction; both launchers must stay in step.
-			if (canResumeOrchestrator && workspace.kind !== "cloud") {
+			if (canResumeOrchestrator) {
 				setIsSpawning(true);
 				try {
 					// Start the resume, then open the chat while it runs; its
@@ -1996,21 +1961,6 @@ const ProjectItem = memo(function ProjectItem({
 		}
 		// A guest cannot start an orchestrator in someone else's project.
 		if (workspace.shared) return;
-		// A cloud project has no local orchestrator-agent config. Spawn the
-		// orchestrator as a cloud session in its own sandbox instead.
-		if (workspace.kind === "cloud") {
-			setIsSpawning(true);
-			try {
-				const sessionId = await spawnCloudOrchestrator(queryClient, workspace.id);
-				await queryClient.invalidateQueries({ queryKey: cloudSessionsQueryKey });
-				goOrchestrator(sessionId);
-			} catch (err) {
-				console.error("Failed to spawn cloud orchestrator:", err);
-			} finally {
-				setIsSpawning(false);
-			}
-			return;
-		}
 		setIsSpawning(true);
 		try {
 			// A project that lost its orchestrator agent starts on the ranked
@@ -2088,11 +2038,7 @@ const ProjectItem = memo(function ProjectItem({
 
 
 	const removeProject = () => setConfirmOpen(true);
-	const isCloudProject = !workspace.hostId && workspace.kind === CLOUD_PROJECT_KIND;
-	// A project another organization shared as a whole can be left; sessions
-	// shared on their own are left one at a time from their own menus.
-	const leaveSupported = useLeaveShareSupported();
-	const leaveOrgId = canLeaveSharedProject(workspace.shared) && leaveSupported ? workspace.cloudOrgId : undefined;
+	const leaveOrgId = undefined;
 	const copyToClipboard = useCopyToClipboard();
 	// Pins are a local list preference; remote host rows and the Scratchpad
 	// have their own sections and are not pinnable.
@@ -2205,7 +2151,7 @@ const ProjectItem = memo(function ProjectItem({
 						id: "settings",
 						icon: <Settings aria-hidden="true" />,
 						label: v2Bot ? t("shell.orchestratorSettings") : t("shell.projectSettings"),
-						onSelect: () => selection.goSettings(workspace.id, workspace.cloudOrgId),
+						onSelect: () => selection.goSettings(workspace.id),
 						accelerator: "s",
 					},
 					// A project shared from another organization is its organization's to delete.
@@ -2214,7 +2160,7 @@ const ProjectItem = memo(function ProjectItem({
 						id: "remove",
 						icon: <Trash2 aria-hidden="true" />,
 						// A Cloud project is deleted for good; a local one only leaves the sidebar.
-						label: isCloudProject ? t("shell.deleteCloudProjectTitle") : v2Bot ? t("shell.removeOrchestratorTitle") : t("shell.removeProjectTitle"),
+						label: v2Bot ? t("shell.removeOrchestratorTitle") : t("shell.removeProjectTitle"),
 						destructive: true,
 						onSelect: removeProject,
 					}]),
@@ -2240,7 +2186,7 @@ const ProjectItem = memo(function ProjectItem({
 	// and the shell reports the outcome with a toast.
 	const handleConfirmRemove = () => {
 		setConfirmOpen(false);
-		onRemoveProject(workspace.id, workspace.kind === CLOUD_PROJECT_KIND);
+		onRemoveProject(workspace.id);
 	};
 
 	const showPinAction = isPinned;
@@ -2386,7 +2332,7 @@ const ProjectItem = memo(function ProjectItem({
 									>
 										{v2Bot ? v2Bot.name : workspace.name}
 									</span>
-									{workspace.shared ? <SharedProjectMark share={workspace.shared} /> : null}
+									{workspace.shared ? null : null}
 									{/* The host badge shrinks and truncates in narrow sidebars so it never
 									    runs under the row actions; half the row stays for the name. */}
 									{hostLabel && (
@@ -2396,9 +2342,6 @@ const ProjectItem = memo(function ProjectItem({
 										>
 											<span className="truncate">{hostLabel}</span>
 										</Badge>
-									)}
-									{workspace.kind === "cloud" && (
-										<CloudMark className="sidebar-expanded-chrome relative z-[1] translate-y-px group-data-[collapsible=icon]:hidden" />
 									)}
 								</SidebarMenuButton>
 								{/* Folder disclosure toggle: sibling of the nav button, absolutely positioned over
@@ -2617,16 +2560,14 @@ const ProjectItem = memo(function ProjectItem({
 					<ConfirmDialog
 						open={confirmOpen}
 						onOpenChange={setConfirmOpen}
-						title={isCloudProject ? t("shell.deleteCloudProjectTitle") : v2Bot ? t("shell.removeOrchestratorTitle") : t("shell.removeProjectTitle")}
+						title={v2Bot ? t("shell.removeOrchestratorTitle") : t("shell.removeProjectTitle")}
 						description={
 							<>
 								<p className="text-sm font-medium text-foreground">
-									{isCloudProject
-										? t("shell.deleteCloudProjectLead", { name: workspace.name })
-										: t("shell.removeProjectLead", { name: workspace.name })}
+									{t("shell.removeProjectLead", { name: workspace.name })}
 								</p>
 								{/* The lead already says a Cloud project is deleted for good. */}
-								{isCloudProject ? null : <p className="mt-1 text-xs text-muted-foreground">{t("shell.removeProjectBody")}</p>}
+								{<p className="mt-1 text-xs text-muted-foreground">{t("shell.removeProjectBody")}</p>}
 								{openPullRequestCount > 0 ? (
 									<p className="mt-2 text-xs font-medium text-error">
 										{t(v2Bot ? "shell.removeOrchestratorOpenPrWarning" : "shell.removeProjectOpenPrWarning", { count: openPullRequestCount })}
@@ -2634,7 +2575,7 @@ const ProjectItem = memo(function ProjectItem({
 								) : null}
 							</>
 						}
-						confirmLabel={isCloudProject ? t("shell.deleteCloudProjectConfirm") : t("shell.remove")}
+						confirmLabel={t("shell.remove")}
 						destructive
 						onConfirm={handleConfirmRemove}
 					/>
@@ -2826,19 +2767,15 @@ function ScratchpadSection({
 	);
 	// A Cloud standalone agent opens on its own project's route, a local one on
 	// the scratchpad's.
-	const scratchpadRouteOf = (sessionId: string) => {
-		const session = workspace.sessions.find((candidate) => candidate.id === sessionId);
-		return session?.cloud ? session.workspaceId : STANDALONE_WORKSPACE_ID;
-	};
 	const openSession = useLatestCallback((sessionId: string) => {
-		selection.goSession(scratchpadRouteOf(sessionId), sessionId);
+		selection.goSession(STANDALONE_WORKSPACE_ID, sessionId);
 	});
 	const handleSessionKilled = useLatestCallback((killedSession: WorkspaceSession) => {
 		if (selection.activeSessionId !== killedSession.id) return;
 		const nextRoute = resolveNextNavigationAfterSessionKill(workspace, killedSession.id, sessions);
 		// An ad hoc agent has no project board to fall back to.
 		if (nextRoute.target === "session") {
-			selection.goSession(scratchpadRouteOf(nextRoute.sessionId), nextRoute.sessionId);
+			selection.goSession(STANDALONE_WORKSPACE_ID, nextRoute.sessionId);
 		} else {
 			selection.goHome();
 		}
@@ -2934,7 +2871,6 @@ function ScratchpadSection({
 						sessionIds={listedSessionIds}
 						activeSessionId={selection.activeSessionId}
 						indented={false}
-						cloudBadge
 						onReorder={commitSessionOrder}
 						onKilled={handleSessionKilled}
 						onOpen={openSession}
@@ -2978,14 +2914,12 @@ const SortableSessionRow = memo(function SortableSessionRow({
 	stack,
 	isListDraggingRef,
 	dropTransitionDisabled,
-	cloud,
 	onKilled,
 	onOpen,
 }: {
 	session: WorkspaceSession;
 	active: boolean;
 	consumeDragClick: (id: string) => boolean;
-	cloud?: boolean;
 	indented?: boolean;
 	tree?: boolean;
 	stack?: SidebarStackPlacement;
@@ -3029,7 +2963,6 @@ const SortableSessionRow = memo(function SortableSessionRow({
 			<SessionRow
 				session={session}
 				active={active}
-				cloud={cloud}
 				indented={indented}
 				tree={tree}
 				insideSortableItem
@@ -3086,7 +3019,6 @@ function SessionReorderList({
 	activeSessionId,
 	indented = true,
 	tree = false,
-	cloudBadge = false,
 	stackPlacement,
 	onReorder,
 	onKilled,
@@ -3101,8 +3033,6 @@ function SessionReorderList({
 	indented?: boolean;
 	/** Draw the project tree rail into each row (a project's own session list). */
 	tree?: boolean;
-	/** Badge Cloud sessions, in a list (the Scratchpad) that mixes them with local ones. */
-	cloudBadge?: boolean;
 	stackPlacement?: ReadonlyMap<string, SidebarStackPlacement>;
 	onReorder: (next: string[] | null) => void;
 	onKilled?: (session: WorkspaceSession) => void;
@@ -3180,7 +3110,6 @@ function SessionReorderList({
 							session={session}
 							active={activeSessionId === session.id}
 							consumeDragClick={dragClickGuard.consumeClick}
-							cloud={cloudBadge && Boolean(session.cloud)}
 							indented={indented}
 							tree={tree}
 							stack={stackPlacement?.get(session.id)}
@@ -3210,7 +3139,6 @@ const SessionRow = memo(function SessionRow({
 	session,
 	active,
 	hostLabel,
-	cloud = false,
 	indented = true,
 	tree = false,
 	insideSortableItem = false,
@@ -3223,8 +3151,6 @@ const SessionRow = memo(function SessionRow({
 	session: WorkspaceSession;
 	active: boolean;
 	hostLabel?: string;
-	/** Mark the row as a Cloud session, in a list (the Scratchpad) that mixes them with local ones. */
-	cloud?: boolean;
 	indented?: boolean;
 	/** A project tree row: the rail sits in its indent and the pill starts after the arm. */
 	tree?: boolean;
@@ -3281,7 +3207,7 @@ const SessionRow = memo(function SessionRow({
 	const hoverTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 	const marqueeTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 	// A remote chat prefetches its page too; only a local agent can be woken from here.
-	const canPreload = !session.cloud && !active && !isDragging;
+	const canPreload = !active && !isDragging;
 	const canPrefetchChat = session.mode === "chat" && canPreload;
 	const canPrefetch = canPrefetchChat && !session.hostId;
 	useEffect(() => () => clearTimeout(hoverTimerRef.current), [canPrefetch]);
@@ -3331,7 +3257,7 @@ const SessionRow = memo(function SessionRow({
 			});
 	};
 	// A session shared from another organization is the sharer's to name.
-	const renamable = !session.cloud?.shared;
+	const renamable = true;
 	const beginRename = useCallback(() => {
 		if (!renamable) return;
 		// The editor replaces the row, unmounting a context menu that is still
@@ -3431,7 +3357,7 @@ const SessionRow = memo(function SessionRow({
 					aria-current={active ? "page" : undefined}
 					data-testid={session.hostId ? "remote-session-row" : undefined}
 					aria-keyshortcuts="F2"
-					aria-label={t("shell.openSession", { title: [session.title, stackLabel, hostLabel, cloud ? t("shell.cloudProjectBadge") : undefined].filter(Boolean).join(" · ") })}
+					aria-label={t("shell.openSession", { title: [session.title, stackLabel, hostLabel, undefined].filter(Boolean).join(" · ") })}
 					className={cn(
 						"flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg py-0 text-left text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring",
 						// In the tree the pill starts after the arm, so the dot keeps the
@@ -3442,7 +3368,6 @@ const SessionRow = memo(function SessionRow({
 						// pin/unpin buttons, so they never sit on the text. A shared row
 						// shows neither and keeps its padding.
 						!isDragging &&
-							!session.cloud?.shared &&
 							"group-hover/session-row:pr-sidebar-project-actions focus-visible-in-session-row:pr-sidebar-project-actions",
 						isDragging && "!cursor-grabbing",
 					)}
@@ -3451,7 +3376,7 @@ const SessionRow = memo(function SessionRow({
 						// A press comes before the click, so even a quick one opens on a card already read.
 						prefetchConversation();
 						// Pulled out past the sidebar's side, a local session goes onto a chat as its chip.
-						if (!session.hostId && !session.cloud) liftSidebarSession(event, session);
+						if (!session.hostId) liftSidebarSession(event, session);
 					}}
 					onMouseEnter={() => {
 						if (!canPreload || isListDraggingRef?.current) return;
@@ -3518,7 +3443,6 @@ const SessionRow = memo(function SessionRow({
 						</span>
 						{stack?.base ? <span className="flex shrink-0 text-muted-foreground" title={t("shell.stackBase")}><Layers aria-hidden="true" className="size-icon-xs" /></span> : null}
 						{hostLabel ? <Badge variant="outline" className="h-4 min-w-0 max-w-1/2 shrink justify-start px-1.5 text-caption"><span className="truncate">{hostLabel}</span></Badge> : null}
-						{cloud ? <CloudMark /> : null}
 					</span>
 				</Pressable>
 			</div>
@@ -3582,7 +3506,7 @@ const SessionRow = memo(function SessionRow({
 			{contextMenuOpen ? (
 				<ContextMenuContent className="w-48">
 					{/* Archiving is the owner workspace's; a guest's archive would always be refused. */}
-					<SessionContextMenuItems onArchive={session.cloud?.shared ? undefined : () => setArchiveOpen(true)} onRename={beginRename} session={session} />
+					<SessionContextMenuItems onArchive={() => setArchiveOpen(true)} onRename={beginRename} session={session} />
 				</ContextMenuContent>
 			) : null}
 		</ContextMenu>
@@ -3639,7 +3563,7 @@ const SessionActions = memo(function SessionActions({
 	};
 
 	const pinned = session.isPinned === true;
-	const pinButton = session.cloud?.shared ? null : (
+	const pinButton = (
 		<Button
 			size="icon-xs"
 			variant="quiet"
@@ -3674,8 +3598,7 @@ const SessionActions = memo(function SessionActions({
 			>
 				{pinned ? null : pinButton}
 				{/* Archiving is the owner workspace's; a guest's archive would always be refused. */}
-				{session.cloud?.shared ? null : (
-					<SessionArchiveDialog
+				{<SessionArchiveDialog
 						onConfirm={confirmArchive}
 						onOpenChange={onArchiveOpenChange}
 						open={archiveOpen}
@@ -3700,8 +3623,7 @@ const SessionActions = memo(function SessionActions({
 								<TooltipContent side="top" shortcut={active ? "archive-session" : undefined}>{t("shell.archiveSession")}</TooltipContent>
 							</Tooltip>
 						}
-					/>
-				)}
+					/>}
 				{/* A pinned row keeps its pin in the last slot, where its resting
 				    mark sits, so hovering adds archive beside it without moving it. */}
 				{pinned ? pinButton : null}
@@ -3727,64 +3649,6 @@ function SessionPinMark() {
 	);
 }
 
-// AO account sign-in is shared by Cloud execution and remote hosts.
-function CloudSignInRow({ tabIndex }: { tabIndex: number }) {
-	const { t } = useTranslation();
-	const { configured, status, signIn } = useCloudSession();
-	// Dev + loopback CP: open the local email/password dialog instead of WorkOS.
-	const { available: localAuthAvailable } = useCloudLocalAuth();
-	const openLocalSignIn = useLocalSignInDialogStore((s) => s.openDialog);
-	const onSignIn = () => (localAuthAvailable ? openLocalSignIn() : signIn());
-	if (!configured || status !== "unauthenticated") return null;
-
-	return (
-		<Pressable
-			aria-label={t("shell.signIn")}
-			className={FOOTER_NAV_BUTTON_CLASS}
-			onClick={onSignIn}
-			tabIndex={tabIndex}
-			type="button"
-		>
-			<NavRowHighlight />
-			<span className="relative z-[1] flex min-w-0 flex-1 items-center gap-2 [&_svg]:size-icon-sm [&_svg]:shrink-0">
-				<LogIn aria-hidden="true" />
-				<span className="truncate tracking-tight">{t("shell.signIn")}</span>
-			</span>
-		</Pressable>
-	);
-}
-
-// Icon-rail variant for the collapsed sidebar.
-function CloudSignInRailButton({ tabIndex }: { tabIndex: number }) {
-	const { t } = useTranslation();
-	const { configured, status, signIn } = useCloudSession();
-	// Dev + loopback CP: open the local email/password dialog instead of WorkOS.
-	const { available: localAuthAvailable } = useCloudLocalAuth();
-	const openLocalSignIn = useLocalSignInDialogStore((s) => s.openDialog);
-	const onSignIn = () => (localAuthAvailable ? openLocalSignIn() : signIn());
-	if (!configured || status !== "unauthenticated") return null;
-
-	return (
-		<Tooltip>
-			<TooltipTrigger asChild>
-				<Pressable
-					aria-label={t("shell.signIn")}
-					className={FOOTER_RAIL_BUTTON_CLASS}
-					onClick={onSignIn}
-					tabIndex={tabIndex}
-					type="button"
-				>
-					<NavRowHighlight />
-					<span className="relative z-[1] grid place-items-center [&_svg]:size-icon-md">
-						<LogIn aria-hidden="true" />
-					</span>
-				</Pressable>
-			</TooltipTrigger>
-			<TooltipContent side="right">{t("shell.signIn")}</TooltipContent>
-		</Tooltip>
-	);
-}
-
 /**
  * The footer's bottom row: the account on the left, then Usage, the Mobile
  * menu and Settings as icons. Without AO Cloud the left side is the labelled
@@ -3807,19 +3671,13 @@ function FooterAccountRow({
 	usageActive: boolean;
 }) {
 	const { t } = useTranslation();
-	const { configured } = useCloudSession();
 
 	return (
 		<div className={FOOTER_BOTTOM_ROW_CLASS}>
 			{/* Held at the Sign in row's 36px, so signing in, loading and the 30px
 			    avatar all keep the row (and the sidebar above it) still. */}
 			<div className="flex h-9 min-w-0 flex-1 items-center">
-				{configured ? (
-					<>
-						<CloudSignInRow tabIndex={tabIndex} />
-						<CloudAccountRow tabIndex={tabIndex} />
-					</>
-				) : (
+				{(
 					<Pressable
 						data-sidebar-settings="true"
 						aria-label={t("shell.settings")}
@@ -3858,26 +3716,6 @@ function FooterAccountRow({
 			</Tooltip>
 			<FooterMobileMenu onConnectMobile={onConnectMobile} tabIndex={tabIndex} />
 			{notifications}
-			{configured ? (
-				<Tooltip>
-					<TooltipTrigger asChild>
-						<Button
-							data-sidebar-settings="true"
-							aria-label={t("shell.settings")}
-							onClick={onOpenSettings}
-							tabIndex={tabIndex}
-							className={FOOTER_ICON_BUTTON_SIZE}
-							size="none"
-							variant="quiet"
-						>
-							<span className="relative z-[1] grid place-items-center">
-								<Settings aria-hidden="true" />
-							</span>
-						</Button>
-					</TooltipTrigger>
-					<TooltipContent shortcut="open-settings">{t("shell.settings")}</TooltipContent>
-				</Tooltip>
-			) : null}
 		</div>
 	);
 }
@@ -3955,132 +3793,6 @@ function FooterMobileMenu({ onConnectMobile, tabIndex }: { onConnectMobile: () =
 				<DropdownMenuSeparator />
 				<AwakeMenuItem stay={stay} />
 			</DropdownMenuContent>
-		</DropdownMenu>
-	);
-}
-
-/**
- * The signed-in account's menu; shared by the footer row and the icon rail.
- * The header (picture, first name, plan) opens the Profile page.
- */
-function CloudAccountMenuContent({ side, onSignOut }: { side: "top" | "right"; onSignOut: () => void }) {
-	const { t } = useTranslation();
-	return (
-		<DropdownMenuContent side={side} align={side === "top" ? "start" : "end"} sideOffset={8} collisionPadding={8} className="w-56">
-			<CloudAccountMenuHeader />
-			<DropdownMenuSeparator />
-			<DropdownMenuItem onSelect={onSignOut} variant="destructive">
-				<LogOut aria-hidden="true" />
-				{t("shell.signOut")}
-			</DropdownMenuItem>
-		</DropdownMenuContent>
-	);
-}
-
-/**
- * Sign out of Orchestrator Cloud after a confirmation, as logging out of an
- * agent asks first. The dialog sits in the account menu's root, not its
- * content: the content unmounts as soon as the menu closes.
- */
-function useConfirmedCloudSignOut() {
-	const { t } = useTranslation();
-	const { signOut } = useCloudSession();
-	const [open, setOpen] = useState(false);
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	const confirm = () => {
-		setBusy(true);
-		setError(null);
-		void signOut()
-			.then(() => setOpen(false), (failure: unknown) => setError(failure instanceof Error ? failure.message : String(failure)))
-			.finally(() => setBusy(false));
-	};
-	const dialog = (
-		<ConfirmDialog
-			open={open}
-			title={t("shell.signOutConfirmTitle")}
-			description={t("shell.signOutConfirmDescription")}
-			confirmLabel={t("shell.signOut")}
-			destructive
-			busy={busy}
-			error={error}
-			onConfirm={confirm}
-			onOpenChange={(next) => {
-				setOpen(next);
-				if (!next) setError(null);
-			}}
-		/>
-	);
-	return { requestSignOut: () => setOpen(true), signOutDialog: dialog };
-}
-
-// CloudAccountRow: the avatar alone for an existing cloud session (the
-// signed-in state), opening the account menu. The name, email and plan live in
-// the menu header, so the footer row never truncates a name.
-// The sign-in entry point is CloudSignInRow.
-function CloudAccountRow({ tabIndex }: { tabIndex: number }) {
-	const { t } = useTranslation();
-	const { configured, session, status } = useCloudSession();
-	const { requestSignOut, signOutDialog } = useConfirmedCloudSignOut();
-	const user = useCloudAccountUser();
-	if (!configured || status !== "authenticated") return null;
-	const email = session?.user.email;
-
-	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger asChild>
-				<Button
-					aria-label={t("shell.signedInAs", {
-						email: email ?? "Orchestrator Cloud",
-					})}
-					// Centres the avatar under the nav and project row icons.
-					className={cn(FOOTER_ICON_BUTTON_SIZE, "ml-[3px]")}
-					size="none"
-					tabIndex={tabIndex}
-					variant="quiet"
-				>
-					<AccountAvatar size="sm" user={user} />
-				</Button>
-			</DropdownMenuTrigger>
-			<CloudAccountMenuContent side="top" onSignOut={requestSignOut} />
-			{signOutDialog}
-		</DropdownMenu>
-	);
-}
-
-// Icon-rail variant for collapsed sidebar.
-function CloudAccountRailButton({ tabIndex }: { tabIndex: number }) {
-	const { t } = useTranslation();
-	const { configured, session, status } = useCloudSession();
-	const { requestSignOut, signOutDialog } = useConfirmedCloudSignOut();
-	const user = useCloudAccountUser();
-	if (!configured || status !== "authenticated") return null;
-	const label = t("shell.signedInAs", {
-		email: session?.user.email ?? "Orchestrator Cloud",
-	});
-
-	return (
-		<DropdownMenu>
-			<Tooltip>
-				<TooltipTrigger asChild>
-					<DropdownMenuTrigger asChild>
-						<Pressable
-							aria-label={label}
-							className={FOOTER_RAIL_BUTTON_CLASS}
-							tabIndex={tabIndex}
-							type="button"
-						>
-							<NavRowHighlight />
-							<span className="relative z-[1] grid place-items-center [&_svg]:size-icon-md">
-								<AccountAvatar user={user} />
-							</span>
-						</Pressable>
-					</DropdownMenuTrigger>
-				</TooltipTrigger>
-				<TooltipContent side="right">{label}</TooltipContent>
-			</Tooltip>
-			<CloudAccountMenuContent side="right" onSignOut={requestSignOut} />
-			{signOutDialog}
 		</DropdownMenu>
 	);
 }

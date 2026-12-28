@@ -221,8 +221,6 @@ func (m *Service) addOwned(ctx context.Context, in AddInput) (Project, error) {
 	if err := orchestratorNameTaken(activeProjects, string(id), orchestratorName); err != nil {
 		return Project{}, err
 	}
-	allProjectsBefore, countErr := m.store.CountProjectsIncludingArchived(ctx)
-	prior := priorProjects{none: countErr == nil && allProjectsBefore == 0, known: countErr == nil}
 	if strings.TrimSpace(cfg.SessionPrefix) == "" {
 		if prefix := uniqueSessionPrefix(string(id), append(slices.Clone(activeProjects), m.archivedProjects(ctx)...)); prefix != sessionPrefix(string(id)) {
 			cfg.SessionPrefix = prefix
@@ -231,9 +229,6 @@ func (m *Service) addOwned(ctx context.Context, in AddInput) (Project, error) {
 	p, err := m.createOwnedProject(ctx, in, id, name, cfg)
 	if err != nil {
 		return Project{}, err
-	}
-	if row, ok, err := m.store.GetProject(ctx, string(id)); err == nil && ok {
-		m.emitProjectAdded(ctx, row, len(activeProjects) == 0, prior)
 	}
 	return p, nil
 }

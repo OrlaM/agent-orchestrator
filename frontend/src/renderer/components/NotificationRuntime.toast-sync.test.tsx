@@ -2,24 +2,16 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
-const { setBadge, show, inbox, cloud } = vi.hoisted(() => ({
+const { setBadge, show, inbox } = vi.hoisted(() => ({
 	setBadge: vi.fn(),
 	show: vi.fn(),
 	inbox: { rows: [] as Array<Record<string, unknown>> },
-	cloud: { userId: "user-1" as string | undefined },
 }));
 
 // Reporting attention to daemons is covered by desktop-attention-reporter.test.ts.
 vi.mock("../hooks/useDesktopAttentionReporter", () => ({ useDesktopAttentionReporter: () => undefined }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn(), useParams: () => ({}) }));
 vi.mock("../lib/navigate-to-session", () => ({ useNavigateToSession: () => vi.fn() }));
-vi.mock("../hooks/useCloudNotifications", () => ({
-	useCloudNotifications: () => ({ items: [], unreadCount: 0 }),
-}));
-vi.mock("../hooks/useCloudCp", () => ({
-	useCloudCp: () => ({ userId: cloud.userId, baseUrl: "https://cloud.test", ready: false, client: {} }),
-}));
-vi.mock("../hooks/useCloudOrg", () => ({ useCloudOrg: () => ({ org: { id: "org-1" } }) }));
 vi.mock("../hooks/useRemoteNotifications", () => ({
 	useRemoteNotificationHosts: () => ({ hosts: [], totalUnreadCount: 0 }),
 	connectRemoteNotificationStreams: () => () => {},
@@ -131,30 +123,6 @@ it("takes a popup out when its notification is deleted, and every local one when
 		// Other toasts are not notifications and keep their own timers.
 		expect(useUiStore.getState().globalToasts.map((toast) => toast.dedupeKey)).toEqual(["copied"]);
 	} finally {
-		cleanup();
-	}
-});
-
-it("takes Cloud popups down, unread, when the Cloud account changes or signs out", async () => {
-	inbox.rows = [row("n7")];
-	cloud.userId = "user-1";
-	const read = vi.fn();
-	const { rerender, cleanup } = mount();
-	try {
-		await waitFor(() => expect(setBadge).toHaveBeenLastCalledWith(1));
-		act(() => {
-			showNotificationToast({ id: "cloud-notification:c1", type: "needs_input", title: "Cloud needs your input" }, undefined, read);
-			showNotificationToast({ id: "n7", type: "needs_input", title: "n7 needs your input" }, undefined);
-		});
-		expect(toastShown("cloud-notification:c1")).toBe(true);
-		cloud.userId = "user-2";
-		act(() => rerender());
-		await waitFor(() => expect(toastShown("cloud-notification:c1")).toBe(false));
-		// The next account's popups and local ones stay; nothing was read for the old account.
-		expect(toastShown("n7")).toBe(true);
-		expect(read).not.toHaveBeenCalled();
-	} finally {
-		cloud.userId = "user-1";
 		cleanup();
 	}
 });

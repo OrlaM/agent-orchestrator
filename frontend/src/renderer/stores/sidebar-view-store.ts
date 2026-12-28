@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { sessionUiKey } from "../lib/hosts";
-import { isOrchestratorSession, newestActiveOrchestrator, sessionIsActive, type WorkspaceSummary } from "../types/workspace";
+import { isOrchestratorSession, newestActiveOrchestrator, type WorkspaceSummary } from "../types/workspace";
 
 /** How the Sessions list groups its rows. */
 export type SidebarGroupBy = "none" | "projects";
@@ -89,10 +89,8 @@ export function recentOrchestratorProjectIds(
 		const key = sessionUiKey(project.id, project.hostId);
 		const orchestrators = project.sessions.filter(isOrchestratorSession);
 		const messaged = Math.max(0, ...orchestrators.map((session) => Date.parse(session.lastUserMessageAt ?? "") || 0));
-		const cloudUpdated = Math.max(0, ...orchestrators.map((session) =>
-			session.cloud && sessionIsActive(session) ? Date.parse(session.updatedAt) || 0 : 0));
 		const optimistic = activityAt?.[key] ?? 0;
-		const at = Math.max(messaged, cloudUpdated, optimistic);
+		const at = Math.max(messaged, optimistic);
 		return at > 0 ? [{ id: key, messaged: Math.max(messaged, optimistic), at }] : [];
 	});
 	// An update is not a message: it places the window only when nothing was messaged.

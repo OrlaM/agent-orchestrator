@@ -24,11 +24,9 @@ export const EFFORT_CONFIRM_MS = 8_000;
  * when the conversation has not caught up within EFFORT_CONFIRM_MS. Only the
  * newest save can drop it: an older one finishing late changes nothing.
  */
-export function useChatEffort({ snapshot, models, options, disabled, onSettings, onOption, ultracodeKey, cloud = false }: ChatTurnSettingsControlProps & {
+export function useChatEffort({ snapshot, models, options, disabled, onSettings, onOption, ultracodeKey }: ChatTurnSettingsControlProps & {
 	/** Where this conversation's Ultracode is kept on the phone, so it lasts past this screen; none keeps it in memory. */
 	ultracodeKey?: string | null;
-	/** An Orchestrator Cloud chat, which has no Ultracode, as on desktop. */
-	cloud?: boolean;
 }) {
 	const rows = useMemo(() => turnSettingsRows(snapshot, models, options), [snapshot, models, options]);
 	const row = rows.find((item) => item.kind === "select" && turnSettingTopic(item) === "effort");
@@ -40,7 +38,7 @@ export function useChatEffort({ snapshot, models, options, disabled, onSettings,
 	// as desktop has it: on at any level, on every model, it only asks for
 	// Ultracode at the start of each message. The daemon has no field for it,
 	// so it is kept per conversation on the phone.
-	const ultracodeOffered = offersUltracode(snapshot.harness, !cloud);
+	const ultracodeOffered = offersUltracode(snapshot.harness, true);
 	const [ultracodeWanted, setUltracode] = usePhoneFlag(ultracodeKey);
 	// Seen running another agent, as the chat opens or once a switch away is
 	// reported, the conversation's Ultracode is off, as desktop's is after a

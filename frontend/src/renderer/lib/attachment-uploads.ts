@@ -1,4 +1,4 @@
-import { AoError } from "../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../packages/shared/ao-error";
 import { getApiBaseUrl, daemonFetch } from "./api-client";
 import { baseUrlForHost } from "./host-clients";
 import { LOCAL_HOST, type HostId } from "./hosts";

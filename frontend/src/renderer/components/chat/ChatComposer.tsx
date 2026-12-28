@@ -1,4 +1,5 @@
-import { CloudErrorDetails } from "../CloudErrorDetails";
+import type { MentionPerson, MentionTeam } from "../../lib/composer-mentions";
+
 import { isMacPlatform } from "../../lib/platform";
 import { excerptSizeError, fitExcerptContext, LOCAL_CHAT_MESSAGE_BYTES } from "../../../shared/chat-excerpt";
 import { upgradeExcerpt } from "../../lib/chat-excerpt-snapshot";
@@ -99,7 +100,7 @@ import {
 	type ComposerTokenValue,
 	type ComposerTrigger,
 } from "./ComposerEditor";
-import { AoError } from "../../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../../packages/shared/ao-error";
 import { messageTokenScope, recordSentComposerTokens, sessionTokenScope } from "./sentComposerTokens";
 import { composerModelPicker, openComposerModelPicker } from "../../lib/composer-shortcuts";
 import { MAX_SUGGESTIONS, moveHighlight, rankFiles, withReferences, type ComposerReferenceSource, type MenuLevel, type Suggestion } from "./composerSuggest";
@@ -116,8 +117,7 @@ import {
 } from "./composerMenuTree";
 import type { ComposerArtifactSourceHandle } from "./ComposerArtifactPicker";
 import { useTranslation } from "react-i18next";
-import { MAX_MENTIONS, isPathQuery, uniqueMentions, type ComposerMention } from "../../lib/cloud-mentions";
-import type { CloudCpMentionPerson, CloudCpMentionTeam } from "../../lib/cloud-cp/types";
+import { MAX_MENTIONS, isPathQuery, uniqueMentions, type ComposerMention } from "../../lib/composer-mentions";
 import { mentionSuggestions } from "./mentionSuggestions";
 import { readDraftMentions, writeDraftMentions } from "../../lib/chat-draft-mentions";
 import {
@@ -180,7 +180,6 @@ import { ComposerChipSourcesContext } from "./ComposerChip";
 import { workspaceQueryKey } from "../../hooks/useWorkspaceQuery";
 import type { WorkspaceSummary } from "../../types/workspace";
 import { rememberSentAttachments } from "../../lib/sent-attachment-previews";
-import { isCloudAttachmentReference } from "../../lib/cloud-attachment-reference";
 import { aoBridge } from "../../lib/bridge";
 import {
 	chatDraftDialogCopy,
@@ -466,7 +465,7 @@ export type ChatComposerHandle = {
 export interface ComposerMentionSource {
 	/** Told what follows "@" while it is not a path (undefined once it is not), to look people and teams up. */
 	onQuery: (query: string | undefined) => void;
-	candidates?: { people: readonly CloudCpMentionPerson[]; teams: readonly CloudCpMentionTeam[] };
+	candidates?: { people: readonly MentionPerson[]; teams: readonly MentionTeam[] };
 	/** The workspace's name, for "People in <workspace>"; absent reads "People in this workspace". */
 	workspaceName?: string;
 	/** The signed-in person, never offered. */
@@ -521,7 +520,6 @@ export const ChatComposer = memo(function ChatComposer({
 	onFileQuery,
 	onStageAttachments,
 	onUpdateAttachmentLeases,
-	cloudAttachments,
 	nativeImages,
 	onSteer,
 	showSteerButton,
@@ -544,7 +542,6 @@ export const ChatComposer = memo(function ChatComposer({
 	savingQueuedEditPending,
 	queuedEditRecovery,
 	commandError,
-	commandErrorDetail,
 	notice,
 	trayBand,
 	contextChip,
@@ -695,13 +692,6 @@ export const ChatComposer = memo(function ChatComposer({
 	 * draft renews them. The daemon never deletes a file a sent message names.
 	 */
 	onUpdateAttachmentLeases?: (release: string[], renew?: string[]) => Promise<string[]>;
-	/**
-	 * Staged files are uploaded to AO Cloud, which takes files up to maxBytes
-	 * each. Each file uploads on its own and shows its own failure, removing one
-	 * while it uploads cancels it, and an upload in flight does not hold the
-	 * page: it runs in the main process and is dropped on a reload.
-	 */
-	cloudAttachments?: { maxBytes: number };
 	/** Send the same staged bytes as native ACP image blocks when negotiated. */
 	nativeImages?: boolean;
 	/**
@@ -1414,8 +1404,6 @@ export const ChatComposer = memo(function ChatComposer({
 		initialKey: attachmentScopeKey,
 		prepareAttachments: onStageAttachments ? prepareAttachments : undefined,
 		onAttachmentsChange: persistAttachments,
-		maxAttachmentBytes: cloudAttachments?.maxBytes,
-		prepareEach: Boolean(cloudAttachments),
 	});
 	const { pendingAttachments } = fileAttachments;
 	const fileAttachmentsRef = useRef(fileAttachments);
@@ -1430,7 +1418,7 @@ export const ChatComposer = memo(function ChatComposer({
 		const scope = draftScopeRef.current;
 		const held = scope ? draftStagedPaths(readChatSessionDraft(scope), { composer: false }) : new Set<string>();
 		const release = [...new Set(paths)].filter((path): path is string =>
-			Boolean(path) && !isCloudAttachmentReference(path!) && !held.has(path!));
+			Boolean(path) && !held.has(path!));
 		if (release.length > 0) void onUpdateAttachmentLeases(release).catch(() => undefined);
 	}, [onUpdateAttachmentLeases]);
 	const queuedDraftScopeRef = useRef(queuedDraftScope);
@@ -1442,8 +1430,7 @@ export const ChatComposer = memo(function ChatComposer({
 	useEffect(() => {
 		const scope = draftScopeRef.current ?? queuedDraftScopeRef.current;
 		if (!scope || !onUpdateAttachmentLeases) return;
-		const renew = [...draftStagedPaths(readChatSessionDraft(scope), { composer: true })]
-			.filter((path) => !isCloudAttachmentReference(path));
+		const renew = [...draftStagedPaths(readChatSessionDraft(scope), { composer: true })];
 		if (renew.length === 0) return;
 		let current = true;
 		void onUpdateAttachmentLeases([], renew).then((missing) => {
@@ -1704,8 +1691,6 @@ export const ChatComposer = memo(function ChatComposer({
 	const skillsNote = (skillsLoading || skillsFailed) && trigger?.kind === "skill" && trigger.key !== dismissedKey;
 	const filesNote = filePathsLoading && trigger?.kind === "file" && trigger.key !== dismissedKey;
 	const menuShown = menuOpen || skillsNote || filesNote;
-	useEffect(() => {
-	}, [sendError]);
 	// Clamped rather than trusted: the list re-ranks on every keystroke, so the
 	// index from the previous list can point past the end of this one.
 	const activeIndex = Math.min(highlighted, suggestions.length - 1);
@@ -1752,10 +1737,10 @@ export const ChatComposer = memo(function ChatComposer({
 			const path = "stagedPath" in file ? file.stagedPath : "path" in file ? file.path : undefined;
 			// A cloud file's reference is no daemon path: it previews from its bytes
 			// while they are in memory, else as a file.
-			const preview = file.dataUrl ?? (path && previewSessionId && !isCloudAttachmentReference(path) && assetOrigin !== undefined && IMAGE_ATTACHMENT_PATH.test(path)
+			const preview = file.dataUrl ?? ((path && previewSessionId) && assetOrigin !== undefined && IMAGE_ATTACHMENT_PATH.test(path)
 				? attachmentURL(assetOrigin, previewSessionId, path) : undefined);
 			// Videos, PDFs and text files preview from the staged copy once the picked file is gone.
-			const mediaUrl = path && previewSessionId && !isCloudAttachmentReference(path) && assetOrigin !== undefined && attachmentPreviewKind(path)
+			const mediaUrl = (path && previewSessionId) && assetOrigin !== undefined && attachmentPreviewKind(path)
 				? attachmentURL(assetOrigin, previewSessionId, path) : undefined;
 			return { file, path, preview, mediaUrl };
 		}),
@@ -1938,10 +1923,10 @@ export const ChatComposer = memo(function ChatComposer({
 
 				// A Cloud upload runs in the main process, which a leave
 				// confirmation would block, and is only repeated if lost.
-				...(fileAttachments.preparing && !cloudAttachments ? (["pending-attachments"] as const) : []),
+				...(fileAttachments.preparing ? (["pending-attachments"] as const) : []),
 			],
 		);
-	}, [attachmentDraftPersistenceError, boundarySessionId, cloudAttachments, durableDelivery, fileAttachments.preparing]);
+	}, [attachmentDraftPersistenceError, boundarySessionId, durableDelivery, fileAttachments.preparing]);
 	syncComposerDraftBoundaryRef.current = syncComposerDraftBoundary;
 
 	useEffect(() => {
@@ -3122,7 +3107,7 @@ export const ChatComposer = memo(function ChatComposer({
 		// already reclaimed (by a later stage or the startup pass). Renew right
 		// before sending: a file reported gone loses its chip and nothing is sent,
 		// so the send is not refused, and retried, for a file that no longer exists.
-		const renewPaths = settledPaths.filter((path) => !isCloudAttachmentReference(path));
+		const renewPaths = settledPaths;
 		if (onUpdateAttachmentLeases && renewPaths.length > 0 && !recoveringDelivery) {
 			const missing = await onUpdateAttachmentLeases([], renewPaths).catch(() => [] as string[]);
 			if (missing.length > 0) {
@@ -4023,7 +4008,7 @@ export const ChatComposer = memo(function ChatComposer({
 						{commandError}
 					</p>
 				) : null}
-				{commandError ? <CloudErrorDetails className="px-1.5" detail={commandErrorDetail} /> : null}
+				{commandError ? null : null}
 			</form>,
 		);
 	}
@@ -4322,7 +4307,7 @@ export const ChatComposer = memo(function ChatComposer({
 				) : null}
 				{/* One alert at a time: commandError is the last fallback of attachmentError,
 				    and its raw details fold under it only while it is the one shown. */}
-				{commandError && attachmentError === commandError ? <CloudErrorDetails className="px-1.5" detail={commandErrorDetail} /> : null}
+				{commandError && attachmentError === commandError ? null : null}
 				{canAbandonUncertainSteer ? (
 					<div className="px-1.5">
 						<Button

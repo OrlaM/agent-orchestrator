@@ -18,8 +18,6 @@ vi.mock("./store", () => ({
 vi.mock("./onboardingStore", () => ({ loadOnboardingSkipped: async () => false }));
 
 import { OnboardingGate } from "./OnboardingGate";
-
-const MACHINE = { host: "192.168.1.20" };
 // DEFAULT_CONFIG: no machine selected.
 const NO_MACHINE = { host: "" };
 

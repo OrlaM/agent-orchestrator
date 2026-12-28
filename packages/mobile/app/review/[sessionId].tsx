@@ -5,7 +5,7 @@ import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } 
 import { isAppActive, subscribeAppActive } from "../../lib/appStatePoll";
 import { buildReviewBlocks } from "../../../shared/review/review-comments";
 import { type DashboardSession, type PRStateAction, type SessionPRSummary, type SessionReviews } from "../../lib/api";
-import { AoError } from "../../../shared/telemetry/ao-error";
+import { AoError } from "../../../shared/ao-error";
 import { RECONNECTING_ACTION_COPY, userFacingError } from "../../lib/connectionError";
 import { AppSymbol } from "../../lib/AppSymbol";
 import { haptics } from "../../lib/haptics";
@@ -37,15 +37,12 @@ import { prDetailsMessage, prDetailsState, prFileRoute, prFilesRoute, prMergeLin
 import { useNoChecksClock } from "../../lib/useNoChecksClock";
 import { usePRDetails } from "../../lib/usePRDetails";
 import { latestAutoReviewFailure, previousRouteIsWorker, pullRequestSummaryForURL, reviewerControls, reviewerDestination, reviewForPullRequest, workerRouteForSession } from "../../lib/reviewView";
-import { useCloud } from "../../lib/cloud/CloudProvider";
-import { isCloudHost } from "../../lib/cloud/mapping";
 import { HostScope, useApp } from "../../lib/store";
 import { type Theme } from "../../lib/theme";
 import { useTheme, useThemedStyles } from "../../lib/ThemeProvider";
 import { AgentLogo } from "../../lib/AgentLogo";
 import { rowDividerWidth } from "../../lib/divider";
 import { Spinner } from "../../lib/Spinner";
-import { SwipeToMerge } from "../../lib/SwipeToMerge";
 import { symbols } from "../../lib/symbols";
 import { toolbarIcon } from "../../lib/toolbarIcon";
 import { iconSize, space, touchTarget, type } from "../../lib/tokens";
@@ -68,7 +65,7 @@ function ReviewDetailContent() {
 	const { sessionId, prUrl, prNumber, hostId: routeHostId } = useLocalSearchParams<{ sessionId: string; prUrl?: string; prNumber?: string; hostId?: string }>();
 	const { sessions, currentHostId, restore, refresh: refreshBoard } = useApp();
 	// The paired machine's daemon, or Orchestrator Cloud for a cloud worker.
-	const { backend, signedOut } = useReviewBackend();
+	const { backend } = useReviewBackend();
 	// A guest in a shared Cloud session reads the review and asks the owner to merge; the rest is the owner's.
 	const guest = Boolean(backend?.guest);
 	const hostMatches = hostRouteMatches(routeHostId, currentHostId);
@@ -124,10 +121,7 @@ function ReviewDetailContent() {
 	const rowFeedback = usePressFeedback("row");
 	const dismissFeedback = usePressFeedback("icon");
 	const latestLoad = useRef(0);
-	// A Cloud review belongs to one account and organization: another one
-	// (a sign-out, a switch) clears what this page shows and drops its loads still out.
-	const { account: cloudAccount, org: cloudOrg } = useCloud();
-	const scope = isCloudHost(currentHostId) ? `${cloudAccount?.id ?? ""}/${cloudOrg?.id ?? ""}` : "";
+	const scope = "";
 	const shownScope = useRef(scope);
 	useEffect(() => {
 		if (shownScope.current === scope) return;
@@ -202,8 +196,6 @@ function ReviewDetailContent() {
 		reviewStates: reviews ?? [],
 		runs: runs ?? [],
 	})[0] : undefined, [observedPR, reviewPRNumber, reviewPRUrl, reviewTitle, reviews, runs]);
-	// Stable, with the list above, so the Comments section skips the page's other renders.
-	const cloudHost = isCloudHost(currentHostId);
 	// A comment's file opens on the PR's diff against its base, as desktop's "View in diff".
 	const filesPRNumber = observedPR?.number;
 	const filesPRUrl = observedPR?.url;
@@ -273,7 +265,7 @@ function ReviewDetailContent() {
 	};
 
 	if (!hostMatches) return <View style={styles.center}><EmptyState icon="git-pull-request" title="Review belongs to another machine" message="Open it from that machine's session." /></View>;
-	if (signedOut) return <View style={styles.center}><EmptyState icon="git-pull-request" title="Signed out of Orchestrator Cloud" message="Sign in from Settings to see this pull request." /></View>;
+
 	if (!data && !error) return <View style={styles.center}><Spinner size="large" accessibilityLabel="Loading review" /></View>;
 	if (!data || !review) return <EmptyState icon={error ? "warning" : "git-pull-request"} iconColor={error ? t.red : undefined} title={error ? "Could not load review" : "No review found"} message={error || "Orchestrator has no review state for this pull request yet."} action={<Button title="Try again" icon="refresh" onPress={() => void load()} />} />;
 	// One button for the whole session, as on desktop. Automatic review does not lock it.
@@ -370,7 +362,7 @@ function ReviewDetailContent() {
 	// Cloud has no reviewer session to restore or stop: its reviewers run as
 	// conversations, opened while there is one.
 	const daemonControls = reviewerControls(data, review, sessionId);
-	const controls = isCloudHost(currentHostId) ? { open: daemonControls.open === "chat" ? "chat" as const : undefined, restore: false, stop: false } : daemonControls;
+	const controls = daemonControls;
 	const pr = observedPR && awaitingMerge ? { ...observedPR, state: "merged" as const }
 		: observedPR && awaitingQueue ? { ...observedPR, mergeQueue: QUEUE_JOINED }
 		: observedPR && awaitingDequeue ? { ...observedPR, mergeQueue: undefined }
@@ -378,7 +370,7 @@ function ReviewDetailContent() {
 		: observedPR;
 	const merge = pr ? mergeReadiness(pr, now) : undefined;
 	// Only a machine's daemon merges with the method picked; Cloud squashes, and a queue picks its own.
-	const methodOffered = !cloudHost && Boolean(backend?.changeState) && !pr?.mergeQueueRequired;
+	const methodOffered = Boolean(backend?.changeState) && !pr?.mergeQueueRequired;
 	const method = methodOffered ? mergeMethod : "squash";
 	const closedPR = pr?.state === "merged" || pr?.state === "closed";
 	// Kept with the merge, so a page opened after it failed still says why.
@@ -461,13 +453,13 @@ function ReviewDetailContent() {
 			setMutation(undefined);
 		}
 	};
-	const canChangeState = Boolean(backend?.changeState) && !guest && !cloudHost;
+	const canChangeState = Boolean(backend?.changeState) && !guest;
 	const stateChanging = mutation?.startsWith("state:") ? mutation.slice("state:".length) as PRStateAction : undefined;
 	const step = pr && merge
-		? prNextStep({ pr, readiness: merge, replying: Boolean(replyTarget), guest, cloud: cloudHost || !backend?.changeState, merging })
+		? prNextStep({ pr, readiness: merge, replying: Boolean(replyTarget), guest, merging })
 		: replyTarget ? { kind: "reply" as const } : { kind: "none" as const };
-	const details = pr ? prDetailsState(pr, { cloud: cloudHost, failed: detailsRead === "failed" }) : undefined;
-	const openFiles = pr && !cloudHost ? () => openPage(prFilesRoute(sessionId, pr, routeHostId)) : undefined;
+	const details = pr ? prDetailsState(pr, { failed: detailsRead === "failed" }) : undefined;
+	const openFiles = pr ? () => openPage(prFilesRoute(sessionId, pr, routeHostId)) : undefined;
 	const reviewerHarness = data.reviewerSurface?.harness || data.reviewerHarness || "";
 	// The reviewer session's controls, in one menu beside Review now.
 	const reviewerActions: ItemAction[] = [
@@ -572,7 +564,7 @@ function ReviewDetailContent() {
 					onRetryDetails={retryDetails}
 					onChanged={reload}
 					onReply={setReplyTarget}
-					onViewInFile={cloudHost ? undefined : viewInFile}
+					onViewInFile={viewInFile}
 					readOnly={guest}
 				/>
 			</View> : null}

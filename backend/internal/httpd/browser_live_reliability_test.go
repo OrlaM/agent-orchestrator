@@ -72,7 +72,7 @@ func TestBrowserLiveIsReachableThroughTheLANChainAndItsTunnel(t *testing.T) {
 	mountBrowserLive(router, hub)
 	st := &authState{}
 	st.setHash(mobilebridge.HashPassword("secret12"))
-	m := NewLANManager(router, st, 0, slog.Default(), nil)
+	m := NewLANManager(router, st, 0, slog.Default())
 	port, err := m.Start(0)
 	if err != nil {
 		t.Fatalf("start: %v", err)

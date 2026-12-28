@@ -45,7 +45,6 @@ import (
 	sessionsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/session"
 	usagesvc "github.com/aoagents/agent-orchestrator/backend/internal/service/usage"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
 	"github.com/aoagents/agent-orchestrator/backend/internal/workspacewatch"
 )
 
@@ -243,9 +242,7 @@ type SessionsController struct {
 	// Snapshots prepares artifacts for a client publishing them elsewhere;
 	// nil leaves the artifact-snapshots routes unimplemented.
 	Snapshots *artifactsnapshot.Store
-	// ShareLinks nil leaves the share-links routes unimplemented.
-	ShareLinks *sessionartifacts.ShareLinks
-	HostID     string
+	HostID    string
 	// LatestMessages fills each listed chat session's latestMessage; nil
 	// leaves chats with only what their metadata holds.
 	LatestMessages SessionLatestMessageReader
@@ -289,7 +286,6 @@ func (c *SessionsController) Register(r chi.Router) {
 	r.Put("/sessions/{sessionId}/artifact-files", c.updateArtifactFile)
 	c.registerCanvasRoutes(r)
 	c.registerArtifactSnapshotRoutes(r)
-	c.registerShareLinkRoutes(r)
 	r.Post("/sessions/{sessionId}/artifact-registrations", c.registerArtifacts)
 	r.Get("/sessions/{sessionId}/artifact-versions", c.listArtifactVersions)
 	r.Get("/sessions/{sessionId}/artifact-versions/{version}", c.getArtifactVersion)
@@ -2775,7 +2771,7 @@ func (c *SessionsController) send(w http.ResponseWriter, r *http.Request) {
 	}
 	response := SendSessionMessageResponse{OK: true, SessionID: sessionID(r), Message: message}
 	if rec, getErr := c.Svc.GetRecord(r.Context(), sessionID(r)); getErr == nil {
-		response.URL = sessionLinkURL(c.HostID, rec.ProjectID, rec.ID)
+		response.URL = sessionLinkURL(rec.ProjectID, rec.ID)
 	}
 	envelope.WriteJSON(w, http.StatusOK, response)
 }
@@ -3627,23 +3623,19 @@ func previewFileURL(r *http.Request, id domain.SessionID, entry string) (string,
 	return previewutil.FileURL("http://"+r.Host, id, entry)
 }
 
-func sessionLinkURL(hostID string, projectID domain.ProjectID, id domain.SessionID) string {
+func sessionLinkURL(projectID domain.ProjectID, id domain.SessionID) string {
 	project := string(projectID)
 	if project == "" {
 		project = "__standalone__"
 	}
-	link := "https://orchestrator.inc/open/session/" + url.PathEscape(project) + "/" + url.PathEscape(string(id))
-	if hostID != "" {
-		link += "?host=" + url.QueryEscape(hostID)
-	}
-	return link
+	return "ao://sessions/" + url.PathEscape(project) + "/" + url.PathEscape(string(id))
 }
 
 func sessionView(r *http.Request, hostID string, s domain.Session) SessionView {
 	terminalGeneration := s.Metadata.RuntimeLaunchID
 	view := SessionView{
 		Session:            s,
-		URL:                sessionLinkURL(hostID, s.ProjectID, s.ID),
+		URL:                sessionLinkURL(s.ProjectID, s.ID),
 		Branch:             s.Metadata.Branch,
 		TerminalGeneration: terminalGeneration,
 		PreviewURL:         s.Metadata.PreviewURL,
@@ -3787,8 +3779,6 @@ func sessionArtifactFiles(r *http.Request, s domain.Session) []SessionArtifactVi
 			Kind:          artifact.Kind,
 			Size:          artifact.Size,
 			UpdatedAt:     artifact.UpdatedAt,
-			ShareURL:      artifact.ShareURL,
-			ShareAccess:   artifact.ShareAccess,
 			Registered:    artifact.Registered,
 			PreviousPaths: artifact.PreviousPaths,
 		}

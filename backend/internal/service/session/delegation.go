@@ -163,7 +163,7 @@ func (s *Service) DelegateTask(ctx context.Context, in DelegateTaskInput) (Deleg
 	if err := refuseUnsupportedStartSettings(spawnCfg, project); err != nil {
 		return DelegateTaskOutcome{}, err
 	}
-	worker, _, _, err := s.spawnWithTelemetry(ctx, spawnCfg, project)
+	worker, _, _, err := s.spawnSession(ctx, spawnCfg, project)
 	if err != nil {
 		return DelegateTaskOutcome{}, toSpawnAPIError(err)
 	}

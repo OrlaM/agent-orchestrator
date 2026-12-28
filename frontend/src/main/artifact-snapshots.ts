@@ -32,10 +32,6 @@ export const SNAPSHOT_RETRY_MS = ARTIFACT_SNAPSHOT_RETRY_MS;
 /** More than this waiting in the queue and the oldest request is dropped, so a long scroll cannot pile up work. */
 export const SNAPSHOT_MAX_QUEUED = 64;
 const PRUNE_EVERY_WRITES = 25;
-/** The account-bound folder: Cloud sessions' snapshots and other hosts', both reached only while signed in. */
-const CLOUD_FOLDER = "cloud";
-/** Names the account the Cloud folder belongs to (a hash of its user id), so another account never sees its files. */
-const OWNER_FILE = "cloud-owner";
 /** A pause after each render, so a long queue leaves the app room to draw and scroll. */
 export const SNAPSHOT_GAP_MS = 150;
 
@@ -62,7 +58,7 @@ export type ArtifactSnapshotStore = ReturnType<typeof createArtifactSnapshotStor
  * A 16:9 snapshot names no shape, so the files cached before there were others still match.
  */
 export function artifactSnapshotKey(snapshot: ArtifactSnapshotIdentity): string {
-	const identity: Array<number | string> = [ARTIFACT_SNAPSHOT_VERSION, snapshot.hostId ?? "", snapshot.cloud?.orgId ?? "", snapshot.sessionId, snapshot.path, snapshot.updatedAt, snapshot.theme, snapshot.styleTheme];
+	const identity: Array<number | string> = [ARTIFACT_SNAPSHOT_VERSION, snapshot.hostId ?? "", "", snapshot.sessionId, snapshot.path, snapshot.updatedAt, snapshot.theme, snapshot.styleTheme];
 	if (snapshot.size && snapshot.size !== DEFAULT_ARTIFACT_SNAPSHOT_SIZE) identity.push(snapshot.size);
 	return createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 40);
 }
@@ -76,9 +72,7 @@ export function createArtifactSnapshotStore(options: {
 	const { directory, render } = options;
 	const now = options.now ?? Date.now;
 	const gapMs = options.gapMs ?? SNAPSHOT_GAP_MS;
-	// Cloud snapshots live in their own folder so signing out can remove them all at once.
-	const cloudDirectory = path.join(directory, CLOUD_FOLDER);
-	const fileFor = (key: string, cloud: boolean) => path.join(cloud ? cloudDirectory : directory, `${key}.webp`);
+	const fileFor = (key: string) => path.join(directory, `${key}.webp`);
 	const inFlight = new Map<string, Promise<SnapshotResult>>();
 	const failedAt = new Map<string, number>();
 	// Oldest first; the newest request is at the end.
@@ -87,32 +81,22 @@ export function createArtifactSnapshotStore(options: {
 	// unmounts the previous one's preview, so two at once would wipe each other mid-render.
 	let running = false;
 	let writes = 0;
-	// Bumped whenever the Cloud snapshots are cleared or change owner, so a render that began for an
-	// earlier account is not written after it.
-	let cloudEpoch = 0;
-	// The account the Cloud folder belongs to, once known: until then (and when signed out) no Cloud snapshot is served or made.
-	let cloudOwner: string | undefined;
-	let bindSeq = 0;
-	let binding: Promise<void> = Promise.resolve();
-	// Cloud writes in flight, which a clear waits for so none lands after it.
-	const cloudWrites = new Set<Promise<void>>();
-	const ownerFile = path.join(directory, OWNER_FILE);
 	let pruning: Promise<void> | undefined;
 
-	async function read(key: string, cloud: boolean): Promise<Buffer | null> {
+	async function read(key: string): Promise<Buffer | null> {
 		try {
-			const bytes = await fs.readFile(fileFor(key, cloud));
+			const bytes = await fs.readFile(fileFor(key));
 			// Reading marks the file as recent for pruning; a failure to is harmless.
 			const at = new Date();
-			void fs.utimes(fileFor(key, cloud), at, at).catch(() => undefined);
+			void fs.utimes(fileFor(key), at, at).catch(() => undefined);
 			return bytes;
 		} catch {
 			return null;
 		}
 	}
 
-	async function write(key: string, bytes: Buffer, cloud: boolean): Promise<void> {
-		const target = fileFor(key, cloud);
+	async function write(key: string, bytes: Buffer): Promise<void> {
+		const target = fileFor(key);
 		await fs.mkdir(path.dirname(target), { recursive: true });
 		const staging = `${target}.${process.pid}.tmp`;
 		await fs.writeFile(staging, bytes);
@@ -125,7 +109,7 @@ export function createArtifactSnapshotStore(options: {
 	function prune(): Promise<void> {
 		pruning ??= (async () => {
 			try {
-				const listed = await Promise.all([directory, cloudDirectory].map(async (folder) => {
+				const listed = await Promise.all([directory].map(async (folder) => {
 					const names = await fs.readdir(folder).catch(() => [] as string[]);
 					return Promise.all(names.filter((name) => name.endsWith(".webp") || name.endsWith(".tmp")).map(async (name) => {
 						const file = path.join(folder, name);
@@ -159,22 +143,6 @@ export function createArtifactSnapshotStore(options: {
 		return pruning;
 	}
 
-	/** Deletes the Cloud folder once the writes already under way have finished, so none recreates it. */
-	async function clearCloudFiles(): Promise<void> {
-		cloudEpoch += 1;
-		await Promise.allSettled([...cloudWrites]);
-		await fs.rm(cloudDirectory, { recursive: true, force: true });
-	}
-
-	/**
-	 * Whether the account an account-bound read began for is still the one signed in once it ends:
-	 * a sign-out or another account during the read must not get the earlier account's image.
-	 */
-	function ownerCheck(accountBound: boolean): () => boolean {
-		const owner = cloudOwner;
-		const epoch = cloudEpoch;
-		return () => !accountBound || (epoch === cloudEpoch && owner === cloudOwner);
-	}
 
 	function pump(): void {
 		if (running) return;
@@ -183,9 +151,6 @@ export function createArtifactSnapshotStore(options: {
 	}
 
 	function enqueue(job: ArtifactSnapshotJob, key: string): Promise<SnapshotResult> {
-		const cloud = isAccountBoundSnapshot(job);
-		const epoch = cloudEpoch;
-		const signedOut = () => cloud && (epoch !== cloudEpoch || cloudOwner === undefined);
 		return new Promise((resolve) => {
 			waiting.push({
 				drop: () => resolve(SNAPSHOT_DROPPED),
@@ -193,15 +158,8 @@ export function createArtifactSnapshotStore(options: {
 					running = true;
 					void (async () => {
 						try {
-							if (signedOut()) throw new Error("signed out before the render began");
 							const bytes = await render(job);
-							if (signedOut()) throw new Error("signed out during the render");
-							const writing = write(key, bytes, cloud);
-							if (cloud) {
-								cloudWrites.add(writing);
-								const done = () => void cloudWrites.delete(writing);
-								writing.then(done, done);
-							}
+							const writing = write(key, bytes);
 							await writing;
 							failedAt.delete(key);
 							resolve(bytes);
@@ -226,10 +184,9 @@ export function createArtifactSnapshotStore(options: {
 		/** The image already cached for the snapshot, or null. */
 		async get(snapshot: ArtifactSnapshotIdentity): Promise<Buffer | null> {
 			const accountBound = isAccountBoundSnapshot(snapshot);
-			if (accountBound && cloudOwner === undefined) return null;
-			const stillOwner = ownerCheck(accountBound);
-			const bytes = await read(artifactSnapshotKey(snapshot), accountBound);
-			return stillOwner() ? bytes : null;
+			if (accountBound) return null;
+			const bytes = await read(artifactSnapshotKey(snapshot));
+			return bytes;
 		},
 		/**
 		 * The job's image, rendered if it is not cached yet; null when it cannot be rendered,
@@ -237,11 +194,10 @@ export function createArtifactSnapshotStore(options: {
 		 */
 		async request(job: ArtifactSnapshotJob): Promise<SnapshotResult> {
 			const accountBound = isAccountBoundSnapshot(job);
-			if (accountBound && cloudOwner === undefined) return null;
+			if (accountBound) return null;
 			const key = artifactSnapshotKey(job);
-			const stillOwner = ownerCheck(accountBound);
-			const cached = await read(key, accountBound);
-			if (cached) return stillOwner() ? cached : null;
+			const cached = await read(key);
+			if (cached) return cached;
 			const existing = inFlight.get(key);
 			if (existing) return existing;
 			const failed = failedAt.get(key);
@@ -261,44 +217,6 @@ export function createArtifactSnapshotStore(options: {
 		 */
 		cancel(): void {
 			while (waiting.length > 0) waiting.pop()?.drop();
-		},
-		/** Deletes every Cloud snapshot, for a sign-out: nothing of an account's content stays on disk. */
-		async clearCloud(): Promise<void> {
-			cloudOwner = undefined;
-			bindSeq += 1;
-			await clearCloudFiles();
-			await fs.rm(ownerFile, { force: true });
-		},
-		/**
-		 * Tells the store which account is signed in, or null for none. The Cloud folder belongs to
-		 * one account: when it was left by another (or by none), it is deleted first, and Cloud
-		 * snapshots are served only once that has worked. A failed delete leaves the old owner on
-		 * record, so the next call (a restart, a new sign-in) tries again, and rejects so the caller can report it.
-		 */
-		bindCloudAccount(userId: string | null): Promise<void> {
-			const owner = userId ? createHash("sha256").update(userId).digest("hex").slice(0, 32) : "";
-			// The same account again, with nothing pending (a session refresh says so too): nothing changes, and
-			// Cloud renders under way and requests keep going. While a bind is pending the owner is unset, so
-			// that never counts as settled, and a lost or different account always takes the full path.
-			if (owner && cloudOwner === owner) return Promise.resolve();
-			const seq = (bindSeq += 1);
-			cloudOwner = undefined;
-			cloudEpoch += 1;
-			const run = binding.then(async () => {
-				const recorded = ((await fs.readFile(ownerFile, "utf8").catch(() => "")) ?? "").trim();
-				if (recorded !== owner) {
-					await clearCloudFiles();
-					if (owner) {
-						await fs.mkdir(directory, { recursive: true });
-						await fs.writeFile(ownerFile, owner);
-					} else {
-						await fs.rm(ownerFile, { force: true });
-					}
-				}
-				if (seq === bindSeq && owner) cloudOwner = owner;
-			});
-			binding = run.catch(() => undefined);
-			return run;
 		},
 	};
 }

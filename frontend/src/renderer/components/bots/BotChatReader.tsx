@@ -74,7 +74,7 @@ export function BotChatReader({ style, bot, hostId, home, assistantMessageTimes,
 			{/* The bot's replies offer Copy only: no Roll back or Fork. */}
 			<TurnActionsCopyOnly.Provider value>
 				<BubbleReplies.Provider value={style === "bubbles"}>
-				<HideSubagentLaunches.Provider value={style === "bubbles" && bot.orchestrator === true && !home.cloud}>
+				<HideSubagentLaunches.Provider value={style === "bubbles" && bot.orchestrator === true}>
 					<HideLiveStartup.Provider value={hideStartup}>
 					<ReportChatSetUp.Provider value={onSetUp}>
 					{/* Every message goes straight to the bot: none waits in a queue. */}

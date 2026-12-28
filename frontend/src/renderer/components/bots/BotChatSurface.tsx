@@ -2,12 +2,10 @@ import { PanelRight } from "@/components/app-icons";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useBotLastMessage } from "../../hooks/useBotLastMessage";
-import { useCloudSessionPresence } from "../../hooks/useCloudSessionPresence";
 import { SESSION_HOLD_LIMIT_MS } from "../../hooks/useHeldSession";
 import { readsSessionChatHistory, useHistoryReadHold } from "../../hooks/useSwitchHistoryRead";
 import { useWorkspaceSession } from "../../hooks/useWorkspaceQuery";
 import { useBotSetupRecord } from "../../lib/bot-setup";
-import { cloudStartupProblem } from "../../lib/cloud-lifecycle";
 import { useBotChatStyle } from "../../stores/ui-store";
 import { inspectorMaxWidthCss } from "../../lib/inspector-width";
 import { noDragStyle, PageTopbar, PageTopbarTrailingAction } from "../PageTopbar";
@@ -78,7 +76,7 @@ export function BotChatSurface({ bot, hostId, headerBadge, noHome, noHomeFailed,
 	const home = homeQuery.data;
 	// The home session's read is done and found nothing (it failed, or the session is gone).
 	const homeMissing = Boolean(homeSessionId) && !home && !homeQuery.isLoading;
-	const lastMessage = useBotLastMessage(homeSessionId || undefined, hostId, home?.cloud?.orgId, home?.cloud?.orchestratorV2);
+	const lastMessage = useBotLastMessage(homeSessionId || undefined, hostId);
 	const chatStyle = useBotChatStyle(bot.id);
 	// The chat opens on its whole history: a cached copy that changed while the page
 	// was away (a reply that landed meanwhile) is caught up before it mounts, instead
@@ -106,10 +104,9 @@ export function BotChatSurface({ bot, hostId, headerBadge, noHome, noHomeFailed,
 	// One made in the New orchestrator pop-up writes its own hello, so nothing stands
 	// in for the row: it shows the start until that hello arrives. In Orchestrator Cloud
 	// only one in Orchestrator V2 does.
-	const greetsItself = Boolean(setupRecord?.done && setupRecord.page && (!home?.cloud || home.cloud.orchestratorV2));
+	const greetsItself = Boolean(setupRecord?.done && setupRecord.page);
 	const hideStartup = setupActive || (!greetsItself && lastMessage.isSuccess && !lastMessage.data && !home?.lastUserMessageAt);
-	const startFailed = noHomeFailed || homeMissing || home?.provisionState === "failed" || home?.isTerminated === true ||
-		Boolean(home?.cloud && ((home.cloud.desiredState ?? "running") !== "running" || ["failed", "unavailable"].includes(cloudStartupProblem(home)?.phase ?? "")));
+	const startFailed = noHomeFailed || homeMissing || home?.provisionState === "failed" || home?.isTerminated === true;
 	const settingUp = Boolean(setupRecord?.starting) && greetsItself && !readOnly && !startFailed;
 	const finishSettingUp = useCallback(() => {
 		if (setupRecord?.starting) setSetupRecord({ ...setupRecord, starting: false });
@@ -123,8 +120,6 @@ export function BotChatSurface({ bot, hostId, headerBadge, noHome, noHomeFailed,
 		return () => window.clearTimeout(timer);
 	}, [awaitingHistory, homeSessionId]);
 	const covered = settingUp && historyWaitedOut !== homeSessionId;
-	// Reading its chat counts as using it, so it is not idle-paused under the reader.
-	useCloudSessionPresence(home?.cloud?.orgId, home?.cloud ? home.id : undefined, Boolean(home?.cloud));
 	const splitRef = useRef<HTMLDivElement | null>(null);
 	const [settledClosed, setSettledClosed] = useState(!panelOpen);
 	useLayoutEffect(() => {

@@ -49,7 +49,7 @@ export function isRuntimeGone(session: RouteSession): boolean {
 export function archivedSessionHref(session: DashboardSession, fallbackHostId: string | null | undefined) {
 	return {
 		pathname: "/session/[id]" as const,
-		params: { id: session.id, projectId: session.projectId, hostId: ("hostId" in session && typeof session.hostId === "string" ? session.hostId : undefined) ?? fallbackHostId ?? undefined, archived: "1", ...(session.cloudShare ? { orgId: session.cloudShare.orgId } : {}) },
+		params: { id: session.id, projectId: session.projectId, hostId: ("hostId" in session && typeof session.hostId === "string" ? session.hostId : undefined) ?? fallbackHostId ?? undefined, archived: "1", ...({}) },
 	};
 }
 

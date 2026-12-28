@@ -290,29 +290,6 @@ describe("describeCommandStep", () => {
 		expect(describeCommandStep("cat C:\\repo\\src\\a.ts").targetTitle).toBe("C:\\repo\\src\\a.ts");
 	});
 
-	it("names containers, cloud CLIs, releases, and any other program clearly", () => {
-		expect(done("docker compose up -d")).toBe("Started containers");
-		expect(live("docker compose up -d")).toBe("Starting containers");
-		expect(describeCommandStep("docker ps").icon).toBe("container");
-		expect(done("gh release list --repo Untrivial-ai/agent-orchestrator --limit 15")).toBe("Listed releases");
-		expect(describeCommandStep("gh release view v0.15.10")).toMatchObject({ done: "Viewed release", target: "v0.15.10", icon: "release" });
-		expect(done("kubectl get pods -n prod")).toBe("Inspected cluster pods");
-		expect(done("terraform plan")).toBe("Planned infrastructure");
-		expect(done("uv run --with pytest pytest tests/")).toBe("Ran tests");
-		expect(done("uv run --with ruff ruff format")).toBe("Formatted files");
-		expect(done("git worktree add -b feat ../wt main")).toBe("Created worktree wt");
-		expect(done("git worktree add --orphan ../empty")).toBe("Created worktree empty");
-		expect(pastTenseHoldsOnFailure({ done: "Queried database" })).toBe(true);
-		expect(pastTenseHoldsOnFailure({ done: "Inspected cluster" })).toBe(true);
-		expect(done("node -e 'console.log(1)'")).toBe("Ran node");
-		// `-` is stdin, usually a heredoc, not a script named "-".
-		expect(done("python3 - <<'PY'\nprint(1)\nPY")).toBe("Ran python3");
-		expect(done("bash - <<'SH'\necho hi\nSH")).toBe("Ran bash");
-		expect(done("sh -")).toBe("Ran sh");
-		expect(describeCommandStep("ffmpeg -i in.mp4 out.mp4").icon).toBe("run");
-		expect(done("")).toBe("Ran command");
-	});
-
 	it("names a line that only sets up the shell", () => {
 		expect(done("cd frontend")).toBe("Changed folder frontend");
 		expect(live("cd /w/app/src")).toBe("Changing folder src");

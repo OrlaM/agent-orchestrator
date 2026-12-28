@@ -26,7 +26,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
-	"github.com/aoagents/agent-orchestrator/backend/internal/observe/failuretelemetry"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/shellterm"
 )
@@ -1206,16 +1205,6 @@ func (s *Service) newSessionAccountChecked(ctx context.Context, p domain.AgentAc
 // and sends it to Sentry at the same deduplicated rate: a default that stops
 // working for many people may be AO losing their sign-in, not each of them
 // signing out.
-func (s *Service) reportDefaultUnusable(ctx context.Context, p domain.AgentAccountProvider, r *reading, fallback bool) {
-	reason := "signed_out"
-	if r != nil && r.mismatch {
-		reason = "another_login"
-	}
-	harness, _ := domain.AgentHarnessFor(p)
-	if failuretelemetry.DefaultAccount(harness, reason, fallback) {
-	}
-}
-
 func (s *Service) cachedReading(id string) *reading {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1680,10 +1669,7 @@ func (s *Service) BindSession(ctx context.Context, id domain.SessionID, harness 
 		// A default known to be signed out would start the task signed out, or as
 		// someone else: it starts on another signed-in account instead, and is
 		// refused only when there is none.
-		account, unusable, err := s.newSessionAccountChecked(ctx, p)
-		if unusable != nil {
-			s.reportDefaultUnusable(ctx, p, unusable, err == nil)
-		}
+		account, _, err := s.newSessionAccountChecked(ctx, p)
 		if err != nil {
 			return err
 		}

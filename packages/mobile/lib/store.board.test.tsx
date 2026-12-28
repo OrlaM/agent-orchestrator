@@ -13,7 +13,6 @@ const state = vi.hoisted(() => ({
 	/** The machines paired on this phone, as loadHosts reads them. */
 	paired: [] as Array<{ id: string; name: string; endpoints: never[]; token: string }>,
 }));
-vi.mock("./cloud/CloudProvider", () => ({ useCloud: () => ({ org: null, projects: [], sessions: [], connections: [], chatHarnesses: [], client: {}, upsertSession: () => {}, refreshSessions: async () => {}, refresh: async () => {} }) }));
 vi.mock("@react-native-async-storage/async-storage", () => ({ default: {
 	getItem: async (key: string) => {
 		if (state.holdNextBoardRead && key.startsWith("ao.board.")) {

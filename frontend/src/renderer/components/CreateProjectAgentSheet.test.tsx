@@ -198,14 +198,6 @@ describe("CreateProjectAgentSheet", () => {
 		expect(trigger).toHaveTextContent("Codex");
 	});
 
-	it("preserves cloud agent choices without offering local Harness management", async () => {
-		render(<RequiredAgentField id="agent" label="Agent" placeholder="Choose agent" value="" manageAgents={false} variant="chip" onChange={() => undefined}
-			agents={[agentReadiness("codex", "Codex", { authentication: "unknown" })]} />);
-		await userEvent.click(screen.getByLabelText("Agent"));
-		expect(screen.getByRole("menuitem", { name: /Codex/ })).not.toHaveAttribute("aria-disabled", "true");
-		expect(screen.queryByRole("menuitem", { name: "Manage agents…" })).not.toBeInTheDocument();
-	});
-
 	it("does not send an installed configured agent back to setup", () => {
 		render(<RequiredAgentField id="agent" label="Agent" placeholder="Choose agent" value="fx" variant="chip" onChange={() => undefined}
 			agents={[agentReadiness("fx", "fx", { authentication: "configured" })]} />);

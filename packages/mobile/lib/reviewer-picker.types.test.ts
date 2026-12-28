@@ -97,10 +97,6 @@ describe("reviewerModelView", () => {
 		expect(view.model).toMatchObject({ title: "Mode", value: "rush", valueLabel: "Rush" });
 		expect(reviewerModelView(state({ catalog: amp, saved: { mode: "rush" } })).model?.options[0]).toEqual({ id: "", label: "Use agent mode" });
 	});
-
-	it("draws nothing without a catalog (still loading, or Orchestrator Cloud)", () => {
-		expect(reviewerModelView(state({ catalog: undefined }))).toEqual({});
-	});
 });
 
 describe("reviewerModelPick", () => {

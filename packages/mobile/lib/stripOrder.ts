@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 
 const ORDER_KEY = "ao.orchestratorStripOrder";
 
-export type StripOrderItem = { key: string; cloud: boolean; hostName: string; name: string };
+export type StripOrderItem = { key: string; hostName: string; name: string };
 
 /**
  * The squares' order: the saved order for the projects it knows, then the
@@ -16,7 +16,7 @@ export type StripOrderItem = { key: string; cloud: boolean; hostName: string; na
  */
 export function orderStripKeys(saved: readonly string[] | null, items: readonly StripOrderItem[]): string[] {
 	const defaults = [...items]
-		.sort((a, b) => Number(a.cloud) - Number(b.cloud) || a.hostName.localeCompare(b.hostName) || a.name.localeCompare(b.name))
+		.sort((a, b) => a.hostName.localeCompare(b.hostName) || a.name.localeCompare(b.name))
 		.map((item) => item.key);
 	if (!saved?.length) return defaults;
 	const present = new Set(defaults);

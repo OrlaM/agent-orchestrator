@@ -55,7 +55,7 @@ export default function SettingsScreen() {
 	const emulatingMachines = useEmulatedMachines();
 	const t = useTheme();
 	const router = useRouter();
-	const { config, configured, selectedHostName, reach, connection, error, errorStatus, activeEndpoints, linkHealth, hostStates, reloadConfig } = useApp();
+	const { config, configured, selectedHostName, reach, connection, error, errorStatus, activeEndpoints, linkHealth, hostStates, } = useApp();
 	const [pairedHosts, setPairedHosts] = useState<PairedHost[]>([]);
 	const [selectedHostId, setSelectedHostId] = useState<string | null>(null);
 	const toast = useToast();

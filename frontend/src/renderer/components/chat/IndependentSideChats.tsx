@@ -39,7 +39,7 @@ import { useTabScrollEdges } from "../../hooks/useTabScrollEdges";
 import { MAX_SESSION_DISPLAY_NAME_LEN } from "../../hooks/useSessionRename";
 import { beginOptimisticRename, queueRenameWrite, renamedTitle, renameReadStarted, settleOptimisticRename } from "../../hooks/optimistic-renames";
 import { appI18n } from "../../i18n";
-import { AoError } from "../../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../../packages/shared/ao-error";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { useUiStore } from "../../stores/ui-store";
 import { INLINE_ATTACHMENT_BYTES, readBlobAsBase64, type OutgoingAttachment } from "../../lib/attachment-uploads";

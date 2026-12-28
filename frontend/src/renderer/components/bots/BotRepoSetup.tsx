@@ -11,7 +11,7 @@ import {
 	type RepoSetupResult as BotRepoSetupResult,
 	useRepoPlan as useBotRepoPlan,
 } from "../../hooks/useRepoSetup";
-import { AoError } from "../../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../../packages/shared/ao-error";
 import { apiErrorMessage } from "../../lib/api-client";
 import { checkRepos, repoFailuresText, throwRepoFailures } from "../../lib/repo-add";
 import { cn } from "../../lib/utils";

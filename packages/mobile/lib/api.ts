@@ -3,7 +3,7 @@ import { resolveArtifactReference } from "./artifactPageInliner";
 import { parseVersion, parseVersionHistory, parseVersionSummaries, type ArtifactVersion, type ArtifactVersionSummary } from "./artifactVersions";
 import type { ArchiveSummary } from "./archive/archiveSummary";
 import type { PRCheck, PRCheckStatus, PRMergeQueueFacts } from "../../shared/pr/pr-readiness";
-import { AoError } from "../../shared/telemetry/ao-error";
+import { AoError } from "../../shared/ao-error";
 import { authHeaders, httpBase, normalizeServerHost, type ServerConfig } from "./config";
 import { cachedInstallId, getInstallId } from "./installId";
 import { noteRequestAnswered } from "./answeredRequests";
@@ -154,12 +154,6 @@ export type DashboardSession = {
 	autoInjectCI?: boolean;
 	/** Files in the session's artifact directory, newest first. */
 	artifacts?: SessionArtifact[];
-	/**
-	 * Set on an Orchestrator Cloud session someone in another organization
-	 * shared with this person: the organization it lives in, and what they may
-	 * do in it (once read) and the team it reached them through.
-	 */
-	cloudShare?: { orgId: string; role?: "viewer" | "editor"; via?: string };
 };
 
 export type OrchestratorLink = {
@@ -542,7 +536,6 @@ function watchHost(cfg: ServerConfig, lost: () => void): () => void {
 // server is unreachable" need very different advice. The message keeps the
 // `${status} ${statusText}` prefix that call sites already match on.
 export class ApiError extends Error {
-	readonly telemetryCode: string = "API_ERROR";
 	constructor(
 		readonly status: number,
 		message: string,
@@ -1141,66 +1134,6 @@ export async function deleteArtifact(cfg: ServerConfig, sessionId: string, path:
 	const res = await req(cfg, `${API}/sessions/${encodeURIComponent(sessionId)}/artifact-files?path=${encodeURIComponent(path)}`, { method: "DELETE" });
 	const data = await res.json();
 	return mapSession(data?.session ?? data);
-}
-
-/**
- * A machine's artifact prepared for publishing (daemon: artifact-snapshots).
- * The daemon copied and hashed it, and for an HTML page the files it uses;
- * it uploads the parts the phone presigns. It never publishes: the phone
- * starts, presigns and finalizes the link with the person's Cloud sign-in.
- */
-export type ArtifactSnapshot = {
-	id: string;
-	path: string;
-	name: string;
-	size: number;
-	sha256: string;
-	fingerprint: string;
-	/** For an HTML page: the files it uses, by the path its link serves them at. */
-	files: Array<{ path: string; artifactPath: string; size: number; sha256: string }>;
-	skipped: Array<{ reference: string; reason: string }>;
-	sentBytes: number;
-	totalBytes: number;
-	uploads: Array<{ file: string; partSize: number; parts: Array<{ partNumber: number; state: "pending" | "sending" | "done" | "failed"; etag?: string; error?: string }> }>;
-};
-
-/**
- * Copying and hashing a large file can take a while, but only a machine that
- * still answers is waited for: an unreachable one fails in seconds, as a
- * Setup's long request does.
- */
-const SNAPSHOT_TIMEOUT_MS = 5 * 60_000;
-const SNAPSHOT_LANE: RequestLaneOptions = { whileHostAnswers: true, priority: "long" };
-
-function artifactSnapshotsPath(sessionId: string, id?: string): string {
-	const base = `${API}/sessions/${encodeURIComponent(sessionId)}/artifact-snapshots`;
-	return id ? `${base}/${encodeURIComponent(id)}` : base;
-}
-
-export async function prepareArtifactSnapshot(cfg: ServerConfig, sessionId: string, path: string, init?: Pick<RequestInit, "signal">): Promise<ArtifactSnapshot> {
-	const res = await req(cfg, artifactSnapshotsPath(sessionId), { ...init, method: "POST", body: JSON.stringify({ path }) }, SNAPSHOT_TIMEOUT_MS, SNAPSHOT_LANE);
-	return (await res.json()).snapshot as ArtifactSnapshot;
-}
-
-export async function getArtifactSnapshot(cfg: ServerConfig, sessionId: string, id: string, init?: Pick<RequestInit, "signal">): Promise<ArtifactSnapshot> {
-	const res = await req(cfg, artifactSnapshotsPath(sessionId, id), init);
-	return (await res.json()).snapshot as ArtifactSnapshot;
-}
-
-/** One file's part hashes, for the part size its upload was started with; `file` is "" for the published file. */
-export async function artifactSnapshotPartHashes(cfg: ServerConfig, sessionId: string, id: string, file: string, partSize: number, init?: Pick<RequestInit, "signal">): Promise<Array<{ partNumber: number; sha256: string }>> {
-	const res = await req(cfg, `${artifactSnapshotsPath(sessionId, id)}/part-hashes`, { ...init, method: "POST", body: JSON.stringify({ file, partSize }) }, SNAPSHOT_TIMEOUT_MS, SNAPSHOT_LANE);
-	return (await res.json()).parts ?? [];
-}
-
-/** Hands the daemon presigned part URLs to send one file's parts to; it answers at once. */
-export async function uploadArtifactSnapshot(cfg: ServerConfig, sessionId: string, id: string, file: string, parts: Array<{ partNumber: number; method: string; url: string; headers: Record<string, string>; size: number }>, init?: Pick<RequestInit, "signal">): Promise<ArtifactSnapshot> {
-	const res = await req(cfg, `${artifactSnapshotsPath(sessionId, id)}/uploads`, { ...init, method: "POST", body: JSON.stringify({ file, parts }) });
-	return (await res.json()).snapshot as ArtifactSnapshot;
-}
-
-export async function discardArtifactSnapshot(cfg: ServerConfig, sessionId: string, id: string): Promise<void> {
-	await req(cfg, artifactSnapshotsPath(sessionId, id), { method: "DELETE" });
 }
 
 function artifactVersionsPath(sessionId: string): string {

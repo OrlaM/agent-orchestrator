@@ -1,4 +1,4 @@
-import { AoError } from "../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../packages/shared/ao-error";
 import { aoBridge } from "./bridge";
 import { disconnectHost } from "./host-clients";
 import { requestRemoteHostsRefresh } from "../hooks/useRemoteHosts";

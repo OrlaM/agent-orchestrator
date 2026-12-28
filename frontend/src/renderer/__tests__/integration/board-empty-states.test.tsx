@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render as rtlRender, screen, waitFor, within } from "@testing-library/react";
+import { act, render as rtlRender, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StrictMode, type ReactNode } from "react";
@@ -70,14 +70,6 @@ vi.mock("../../lib/bridge", () => ({
 			onShortcut: () => () => undefined,
 		},
 		clipboard: { writeText: clipboardWriteMock },
-		// CreateProjectFlow reads the cloud session (Local | Cloud gating);
-		// signed-out keeps these tests on the local-only flow.
-		cloud: {
-			getSession: async () => null,
-			signIn: async () => undefined,
-			signOut: async () => undefined,
-			onSessionChanged: () => () => undefined,
-		},
 	},
 }));
 
@@ -93,9 +85,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 
 import { SessionsBoard } from "../../components/SessionsBoard";
 import { GitHubSetupPanel } from "../../components/FirstRunSteps";
-import { workspaceQueryKey } from "../../hooks/useWorkspaceQuery";
 import { shellTerminalsQueryKey } from "../../hooks/useShellTerminals";
-import type { WorkspaceSummary } from "../../types/workspace";
 import { ShellProvider, type ShellContextValue } from "../../lib/shell-context";
 import { useUiStore } from "../../stores/ui-store";
 
@@ -659,112 +649,5 @@ describe("project board with no sessions", () => {
 		expect(await screen.findByText("fix the bug")).toBeInTheDocument();
 		expect(screen.queryByText("No tasks yet")).not.toBeInTheDocument();
 		expect(columnCount()).toBe(4);
-	});
-});
-
-// Mount the actual header and board together. Separate component tests cannot
-// catch divergent emptiness decisions or independent in-flight launch state.
-describe("shared project board actions", () => {
-	function board(projectId = "proj-1") {
-		paramsMock.projectId = projectId;
-		return <SessionsBoard projectId={projectId} />;
-	}
-
-	function updateWorkers(sessions: WorkspaceSummary["sessions"]) {
-		act(() => lastQueryClient!.setQueryData<WorkspaceSummary[]>(workspaceQueryKey, (workspaces) =>
-			workspaces?.map((workspace) => workspace.id === "proj-1" ? { ...workspace, sessions } : workspace),
-		));
-	}
-
-	it("keeps header action styling consistent as the center invitation appears and disappears", async () => {
-		respondWith([project], []);
-		renderBoard(board());
-		const empty = await screen.findByTestId("project-board-empty");
-		const headerTask = screen.getAllByRole("button", { name: "New task" }).find((button) => !empty.contains(button))!;
-		const headerOrchestrator = screen.getAllByRole("button", { name: "Spawn orchestrator agent" }).find((button) => !empty.contains(button))!;
-		expect(headerTask).toHaveClass("[--button-color:var(--primary)]");
-		expect(headerOrchestrator).toHaveClass("before:bg-interactive-hover");
-		expect(headerTask).toHaveAttribute("data-priority", "primary");
-		expect(headerTask.querySelector("[data-compact-label]")).not.toBeNull();
-		expect(within(empty).getByRole("button", { name: "Spawn orchestrator agent" })).toHaveClass("[--button-color:var(--primary)]");
-		expect(within(empty).getByRole("button", { name: "New task" })).toHaveClass("[--button-color:var(--secondary)]");
-
-		for (const button of screen.getAllByRole("button", { name: "New task" })) {
-			useUiStore.setState({ newTaskRequest: null });
-			await userEvent.click(button);
-			expect(useUiStore.getState().newTaskRequest?.projectId).toBe("proj-1");
-		}
-
-		const worker: WorkspaceSummary["sessions"][number] = {
-			id: "worker-1", workspaceId: "proj-1", workspaceName: "my-app", title: "First task",
-			provider: "claude-code", kind: "worker", status: "working", updatedAt: "2026-07-04T10:00:00Z", prs: [],
-		};
-		for (const session of [worker, { ...worker, status: "terminated" as const, isTerminated: true }]) {
-			updateWorkers([session]);
-			await waitFor(() => expect(screen.queryByTestId("project-board-empty")).not.toBeInTheDocument());
-			expect(screen.getByRole("button", { name: "New task" })).toHaveClass("[--button-color:var(--primary)]");
-			expect(screen.getByRole("button", { name: "Spawn orchestrator agent" })).toHaveClass("before:bg-interactive-hover");
-		}
-		updateWorkers([]);
-		await screen.findByTestId("project-board-empty");
-		expect(headerTask).toHaveClass("[--button-color:var(--primary)]");
-	});
-
-	it("shows the starting chat while a request is pending, then restores the board with Terminal UI recovery", async () => {
-		respondWith([project], []);
-		let rejectSpawn!: (error: Error) => void;
-		spawnOrchestratorMock.mockImplementationOnce(() => new Promise<string>((_resolve, reject) => { rejectSpawn = reject; }));
-		spawnOrchestratorMock.mockResolvedValueOnce("orch-retry");
-		renderBoard(board());
-		await screen.findByTestId("project-board-empty");
-		const buttons = screen.getAllByRole("button", { name: "Spawn orchestrator agent" });
-		expect(buttons).toHaveLength(2);
-		act(() => { buttons[0].click(); buttons[1].click(); });
-		await waitFor(() => expect(spawnOrchestratorMock).toHaveBeenCalledTimes(1));
-		expect(await screen.findByLabelText("Message the agent")).toBeInTheDocument();
-		// The header actions live inside the board, so they leave with it.
-		expect(screen.queryByRole("button", { name: "Spawn orchestrator agent" })).not.toBeInTheDocument();
-		act(() => rejectSpawn(Object.assign(new Error("Chat driver unavailable"), { code: "CHAT_DRIVER_UNAVAILABLE" })));
-		expect(await screen.findByText("Chat driver unavailable")).toBeInTheDocument();
-		for (const button of screen.getAllByRole("button", { name: "Spawn orchestrator agent" })) expect(button).toBeEnabled();
-		await userEvent.click(await screen.findByRole("button", { name: "Create as Terminal UI" }));
-		await waitFor(() => expect(spawnOrchestratorMock).toHaveBeenCalledTimes(2));
-		expect(spawnOrchestratorMock).toHaveBeenLastCalledWith("proj-1", "board", false, "tui");
-		await waitFor(() => expect(navigateMock).toHaveBeenCalledWith({
-			to: "/projects/$projectId/sessions/$sessionId", params: { projectId: "proj-1", sessionId: "orch-retry" },
-		}));
-	});
-
-	it.each(["success", "failure"])("keeps a late %s scoped to its original project", async (outcome) => {
-		respondWith([project, { ...project, id: "proj-2", name: "other-app" }], []);
-		let resolveSpawn!: (id: string) => void;
-		let rejectSpawn!: (error: Error) => void;
-		spawnOrchestratorMock.mockImplementationOnce(() => new Promise<string>((resolve, reject) => {
-			resolveSpawn = resolve; rejectSpawn = reject;
-		}));
-		const view = renderBoard(board());
-		await screen.findByTestId("project-board-empty");
-		await userEvent.click(screen.getAllByRole("button", { name: "Spawn orchestrator agent" })[0]);
-		await waitFor(() => expect(spawnOrchestratorMock).toHaveBeenCalledTimes(1));
-		expect(await screen.findByLabelText("Message the agent")).toBeInTheDocument();
-		view.rerender(<QueryClientProvider client={lastQueryClient!}><ShellProvider value={lastShell!}>{board("proj-2")}</ShellProvider></QueryClientProvider>);
-		await waitFor(() => {
-			for (const button of screen.getAllByRole("button", { name: "Spawn orchestrator agent" })) expect(button).toBeEnabled();
-		});
-		act(() => outcome === "success" ? resolveSpawn("old-project-orchestrator") : rejectSpawn(new Error("Old project failed")));
-		await waitFor(() => expect(lastQueryClient!.isMutating()).toBe(0));
-		expect(navigateMock).not.toHaveBeenCalled();
-		expect(screen.queryByText("Old project failed")).not.toBeInTheDocument();
-	});
-
-	it.each(["loading", "error", "missing"])("does not demote header actions for a %s project", async (state) => {
-		if (state === "loading") getMock.mockImplementation(() => new Promise(() => undefined));
-		else if (state === "error") getMock.mockResolvedValue({ error: new Error("Offline") });
-		else respondWith([], []);
-		renderBoard(board());
-		if (state === "missing") await waitFor(() => expect(lastQueryClient!.getQueryState(workspaceQueryKey)?.status).toBe("success"));
-		expect(screen.queryByTestId("project-board-empty")).not.toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "New task" })).toHaveClass("[--button-color:var(--primary)]");
-		expect(screen.getByRole("button", { name: "Spawn orchestrator agent" })).toHaveClass("before:bg-interactive-hover");
 	});
 });

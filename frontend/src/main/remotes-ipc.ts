@@ -1,4 +1,4 @@
-import { AoError } from "../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../packages/shared/ao-error";
 import { probeRemote, type RemoteHealth } from "./remote-request";
 import {
 	applyRemoteChanges,

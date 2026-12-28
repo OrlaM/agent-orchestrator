@@ -14,8 +14,6 @@ import { stagedAttachmentParts, attachmentURL, IMAGE_ATTACHMENT_PATH, splitInlin
 import { ChatImage } from "./ChatImage";
 import { ToolImageThumbsRow } from "./ToolImageThumbs";
 import { useSentAttachmentPreview } from "../../lib/sent-attachment-previews";
-import { CloudMessageAttachments } from "./CloudMessageAttachments";
-import { splitCloudAttachmentReferences } from "../../lib/cloud-attachments";
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ComponentPropsWithRef, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -24,7 +22,7 @@ import { agentModelsQueryOptions } from "../../hooks/useAgentModelsQuery";
 import { agentLabel } from "../../lib/agent-options";
 import { recordedModelName } from "../../lib/agent-model-choices";
 import { formatEffortLabel } from "../settings/EffortPicker";
-import { useChatArtifactFiles, useChatRemoteHost, useChatSessionId } from "./chat-image-source";
+import { useChatArtifactFiles, useChatSessionId } from "./chat-image-source";
 import { ArtifactTileThumbnail } from "../ArtifactSnapshotThumbnail";
 import { splitTurnArtifacts, type TurnArtifact } from "../../lib/turn-artifacts";
 import type { ArtifactRow } from "../../lib/artifacts";
@@ -51,7 +49,6 @@ import {
 	CircleHelp,
 	CircleStop,
 	Clock,
-	Cloud,
 	Copy,
 	CornerDownLeft,
 	CornerDownRight,
@@ -100,6 +97,7 @@ import {
 
 /** The mark beside a command, tool or file-edit step, by what the step did. */
 const stepIcon: Record<StepIcon, typeof SquareTerminal> = {
+	cloud: SquareTerminal,
 	list: FolderOpen,
 	read: FileText,
 	search: Search,
@@ -124,7 +122,6 @@ const stepIcon: Record<StepIcon, typeof SquareTerminal> = {
 	wait: Clock,
 	container: Box,
 	database: Database,
-	cloud: Cloud,
 	tool: Wrench,
 	run: SquareTerminal,
 };
@@ -164,11 +161,10 @@ import { asideBoxClass, markdownPreviewLines, NO_MENTION_TINT, useAsideMarker } 
 import { BubbleCopyMenu } from "./BubbleCopyMenu";
 import { CHAT_BUBBLE_SHAPE, REPLY_BUBBLE_CLASS, tightBubbleRef } from "./chatBubble";
 import { commandLines, replyBubbleParts, shortCodeLines } from "./replyBubbleParts";
-import type { TimelineMention } from "../../lib/cloud-mentions";
+import type { TimelineMention } from "../../lib/composer-mentions";
 import { WorkingSweep } from "./WorkingSweep";
 import { BotWorkingBubble, workingPhrase } from "./BotWorkingBubble";
 import { LatticeLoader } from "./LatticeLoader";
-import { ScriptRunPanel } from "../ScriptRunPanel";
 import { HumanMessageEditor } from "./HumanMessageEditor";
 import { RenderFrame } from "./RenderFrame";
 import { InlineMedia } from "./InlineMedia";
@@ -1819,7 +1815,7 @@ export function HumanMessage({
 	// A cloud message's files are listed by the message itself; the references
 	// its local echo carries until the server's copy arrives are not prose.
 	// Artifact comments sent with the message are drawn as their own line, above it.
-	const visibleText = humanVisibleText(splitCloudAttachmentReferences(message.text).text);
+	const visibleText = humanVisibleText(message.text);
 	const outerComments = parseArtifactCommentMessage(visibleText);
 	// A canvas batch is drawn as tiles (below), not as an artifact's comment line;
 	// it may also sit inside an artifact's batch, as the user's message there.
@@ -1840,7 +1836,7 @@ export function HumanMessage({
 		revision: excerpt.sourceRevision,
 		snapshot: excerpt.snapshot,
 	}));
-	const stripAttachments = attachments.length > 0 || Boolean(message.cloudAttachments?.length) || canvasParts.comments.length > 0;
+	const stripAttachments = (attachments.length > 0) || canvasParts.comments.length > 0;
 	const hasAttachments = annotations.length > 0 || stripAttachments;
 	// The skills and files it sent as chips, drawn as colored text, and the people it named.
 	const renderText = useUserTextRenderer(sessionId, body, attachments, apiBaseUrl, message.mentions);
@@ -1919,7 +1915,6 @@ export function HumanMessage({
 					className={humanBubbleClass()}
 					actionsClassName={editActionRowClass}
 					leading={annotations.length > 0 ? <ChatAnnotationSummary annotations={annotations} onSelect={onSelectAnnotation} /> : null}
-					cloudAttachments={message.cloudAttachments?.length ? <CloudMessageAttachments attachments={message.cloudAttachments} className="contents" /> : undefined}
 					pending={editPending}
 					locked={Boolean(editRecoveryLabel)}
 					recoveryLabel={editRecoveryLabel}
@@ -1949,7 +1944,6 @@ export function HumanMessage({
 								ariaLabel="Attached files"
 								className="contents"
 							/>
-							<CloudMessageAttachments attachments={message.cloudAttachments} className="contents" />
 							{canvasParts.comments.length > 0 ? (
 								<ul className="contents" aria-label="Canvas comments">
 									{canvasParts.comments.map((comment) => (
@@ -2822,9 +2816,6 @@ export const ActivityRow = memo(function ActivityRow({
 	// A call already in the chat when it opened, or scrolled back into view, is
 	// drawn in place; only a call that arrives fades in.
 	const entering = useChatEntrance(`row:${activity.id}`, activity.sequence);
-	const chatCloud = useChatArtifactFiles()?.cloud;
-	const remoteHost = useChatRemoteHost();
-	const renderSource = chatCloud?.orgId && !remoteHost ? "cloud" : "daemon";
 	const toolActivity =
 		activity.activityKind === "command" ||
 		activity.activityKind === "file_change" ||
@@ -2834,7 +2825,7 @@ export const ActivityRow = memo(function ActivityRow({
 	// AO records pages as system rows; a page named by any other row is not
 	// one this daemon serves. A cloud session's chat frames its control plane's
 	// pages instead, and no other chat does.
-	const renderRef = activity.activityKind === "system" ? readRenderRef(activity.detail, renderSource) : undefined;
+	const renderRef = activity.activityKind === "system" ? readRenderRef(activity.detail) : undefined;
 	const mediaRef = activity.activityKind === "system" ? readMediaRef(activity.detail) : undefined;
 	const artifactRef = activity.activityKind === "system" ? readArtifactRef(activity.detail) : undefined;
 
@@ -2848,7 +2839,6 @@ export const ActivityRow = memo(function ActivityRow({
 	// The model picker already names the model that answered.
 	else if (isModelReroute(activity)) return null;
 	else if (activity.detail?.event === "auth.reauth_required") content = <ReauthRow activity={activity} />;
-	else if (activity.detail?.event === "workspace.script.run" && activity.detail.scriptRun) content = <ScriptRunPanel collapsible run={activity.detail.scriptRun} />;
 	else if (activity.detail?.event === "workspace.setup") content = <ProjectSetupRow activity={activity} />;
 	else if (activity.detail?.event === "account.switched") content = <AccountSwitchedRow accountId={activity.detail.accountId} />;
 	else if (activity.detail?.event === "account.limit_handoff") content = <AccountHandoffRow accountId={activity.detail.accountId} retry={activity.detail.retry} />;
@@ -5148,7 +5138,6 @@ export function SteerMessage({
 		: undefined;
 	const visibleText = senderSessionId ? stripSteerSenderPrefix(text, senderSessionId) : humanVisibleText(text);
 	const { body, attachments } = stagedAttachmentParts(visibleText);
-	const cloudAttachments = activity.detail?.cloudAttachments ?? [];
 	// Only the person's own steer is marked; a steer from another session is not theirs.
 	const renderText = useUserTextRenderer(sessionId, body, attachments, apiBaseUrl, activity.detail?.mentions);
 	// Guidance that tags people started an aside: a dashed box, as a message.
@@ -5177,7 +5166,6 @@ export function SteerMessage({
 					ariaLabel="Steered attachments"
 					className={cn((body || annotations.length > 0) && "mt-2")}
 				/>
-				<CloudMessageAttachments attachments={cloudAttachments} className={cn((body || annotations.length > 0) && "mt-2")} />
 				<ConversationContentItems
 					content={remainingContent}
 					ariaLabel={attachments.length > 0 ? "Steered content" : "Steered attachments"}
@@ -5221,7 +5209,7 @@ export function SteerMessage({
 				<>
 					{/* As on a sent message: attachments above the text, outside its bubble. */}
 					{annotations.length > 0 ? <SentAnnotations annotations={annotations} onSelect={onSelectAnnotation} /> : null}
-					{attachments.length > 0 || cloudAttachments.length > 0 || remainingContent.length > 0 ? (
+					{attachments.length > 0 || remainingContent.length > 0 ? (
 						<AttachmentStrip>
 							<StagedAttachmentItems
 								paths={attachments}
@@ -5230,7 +5218,6 @@ export function SteerMessage({
 								ariaLabel="Steered attachments"
 								className="contents"
 							/>
-							<CloudMessageAttachments attachments={cloudAttachments} className="contents" />
 							<ConversationContentItems
 								content={remainingContent}
 								ariaLabel={attachments.length > 0 ? "Steered content" : "Steered attachments"}
@@ -5252,7 +5239,7 @@ export function SteerMessage({
 								) : null}
 							</div>
 						</div>
-					) : body || (!carried && annotations.length === 0 && attachments.length === 0 && cloudAttachments.length === 0 && remainingContent.length === 0) ? (
+					) : body ? (
 						<BubbleMenu text={bubbleChat ? body : undefined}>
 						<div className={cn("w-fit max-w-[min(78%,560px)] break-words bg-raised text-foreground", CHAT_BUBBLE_SHAPE)} data-chat-focus-bubble="" ref={bubbleChat ? tightBubbleRef : undefined}>
 							{body ? (
@@ -5760,7 +5747,7 @@ export function TurnResults({
 	return (
 		<>
 			{split.artifacts.length > 0 && source ? (
-				<TurnArtifacts artifacts={split.artifacts} sessionId={source.sessionId} cloud={source.cloud} onOpenArtifact={onOpenArtifact} />
+				<TurnArtifacts artifacts={split.artifacts} sessionId={source.sessionId} onOpenArtifact={onOpenArtifact} />
 			) : null}
 			{files ? <TurnChangedFiles diff={files} items={items} onReview={onReview} onOpenFile={onOpenFile} /> : null}
 		</>
@@ -5771,12 +5758,10 @@ export function TurnResults({
 export function TurnArtifacts({
 	artifacts,
 	sessionId,
-	cloud,
 	onOpenArtifact,
 }: {
 	artifacts: TurnArtifact[];
 	sessionId: string;
-	cloud?: ArtifactRow["cloud"];
 	/**
 	 * Opens the artifact by its artifact path. Not the workspace-file opener: a
 	 * cloud chat resolves that against workspace files, which never holds the
@@ -5791,7 +5776,7 @@ export function TurnArtifacts({
 			</span>
 			<ul className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2.5">
 				{artifacts.map(({ artifact, status }) => {
-					const row: ArtifactRow = { ...artifact, sessionId, sessionTitle: "", cloud };
+					const row: ArtifactRow = { ...artifact, sessionId, sessionTitle: "" };
 					const verb = fileChangeVerb(status);
 					const body = (
 						<>

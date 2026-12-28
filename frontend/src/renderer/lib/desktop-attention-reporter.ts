@@ -1,4 +1,4 @@
-import { AoError } from "../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../packages/shared/ao-error";
 
 /**
  * Tells every daemon this desktop is connected to (this computer's and each

@@ -118,7 +118,6 @@ type sessionArtifactDTO struct {
 	Kind       string    `json:"kind,omitempty"`
 	Size       int64     `json:"size,omitempty"`
 	UpdatedAt  time.Time `json:"updatedAt,omitzero"`
-	ShareURL   string    `json:"shareUrl,omitempty"`
 	Registered bool      `json:"registered,omitempty"`
 }
 
@@ -1701,9 +1700,6 @@ func writeSessionDetails(cmd *cobra.Command, sess sessionDTO, report *sessionRep
 	}
 	for _, artifact := range sess.ArtifactFiles {
 		line := "  " + artifact.Path
-		if artifact.ShareURL != "" {
-			line += " (share link: " + artifact.ShareURL + ")"
-		}
 		if _, err := fmt.Fprintln(out, line); err != nil {
 			return err
 		}

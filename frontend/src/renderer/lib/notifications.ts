@@ -569,12 +569,7 @@ export function createNotificationsTransport(
 						body: event.notification.body || undefined,
 						type,
 						watched: event.watched,
-					}).then((shown) => {
-						// The daemon sends the in_app and mobile_push events; the OS
-						// toast is only known here.
-						if (shown?.toasted || shown?.heldOut) {
-						}
-					}, () => undefined);
+					}).catch(() => undefined);
 					onArrived?.(event.notification, event.watched);
 				}
 			};

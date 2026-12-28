@@ -12,7 +12,6 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/observe/faults"
-	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
 	"github.com/aoagents/agent-orchestrator/backend/pkg/hookcall"
 )
@@ -37,8 +36,7 @@ type Store interface {
 
 // Deps are the automation service's injectable dependencies.
 type Deps struct {
-	Store     Store
-	Telemetry ports.EventSink
+	Store Store
 	// Spawner is the existing daemon session service; automations do not add a
 	// second launch path.
 	Spawner SessionSpawner
@@ -49,13 +47,12 @@ type Deps struct {
 
 // Service owns automation validation and scheduling behavior.
 type Service struct {
-	store     Store
-	telemetry ports.EventSink
-	spawner   SessionSpawner
-	logger    *slog.Logger
-	clock     func() time.Time
-	newID     func() string
-	kick      chan struct{}
+	store   Store
+	spawner SessionSpawner
+	logger  *slog.Logger
+	clock   func() time.Time
+	newID   func() string
+	kick    chan struct{}
 }
 
 // New constructs the daemon-owned automation service.
@@ -69,7 +66,7 @@ func New(deps Deps) *Service {
 	if deps.Logger == nil {
 		deps.Logger = slog.Default()
 	}
-	return &Service{store: deps.Store, telemetry: deps.Telemetry, spawner: deps.Spawner, logger: deps.Logger, clock: deps.Clock, newID: deps.NewID, kick: make(chan struct{}, 1)}
+	return &Service{store: deps.Store, spawner: deps.Spawner, logger: deps.Logger, clock: deps.Clock, newID: deps.NewID, kick: make(chan struct{}, 1)}
 }
 
 // CreateInput is the validated user intent for one recurring definition.
@@ -237,13 +234,6 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (domain.Automat
 	created, err := s.store.CreateAutomation(ctx, rec)
 	if err != nil {
 		return domain.Automation{}, apierr.Internal("AUTOMATION_CREATE_FAILED", "Failed to create automation")
-	}
-	if s.telemetry != nil {
-		s.telemetry.Emit(context.WithoutCancel(ctx), ports.TelemetryEvent{
-			Name: "ao.automation.created", Source: "automation_service", OccurredAt: now,
-			Level:   ports.TelemetryLevelInfo,
-			Payload: map[string]any{"template_id": created.TemplateID, "use_case": created.UseCase},
-		})
 	}
 	return created, nil
 }

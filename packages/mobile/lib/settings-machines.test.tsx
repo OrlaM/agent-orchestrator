@@ -20,7 +20,6 @@ const fixtures = vi.hoisted(() => ({
 	cancelSignIn: vi.fn(async () => {}),
 	syncAccountHosts: vi.fn(async (): Promise<unknown> => undefined),
 	signOut: vi.fn(async (_options?: unknown) => {}),
-	CloudPushRemovalError: undefined as unknown as new (options?: { expired?: boolean }) => Error,
 	clearAccountHosts: vi.fn(async () => {}),
 	reloadConfig: vi.fn(async (): Promise<unknown> => null),
 	hostStates: [] as { hostId: string; reach: { phase: "unknown" | "connecting" | "connected" | "offline"; attempting: boolean }; connection: "closed" | "connecting" | "open"; loading: boolean }[],
@@ -101,22 +100,6 @@ vi.mock("./account", async () => {
 	};
 });
 vi.mock("./accountHosts", () => ({ clearAccountHosts: fixtures.clearAccountHosts, syncAccountHosts: (...args: unknown[]) => fixtures.syncAccountHosts(...(args as [])) }));
-// Signed out of Orchestrator Cloud: its row stays out of the machine list. Its
-// sign-out is the account's, then forgetting the account's machines.
-vi.mock("./cloud/CloudProvider", () => {
-	class CloudPushRemovalError extends Error {
-		readonly expired: boolean;
-		constructor({ expired = false }: { expired?: boolean } = {}) { super("push removal"); this.expired = expired; }
-	}
-	fixtures.CloudPushRemovalError = CloudPushRemovalError;
-	return {
-		CloudPushRemovalError,
-		useCloud: () => ({
-			status: "signed-out", connections: [], connectionsLoaded: false,
-			signOut: async (options?: { keepPush?: boolean }) => { await fixtures.signOut(options); await fixtures.clearAccountHosts(); },
-		}),
-	};
-});
 vi.mock("./config", () => ({ isConfigured: () => false }));
 vi.mock("./hosts", () => ({ activeHost: async () => fixtures.hosts[0], loadHosts: async () => fixtures.hosts }));
 vi.mock("./haptics", () => ({ haptics: { tap: vi.fn(), select: fixtures.select, success: vi.fn(), error: vi.fn() } }));

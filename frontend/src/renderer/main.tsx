@@ -12,7 +12,7 @@ import { queryClient } from "./lib/query-client";
 import { mergeUnreadNotification, unreadNotificationsQueryKey } from "./lib/notifications";
 import { playNotificationSound } from "./lib/notification-sound-player";
 import { createAppRouter } from "./router";
-import { TelemetryBoundary } from "./components/TelemetryBoundary";
+import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { aoBridge } from "./lib/bridge";
 import { startActiveTimeTracker } from "./lib/agent-switch-coachmark";
 import { appI18n } from "./i18n";
@@ -94,11 +94,11 @@ async function renderApp(): Promise<void> {
 	// switches and drag updates spend hundreds of milliseconds recording timings.
 	createRoot(document.getElementById("root") as HTMLElement).render(
 		<I18nextProvider i18n={appI18n}>
-			<TelemetryBoundary>
+			<AppErrorBoundary>
 				<QueryClientProvider client={queryClient}>
 					<RouterProvider router={router} />
 				</QueryClientProvider>
-			</TelemetryBoundary>
+			</AppErrorBoundary>
 		</I18nextProvider>,
 	);
 }

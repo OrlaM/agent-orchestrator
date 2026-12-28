@@ -1,4 +1,4 @@
-import { AoError } from "../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../packages/shared/ao-error";
 
 // Canvas players for the Device tab, the same pipeline the phone uses natively:
 // Android's H.264 decoded by WebCodecs, iOS's MJPEG parsed and drawn newest

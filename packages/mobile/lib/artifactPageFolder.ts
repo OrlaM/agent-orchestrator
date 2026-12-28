@@ -172,9 +172,6 @@ type FolderBuild = {
 	incomplete: boolean;
 };
 
-/** Cloud's answers that a file is gone, refused or not a file it can open. */
-const SETTLED_CLOUD_CODES = new Set(["CLOUD_ARTIFACT_GONE", "CLOUD_ARTIFACT_REFUSED", "CLOUD_ARTIFACT_PATH_INVALID"]);
-
 /**
  * Whether a failed read is the machine's answer about the file (missing,
  * refused), not a failure to reach it. The status is on the error (ApiError,
@@ -185,7 +182,6 @@ const SETTLED_CLOUD_CODES = new Set(["CLOUD_ARTIFACT_GONE", "CLOUD_ARTIFACT_REFU
  */
 export function settledFailure(cause: unknown): boolean {
 	const error = cause as { status?: unknown; code?: unknown; message?: unknown } | null;
-	if (typeof error?.code === "string" && SETTLED_CLOUD_CODES.has(error.code)) return true;
 	const status = typeof error?.status === "number" ? error.status
 		: typeof error?.message === "string" ? Number(/(?:\bHTTP|\bstatus:?)\s+(\d{3})\b/.exec(error.message)?.[1]) : NaN;
 	return status >= 400 && status < 500 && status !== 408 && status !== 429;

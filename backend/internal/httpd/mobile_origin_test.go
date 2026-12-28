@@ -131,8 +131,8 @@ func TestMobileControlTrustedPairingLifecycle(t *testing.T) {
 				return status
 			}
 			first := call(http.MethodPost, "enable")
-			if !first.Enabled || first.Password == "" || !lan.Running() || tunnel.starts.Load() != 1 {
-				t.Fatal("trusted enable did not start bridge")
+			if !first.Enabled || first.Password == "" || !lan.Running() || tunnel.starts.Load() != 0 {
+				t.Fatal("trusted enable should start only the LAN bridge")
 			}
 			if call(http.MethodGet, "status").Password != first.Password {
 				t.Fatal("trusted status cannot redisplay pairing password")
@@ -179,7 +179,7 @@ func TestMobileControlNoOriginIsNotBrowserTrust(t *testing.T) {
 			t.Fatalf("headers=%v status=%d", headers, w.Code)
 		}
 	}
-	lan := NewMobileLAN(router, "mobile-test-host", 0, discardLogger(), nil)
+	lan := NewMobileLAN(router, "mobile-test-host", 0, discardLogger())
 	lan.SetPasswordHash(mobilebridge.HashPassword("phone-password"))
 	port, err := lan.StartLoopback(0)
 	if err != nil {

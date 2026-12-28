@@ -36,7 +36,7 @@ export function useTurnArtifactSource(): TurnArtifactSource | null {
 export function useTurnArtifactSourceFor(sessionId: string, turns: readonly ConversationTurn[] | undefined, hostId?: string): TurnArtifactSource | null {
 	const router = useRouter();
 	const wanted = turnsTouchArtifacts(turns, sessionId);
-	const { backend } = useArtifactsBackend(wanted ? sessionId : "");
+	const { backend } = useArtifactsBackend();
 	const { artifacts } = useSessionArtifacts(wanted ? sessionId : "", backend);
 	const versionOf = useCallback((path: string) => artifacts?.find((file) => file.path === path)?.updatedAt, [artifacts]);
 	const open = useCallback((path: string) => {

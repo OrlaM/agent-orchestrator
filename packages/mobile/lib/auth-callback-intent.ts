@@ -18,6 +18,6 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
 		shareWaiting();
 		return null;
 	}
-	if (isAuthCallback(path) || /^(?:(?:ao-app|aomobile):\/\/)?\/?(?:shared-artifact|share\/|cloud\/)/i.test(path)) return initial ? "/" : null;
+	if (isAuthCallback(path) || /^(?:(?:ao-app|aomobile):\/\/)?\/?(?:share\/|cloud\/)/i.test(path)) return initial ? "/" : null;
 	return path;
 }

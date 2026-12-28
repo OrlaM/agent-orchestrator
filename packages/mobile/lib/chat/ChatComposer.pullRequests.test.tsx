@@ -1,10 +1,9 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
-import { Keyboard, TextInput } from "react-native";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, IS_REACT_NATIVE_TEST_ENVIRONMENT: true, requestAnimationFrame: (cb: () => void) => { cb(); return 1; } });
-const { request, storage, paste, keyboard, effortState } = vi.hoisted(() => ({ effortState: { toggled: 0 }, keyboard: { dismiss: (() => {}) as () => void, isVisible: () => true, listeners: new Map<string, Set<() => void>>(), addListener(event: string, handler: () => void) { const set = keyboard.listeners.get(event) ?? new Set(); keyboard.listeners.set(event, set); set.add(handler); return { remove: () => set.delete(handler) }; } }, paste: { handler: null as null | ((assets: unknown[]) => void) }, request: vi.fn(), storage: { getItem: vi.fn(async (_key: string) => null as string | null), setItem: vi.fn(async (_key: string, _value: string) => {}), removeItem: vi.fn(async (_key: string) => {}) } }));
+const { request, storage, paste, keyboard, } = vi.hoisted(() => ({ effortState: { toggled: 0 }, keyboard: { dismiss: (() => {}) as () => void, isVisible: () => true, listeners: new Map<string, Set<() => void>>(), addListener(event: string, handler: () => void) { const set = keyboard.listeners.get(event) ?? new Set(); keyboard.listeners.set(event, set); set.add(handler); return { remove: () => set.delete(handler) }; } }, paste: { handler: null as null | ((assets: unknown[]) => void) }, request: vi.fn(), storage: { getItem: vi.fn(async (_key: string) => null as string | null), setItem: vi.fn(async (_key: string, _value: string) => {}), removeItem: vi.fn(async (_key: string) => {}) } }));
 vi.mock("@react-native-async-storage/async-storage", () => ({ default: storage }));
 vi.mock("react-native", () => ({
 	Platform: { OS: "ios" },
@@ -164,15 +163,6 @@ it("a page pushed over the chat closes its pickers, so its first Back is not tak
 	focus.on = false;
 	await act(async () => renderer.update(<ChatComposer {...p} />));
 	expect(wheel().isOpen()).toBe(false);
-});
-
-it("offers no permission pick for a Cloud chat's pending agent switch, which cannot carry one", async () => {
-	const otherAgents = { agents: [{ id: "codex", label: "Codex" }], models: {}, pending: { harness: "codex" }, onPick: vi.fn() };
-	await render({ otherAgents });
-	expect(renderer.root.findByType(ChatTurnSettingsControl).props.permissions.choices.length).toBeGreaterThan(0);
-	act(() => renderer.unmount());
-	await render({ otherAgents, cloud: true });
-	expect(renderer.root.findByType(ChatTurnSettingsControl).props.permissions.choices).toEqual([]);
 });
 
 // Review Focus 3: the touch that closed the actions sheet is not a touch outside the list.

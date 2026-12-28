@@ -8,7 +8,7 @@ const settings = read("../app/settings/index.tsx");
 
 describe("settings screen", () => {
 	it("renders from the already-resolved app config without a second storage loader", () => {
-		expect(settings).toMatch(/const \{ config,[^}]*reloadConfig \} = useApp\(\);/);
+		expect(settings).toMatch(/const \{ config,[^}]*hostStates, \} = useApp\(\);/);
 		expect(settings).not.toMatch(/\bloadConfig\(\)/);
 	});
 });

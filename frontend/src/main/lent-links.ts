@@ -1,4 +1,4 @@
-import { AoError } from "../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../packages/shared/ao-error";
 import { Duplex, PassThrough } from "node:stream";
 import { WebSocket } from "ws";
 import { remoteBrowserSessionId } from "./browser-host/utils";

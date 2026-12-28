@@ -5,8 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceSummary } from "../../types/workspace";
 
 type Reply = { error?: unknown };
-const { api, cloud } = vi.hoisted(() => ({
-	cloud: { userId: "me", listProjectRoutines: vi.fn(), pauseProjectRoutine: vi.fn(async () => ({ routines: [] })) },
+const { api } = vi.hoisted(() => ({
 	api: {
 		routines: [] as { id: string; paused: boolean }[],
 		reads: 0,
@@ -37,8 +36,6 @@ vi.mock("../../hooks/useProjectBot", () => ({
 	useProjectRepos: () => ({ data: api.repos }),
 	useSetOrchestratorIdentity: () => ({ mutate: vi.fn(), isPending: false, error: null }),
 }));
-vi.mock("../../hooks/useCloudCp", () => ({ useCloudCp: () => ({ client: cloud, userId: cloud.userId }) }));
-vi.mock("../../hooks/useCloudGitHubAppRepositories", () => ({ useCloudGitHubAppRepositories: () => ({ data: [] }) }));
 
 import { useProjectBotOps } from "./bot-ops";
 
@@ -95,46 +92,4 @@ it("keeps the repo the daemon matches to a wanted folder spelled another way, an
 	await act(async () => { await result.current.saveRepos(["/src/API"]); });
 	expect(api.removed).toEqual(["web"]);
 	api.repos = [];
-});
-
-describe("useProjectBotOps: a Cloud orchestrator's routines", () => {
-	const target = { cloudOrgId: "org-1" };
-	const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
-	const away = here === "Asia/Tokyo" ? "Europe/Paris" : "Asia/Tokyo";
-	const inCloud = { ...workspace, kind: "cloud", cloudOrgId: "org-1", cloudOrchestratorMode: "v2" } as unknown as WorkspaceSummary;
-
-	beforeEach(() => {
-		cloud.listProjectRoutines.mockReset().mockResolvedValue({
-			routines: [
-				{ id: "a", name: "Brief", scheduleText: "Every day at 9:00 am", timezone: here, paused: false },
-				{ id: "b", name: "Away", scheduleText: "Every day at 9:00 am", timezone: away, paused: false },
-			],
-		});
-	});
-
-	it("reads and pauses them in Cloud, naming a time zone that is not this computer's", async () => {
-		const { result } = show(inCloud, target);
-		await waitFor(() => expect(result.current.data?.map((r) => r.scheduleText)).toEqual(["Every day at 9:00 am", `Every day at 9:00 am (${away})`]));
-		act(() => result.current.setPaused!("a", true));
-		await waitFor(() => expect(cloud.pauseProjectRoutine).toHaveBeenCalledWith("org-1", "proj", "a", true));
-	});
-
-	it("shows a guest who signs in next neither the last person's routines nor a pause switch", async () => {
-		const queryClient = newClient();
-		cloud.userId = "owner";
-		const owner = show(inCloud, target, queryClient);
-		await waitFor(() => expect(owner.result.current.data).toHaveLength(2));
-		owner.unmount();
-		cloud.userId = "guest";
-		const guest = show({ ...inCloud, shared: { wholeProject: {} } } as unknown as WorkspaceSummary, target, queryClient);
-		expect(guest.result.current.data).toBeUndefined();
-		expect(guest.result.current.setPaused).toBeUndefined();
-	});
-
-	it("asks nothing for a guest or a V1 project", async () => {
-		show({ ...inCloud, shared: { wholeProject: {} } } as unknown as WorkspaceSummary, target);
-		show({ ...inCloud, cloudOrchestratorMode: "v1" } as unknown as WorkspaceSummary, target);
-		await act(async () => undefined);
-		expect(cloud.listProjectRoutines).not.toHaveBeenCalled();
-	});
 });

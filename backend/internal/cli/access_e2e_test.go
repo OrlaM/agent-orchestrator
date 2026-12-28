@@ -247,7 +247,7 @@ func TestSessionWaitExitCodes(t *testing.T) {
 		}
 		state := sequence[min(polls[id], len(sequence)-1)]
 		polls[id]++
-		session := map[string]any{"id": id, "url": "https://orchestrator.inc/open/session/p/" + id, "status": "working", "createdAt": created, "activity": map[string]any{"state": state}}
+		session := map[string]any{"id": id, "url": "ao://sessions/p/" + id, "status": "working", "createdAt": created, "activity": map[string]any{"state": state}}
 		switch {
 		case id == "broken":
 			session["provisionState"] = "failed"
@@ -296,7 +296,7 @@ func TestSessionWaitExitCodes(t *testing.T) {
 	}
 	clock = created.Add(time.Hour)
 	if out, _, err = executeCLI(t, deps(), "session", "wait", "api-3", "--timeout", "3s", "--interval", "1h", "--json"); ExitCode(err) != exitTimedOut ||
-		json.Unmarshal([]byte(out), &result) != nil || !result.TimedOut || result.WaitedSeconds != 3 || result.URL != "https://orchestrator.inc/open/session/p/api-3" {
+		json.Unmarshal([]byte(out), &result) != nil || !result.TimedOut || result.WaitedSeconds != 3 || result.URL != "ao://sessions/p/api-3" {
 		t.Errorf("an interval above the timeout must not outlast it: exit %d, out %s", ExitCode(err), out)
 	}
 	if out, _, err = executeCLI(t, deps(), "session", "wait", "api-3", "api-4", "--timeout", "6s", "--json"); ExitCode(err) != exitTimedOut ||

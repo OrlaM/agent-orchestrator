@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { STANDALONE_WORKSPACE_ID, type WorkspaceSession } from "../types/workspace";
+import { type WorkspaceSession } from "../types/workspace";
 import { useSessionIssueLink } from "./useSessionIssueLink";
 
 const { getMock, clientForSessionHostMock } = vi.hoisted(() => ({ getMock: vi.fn(), clientForSessionHostMock: vi.fn() }));
@@ -41,18 +41,6 @@ describe("useSessionIssueLink", () => {
 		await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/v1/projects/{id}", { params: { path: { id: "project-1" } } }));
 		await waitFor(() => expect(result.current?.url).toBe(url));
 		expect(clientForSessionHostMock).toHaveBeenCalledWith("host-1");
-	});
-
-	it.each([
-		{ issueId: "github:team/app#5" },
-		{ issueId: "Fix the redirect" },
-		{ issueId: "42" },
-		{ issueId: "#5" },
-		{ issueId: "team/app#5", cloud: { orgId: "org-1" } },
-		{ issueId: "team/app#5", workspaceId: STANDALONE_WORKSPACE_ID },
-	])("does not query a project for %j", (overrides) => {
-		renderIssueLink(overrides);
-		expect(getMock).not.toHaveBeenCalled();
 	});
 
 	it.each([

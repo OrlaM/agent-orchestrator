@@ -4,8 +4,6 @@ import { ActivityIndicator, AppState, StyleSheet, View } from "react-native";
 import { shouldPoll } from "../../lib/appStatePoll";
 import { ArchivedChatScreen } from "../../lib/chat/ArchivedChatScreen";
 import { ChatSessionScreen } from "../../lib/chat/ChatSessionScreen";
-import { Redirect } from "expo-router";
-import { isCloudHost } from "../../lib/cloud/mapping";
 import { hostRouteMatches } from "../../lib/hostRoute";
 import { forgetSessionPageOpening, noteSessionPageOpening } from "../../lib/launchFrame";
 import { rememberLastProject } from "../../lib/lastProject";
@@ -41,13 +39,6 @@ export default function MobileSessionRoute() {
 	const sessionId = String(id ?? "");
 	useState(() => noteSessionPageOpening(sessionId));
 	useEffect(() => () => forgetSessionPageOpening(sessionId), [sessionId]);
-	// Unknown until Cloud's list has the session, as after a push that starts the app.
-	const cloudKind = useAppSelector((state) => !isCloudHost(hostId) ? undefined
-		: state.cloud?.orchestrators.some((item) => item.id === id) ? "orchestrator" as const
-			: state.cloud?.sessions.some((item) => item.id === id) ? "worker" as const : undefined);
-	// Orchestrator Cloud sessions open the same route with the cloud host: their chat and
-	// terminal come from the control plane rather than a paired daemon.
-	if (isCloudHost(hostId)) return <Redirect href="/" />;
 	return hostId ? <HostScope key={hostId} hostId={hostId}><SessionRouteContent /></HostScope> : <SessionRouteContent />;
 }
 
@@ -171,10 +162,7 @@ function SessionRouteContent() {
 	const projectListed = useAppSelector((state) => Boolean(shownProjectId && state.projects.some((project) => project.id === shownProjectId)));
 	const rememberedProjectId = projectListed ? shownProjectId : undefined;
 	useFocusEffect(useCallback(() => { rememberLastProject(currentHostId, rememberedProjectId); }, [currentHostId, rememberedProjectId]));
-	// A listed orchestrator is a link, which has no `kind` and names its project.
-	const orchestrator = view.kind === "screen" && ("projectName" in view.session || view.session.kind === "orchestrator");
 	const surfaceHostId = routeHostId ?? currentHostId;
-	const surfaceKey = `${surfaceHostId ?? ""}|${id}`;
 
 	switch (view.kind) {
 		case "screen":

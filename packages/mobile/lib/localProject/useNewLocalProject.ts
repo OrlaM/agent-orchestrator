@@ -32,7 +32,6 @@ import {
 	type LocalProjectSource,
 } from "./newLocalProject";
 import { loadProjectPlaces, rememberProjectPlace, type ProjectPlaces } from "./recentFolders";
-import { useGitHubRepositories } from "./useGitHubRepositories";
 import { useRemoteSetup } from "./useRemoteSetup";
 
 /** The steps a new, empty project goes through: the folder is made and committed, then given a remote. */
@@ -105,7 +104,6 @@ export function useNewLocalProject({ onCreated }: {
 	const [listingError, setListingError] = useState<string | null>(null);
 
 	const [places, setPlaces] = useState<ProjectPlaces>({ recent: [] });
-	const github = useGitHubRepositories(source === "clone");
 
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -526,14 +524,6 @@ export function useNewLocalProject({ onCreated }: {
 		remoteNeeded,
 		/** Create retries the push to the repository this attempt already made. */
 		remoteResuming: resuming,
-		github,
-		/** A GitHub repository's clone URL into the field. */
-		takeRepository: (repo: Parameters<typeof github.take>[0]) => {
-			if (busy) return;
-			haptics.select();
-			setRemoteUrl(github.take(repo));
-			setError(null);
-		},
 		busy,
 		error,
 		dismissError: () => setError(null),

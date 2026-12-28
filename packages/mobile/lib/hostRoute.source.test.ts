@@ -159,8 +159,8 @@ describe("retained-stack host routes", () => {
 	it("says a machine is offline or refused this phone only by the shared rule, never for a connection an app switch closed", () => {
 		const screens: [path: string, read: string, gate: string, state: string][] = [
 			["../app/preview/[id].tsx", "const app = useApp();", "const machine = !config ? machineState(app) : \"ok\";", "machine"],
-			["../app/artifact/[sessionId].tsx", "const app = useApp();", "const machine = !backend && !cloud ? machineState(app) : \"ok\";", "machine"],
-			["../app/artifacts/[sessionId].tsx", "const app = useApp();", "const machine = !backend && !cloud ? machineState(app) : \"ok\";", "machine"],
+			["../app/artifact/[sessionId].tsx", "const app = useApp();", "const machine = !backend ? machineState(app) : \"ok\";", "machine"],
+			["../app/artifacts/[sessionId].tsx", "const app = useApp();", "const machine = !backend ? machineState(app) : \"ok\";", "machine"],
 			["../app/files/[sessionId]/index.tsx", "const appMachine = useAppSelector(machineState);", "const machine = !backend ? appMachine : \"ok\";", "machine"],
 			["../app/files/[sessionId]/folder.tsx", "const appMachine = useAppSelector(machineState);", "const machine = !backend ? appMachine : \"ok\";", "machine"],
 			["../app/files/[sessionId]/file.tsx", "const appMachine = useAppSelector(machineState);", "const machine = !backend ? appMachine : \"ok\";", "machine"],

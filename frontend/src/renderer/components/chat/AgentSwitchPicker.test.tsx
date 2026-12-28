@@ -21,11 +21,6 @@ vi.mock("../../hooks/useAgentReadinessQuery", () => ({
 }));
 const hostSettings = vi.hoisted(() => ({ value: undefined as { chatHarnesses: string[] } | undefined }));
 vi.mock("../../hooks/useSettings", () => ({ useSettings: () => ({ settings: hostSettings.value }) }));
-const cloudModels = vi.hoisted(() => vi.fn());
-vi.mock("../../hooks/useCloudCp", () => ({
-	useCloudCp: () => ({ ready: true, baseUrl: "https://cp.test", userId: "user-1", client: { listUserAgentModels: cloudModels } }),
-}));
-vi.mock("../../hooks/useProviderConnections", () => ({ useProviderConnections: () => ({ data: [], isError: false }) }));
 type CatalogFixture = Pick<AgentModelCatalog, "models" | "refreshState" | "warning">;
 const catalogOverrides = vi.hoisted(() => new Map<string, () => CatalogFixture | Promise<CatalogFixture>>());
 vi.mock("../../hooks/useAgentModelsQuery", async (importOriginal) => ({
@@ -948,79 +943,6 @@ describe("AgentModelPicker", () => {
 		await user.click(await screen.findByRole("menuitemradio", { name: /^Sonnet/ }));
 		expect(current.onPickModel).toHaveBeenCalledWith("sonnet");
 		expect(onPendingChange).not.toHaveBeenCalled();
-	});
-
-	it("lists Cloud's models for the account for a Cloud task, not this computer's", async () => {
-		cloudModels.mockResolvedValue({ source: "worker", cliVersion: "0.165.0", models: [{ id: "gpt-cloud", displayName: "GPT Cloud", default: true }] });
-		const onPendingChange = vi.fn();
-		render(
-			<QueryClientProvider client={new QueryClient()}>
-				<AgentModelPicker
-					currentHarness="claude-code"
-					current={{ models: [{ id: "opus", label: "Opus" }], modelId: "opus", modelLabel: "Opus", onPickModel: vi.fn(), efforts: [], onPickEffort: vi.fn() }}
-					agentSwitch={{ projectId: "", cloudOrgId: "org-1", pending: { harness: "codex" }, onPendingChange }}
-				/>
-			</QueryClientProvider>,
-		);
-		const user = userEvent.setup();
-		await user.click(screen.getByRole("button", { name: /Agent, model and reasoning effort/ }));
-		const row = await screen.findByRole("menuitemradio", { name: /GPT Cloud/ });
-		expect(screen.queryByRole("menuitemradio", { name: /GPT X/ })).not.toBeInTheDocument();
-		expect(cloudModels).toHaveBeenCalledWith("org-1", "codex", expect.anything());
-		fireEvent.click(row);
-		expect(onPendingChange).toHaveBeenCalledWith(expect.objectContaining({ harness: "codex", model: "gpt-cloud" }));
-	});
-
-	it("shows the models an Antigravity plan lacks with what they need, and never picks one", async () => {
-		cloudModels.mockResolvedValue({
-			source: "worker", cliVersion: "1.5.23",
-			models: [
-				{ id: "gemini-4-hydrogen-high", displayName: "Gemini 4 Hydrogen (High)", default: true },
-				{ id: "gemini-4-carbon-low", displayName: "Gemini 4 Carbon (Low)", default: false },
-			],
-			unavailableModels: ["Neon (High)", "Neon (Low)", "Carbon (High)"].map((name) => ({
-				id: `gemini-4-${name.toLowerCase().replace(/[()]/g, "").replace(" ", "-")}`, displayName: `Gemini 4 ${name}`, default: false, description: "Needs Google AI Pro or Ultra",
-			})),
-		});
-		const onPendingChange = vi.fn();
-		render(
-			<QueryClientProvider client={new QueryClient()}>
-				<AgentModelPicker
-					currentHarness="claude-code"
-					current={{ models: [{ id: "opus", label: "Opus" }], modelId: "opus", modelLabel: "Opus", onPickModel: vi.fn(), efforts: [], onPickEffort: vi.fn() }}
-					agentSwitch={{ projectId: "", cloudOrgId: "org-1", pending: { harness: "agy" }, onPendingChange }}
-				/>
-			</QueryClientProvider>,
-		);
-		const user = userEvent.setup();
-		await user.click(screen.getByRole("button", { name: /Agent, model and reasoning effort/ }));
-		const locked = await screen.findByRole("menuitemradio", { name: /Gemini 4 Neon.*Needs Google AI Pro or Ultra/ });
-		expect(locked).toHaveAttribute("aria-disabled", "true");
-		fireEvent.click(locked);
-		expect(onPendingChange).not.toHaveBeenCalled();
-		fireEvent.click(screen.getByRole("menuitemradio", { name: /Gemini 4 Carbon/ }));
-		expect(onPendingChange).toHaveBeenCalledWith(expect.objectContaining({ harness: "agy", model: "gemini-4-carbon-low" }));
-	});
-
-	it("opens the Cloud harness settings from a Cloud task's gear, as a new chat in a Cloud project names no view", async () => {
-		cloudModels.mockResolvedValue({ source: "worker", cliVersion: "0.165.0", models: [] });
-		const original = useUiStore.getState().openGlobalSettings;
-		const openGlobalSettings = vi.fn();
-		useUiStore.setState({ openGlobalSettings });
-		onTestFinished(() => useUiStore.setState({ openGlobalSettings: original }));
-		render(
-			<QueryClientProvider client={new QueryClient()}>
-				<AgentModelPicker
-					currentHarness="claude-code"
-					current={{ models: [{ id: "opus", label: "Opus" }], modelId: "opus", modelLabel: "Opus", onPickModel: vi.fn(), efforts: [], onPickEffort: vi.fn() }}
-					agentSwitch={{ projectId: "", cloudOrgId: "org-1", onPendingChange: vi.fn() }}
-				/>
-			</QueryClientProvider>,
-		);
-		const user = userEvent.setup();
-		await user.click(screen.getByRole("button", { name: /Agent, model and reasoning effort/ }));
-		await user.click(screen.getByRole("button", { name: "Manage agents…" }));
-		await waitFor(() => expect(openGlobalSettings).toHaveBeenCalledWith("harness", expect.objectContaining({ harnessView: "cloud" })));
 	});
 
 	it("shows the pending agent's own models and effort", async () => {

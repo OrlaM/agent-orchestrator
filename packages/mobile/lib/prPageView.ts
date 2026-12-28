@@ -95,10 +95,10 @@ export function prMergeLine(pr: SessionPRSummary, readiness: MergeReadiness): { 
 /** Desktop's prDetailsStatus: whether the PR's details are in, coming, or not to be had here. */
 export type PRDetailsState = "loaded" | "pending" | "unavailable" | "unsupported";
 
-export function prDetailsState(pr: Pick<SessionPRSummary, "detailsObservedAt" | "provider">, options: { cloud: boolean; failed?: boolean }): PRDetailsState {
+export function prDetailsState(pr: Pick<SessionPRSummary, "detailsObservedAt" | "provider">, options: { failed?: boolean }): PRDetailsState {
 	if (pr.detailsObservedAt) return "loaded";
 	if (options.failed) return "unavailable";
-	return pr.provider === "github" && !options.cloud ? "pending" : "unsupported";
+	return pr.provider === "github" ? "pending" : "unsupported";
 }
 
 export const prDetailsMessage: Record<Exclude<PRDetailsState, "loaded">, string> = {

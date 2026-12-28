@@ -59,10 +59,10 @@ describe("review comments sent by hand", () => {
 	});
 
 	it("forgets one machine's sends and leaves the others", async () => {
-		store.items.set("ao.reviews.sent.v1", JSON.stringify({ "mac\ns1": ["a"], "cloud\ns2": ["b"], "mac-mini\ns3": ["c"] }));
+		store.items.set("ao.reviews.sent.v1", JSON.stringify({ "mac\ns1": ["a"], "mac-mini\ns3": ["c"] }));
 		const { forgetSentReviewComments } = await import("./reviewSent");
 		await forgetSentReviewComments("mac");
-		expect(saved()).toEqual({ "cloud\ns2": ["b"], "mac-mini\ns3": ["c"] });
+		expect(saved()).toEqual({ "mac-mini\ns3": ["c"] });
 		await forgetSentReviewComments("cloud");
 		await forgetSentReviewComments("mac-mini");
 		expect(store.items.has("ao.reviews.sent.v1")).toBe(false);

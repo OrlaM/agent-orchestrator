@@ -50,6 +50,7 @@ const screenRoutes = [
 ];
 
 const sheetRoutes = [
+	"new-project.tsx",
 	"sheets/account.tsx",
 	"sheets/agent.tsx",
 	"sheets/artifact-history.tsx",

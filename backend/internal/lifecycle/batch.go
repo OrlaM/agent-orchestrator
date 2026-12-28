@@ -280,7 +280,7 @@ func (m *Manager) flushChat(ctx context.Context, rec domain.SessionRecord, prs [
 			if n.urgent && due[n.key] && others(n.key) {
 				msg = conflictFirst + "\n\n" + n.msg
 			}
-			outcome, err := m.sendOnce(parkedCtx, id, pr.url, n.key, n.sig, msg, n.maxAttempts, false, n.fb)
+			outcome, err := m.sendOnce(parkedCtx, id, pr.url, n.key, n.sig, msg, n.maxAttempts, false)
 			if err != nil {
 				m.forget(id, prs, sent, true, conflict)
 				m.retryLater(id)
@@ -372,7 +372,7 @@ func (m *Manager) flushTerminal(ctx context.Context, rec domain.SessionRecord, p
 			if isReviewFeedback(n.key) && !rec.AutoInjectReview {
 				// sendOnce marks it seen without sending, as review feedback
 				// is not relayed while the session's auto-inject is off.
-				if _, err := m.sendOnce(ctx, id, pr.url, n.key, n.sig, n.msg, n.maxAttempts, false, n.fb); err != nil {
+				if _, err := m.sendOnce(ctx, id, pr.url, n.key, n.sig, n.msg, n.maxAttempts, false); err != nil {
 					return err
 				}
 				sent[n.key] = n.sig
@@ -424,7 +424,7 @@ func (m *Manager) flushTerminal(ctx context.Context, rec domain.SessionRecord, p
 		unlockNotices()
 		d := due[0]
 		msg := m.fitText(ctx, rec, "", d.n.msg, []string{d.n.msg})
-		outcome, err := m.sendOnce(ctx, id, d.pr.url, d.n.key, d.n.sig, msg, d.n.maxAttempts, d.n.urgent, d.n.fb)
+		outcome, err := m.sendOnce(ctx, id, d.pr.url, d.n.key, d.n.sig, msg, d.n.maxAttempts, d.n.urgent)
 		if err == nil && outcome == sendOnceAccounted {
 			sent[d.n.key] = d.n.sig
 		}
@@ -511,9 +511,6 @@ func (m *Manager) flushTerminal(ctx context.Context, rec domain.SessionRecord, p
 		err = nil
 	}
 	if err != nil || outcome != sessionguard.Sent {
-		for _, d := range due {
-			m.feedbackNotSent(d.n.key, d.n.sig, "", outcome, d.n.fb)
-		}
 		if store, ok := m.store.(reviewNoticeStore); ok && err != nil {
 			for _, run := range notices {
 				if _, recErr := store.RecordReviewRunNoticeFailure(ctx, run.ID, err.Error(), m.clock()); recErr != nil {
@@ -541,9 +538,6 @@ func (m *Manager) flushTerminal(ctx context.Context, rec domain.SessionRecord, p
 		persistErr = errors.Join(persistErr, m.persistPRSignaturesLocked(ctx, url))
 	}
 	m.react.mu.Unlock()
-	for _, d := range due {
-		m.feedbackDelivered(ctx, rec, d.n.key, d.n.sig, d.n.fb)
-	}
 	if store, ok := m.store.(reviewNoticeStore); ok {
 		for _, run := range notices {
 			if _, err := store.MarkReviewRunNoticeSent(ctx, run.ID); err != nil {

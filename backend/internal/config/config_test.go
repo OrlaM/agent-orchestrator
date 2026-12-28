@@ -3,9 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +12,7 @@ import (
 func TestLoadDefaults(t *testing.T) {
 	// Clear every recognised var so we observe pure defaults regardless of the
 	// surrounding environment.
-	for _, k := range []string{"AO_TELEMETRY_RETENTION", "AO_PORT", "AO_REQUEST_TIMEOUT", "AO_SHUTDOWN_TIMEOUT", "AO_INSTALLER_SHUTDOWN_TIMEOUT", "AO_RUN_FILE", "AO_DATA_DIR", "AO_AGENT", "AO_ALLOWED_ORIGINS", "AO_TELEMETRY_EVENTS", "AO_TELEMETRY_METRICS", "AO_TELEMETRY_REMOTE", "AO_TELEMETRY_POSTHOG_KEY", "AO_TELEMETRY_POSTHOG_HOST", "AO_TELEMETRY_DISABLED_EVENTS", "AO_TELEMETRY_APP_VERSION", "AO_HARNESS_UPDATE_CHECKS", "AO_HARNESS_UPDATE_INTERVAL"} {
+	for _, k := range []string{"AO_PORT", "AO_REQUEST_TIMEOUT", "AO_SHUTDOWN_TIMEOUT", "AO_INSTALLER_SHUTDOWN_TIMEOUT", "AO_RUN_FILE", "AO_DATA_DIR", "AO_AGENT", "AO_ALLOWED_ORIGINS", "AO_HARNESS_UPDATE_CHECKS", "AO_HARNESS_UPDATE_INTERVAL"} {
 		t.Setenv(k, "")
 	}
 
@@ -103,11 +101,6 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("AO_INSTALLER_SHUTDOWN_TIMEOUT", "2s")
 	t.Setenv("AO_RUN_FILE", runFilePath)
 	t.Setenv("AO_DATA_DIR", dataDir)
-	t.Setenv("AO_TELEMETRY_EVENTS", "on")
-	t.Setenv("AO_TELEMETRY_METRICS", "off")
-	t.Setenv("AO_TELEMETRY_REMOTE", "posthog")
-	t.Setenv("AO_TELEMETRY_POSTHOG_KEY", "phc_test")
-	t.Setenv("AO_TELEMETRY_POSTHOG_HOST", "https://eu.i.posthog.com")
 
 	cfg, err := Load()
 	if err != nil {
@@ -598,63 +591,6 @@ func TestLoadHarnessUpdateInterval(t *testing.T) {
 			t.Fatalf("AO_HARNESS_UPDATE_INTERVAL=%q was accepted", raw)
 		}
 	}
-}
-
-func TestScrubTelemetryEnvKeepsLoadedConfigAndClearsProcessEnv(t *testing.T) {
-	t.Setenv("AO_TELEMETRY_CI", "0")
-	t.Setenv("AO_TELEMETRY_EVENTS", "on")
-	t.Setenv("AO_TELEMETRY_REMOTE", "posthog")
-	t.Setenv("AO_TELEMETRY_POSTHOG_KEY", "phc_test")
-	t.Setenv("AO_TELEMETRY_APP_VERSION", "0.13.7")
-	t.Setenv("AO_SENTRY_DSN", "https://k@o.ingest.sentry.io/1")
-	t.Setenv("AO_PORT", "3123")
-	// Desktop-only, documented opt-out the daemon never reads: must survive.
-	t.Setenv("AO_TELEMETRY_RENDERER", "off")
-
-	ScrubTelemetryEnv()
-
-	for _, key := range telemetryEnvKeys {
-		if _, present := os.LookupEnv(key); present {
-			t.Fatalf("%s still set in process env after scrub", key)
-		}
-	}
-	// A child started from os.Environ() after the scrub sees none of the
-	// scrubbed keys, and still sees everything else.
-	for _, entry := range os.Environ() {
-		if isScrubbedTelemetryEntry(entry) {
-			t.Fatalf("child environment would inherit %q", entry)
-		}
-	}
-	if os.Getenv("AO_PORT") != "3123" || os.Getenv("AO_TELEMETRY_RENDERER") != "off" {
-		t.Fatal("scrub must leave variables outside telemetryEnvKeys alone")
-	}
-	// The real check: a child process started the way the daemon starts every
-	// child (exec with the inherited environment) must not see the settings.
-	if runtime.GOOS == "windows" {
-		return
-	}
-	out, err := exec.Command("env").Output()
-	if err != nil {
-		t.Fatalf("env: %v", err)
-	}
-	for _, line := range strings.Split(string(out), "\n") {
-		if isScrubbedTelemetryEntry(line) {
-			t.Fatalf("child process inherited %q after scrub", line)
-		}
-	}
-	if !strings.Contains(string(out), "AO_PORT=3123\n") || !strings.Contains(string(out), "AO_TELEMETRY_RENDERER=off\n") {
-		t.Fatal("child process should still inherit variables outside telemetryEnvKeys")
-	}
-}
-
-func isScrubbedTelemetryEntry(entry string) bool {
-	key, _, _ := strings.Cut(entry, "=")
-	for _, scrubbed := range telemetryEnvKeys {
-		if key == scrubbed {
-			return true
-		}
-	}
-	return false
 }
 
 func TestLoadTerminateOnPRMerge(t *testing.T) {

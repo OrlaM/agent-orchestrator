@@ -15,10 +15,9 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock("../lib/bridge", () => ({ aoBridge: { remotes: mocks.remotes } }));
-vi.mock("../lib/cloud-session", () => ({ useCloudSession: () => ({ status: "authenticated", session: { user: { id: "acct" } } }) }));
-vi.mock("./useSettings", () => ({ useSettings: () => ({ settings: { cloudControlPlaneUrl: "https://cloud.example.test" } }) }));
+vi.mock("./useSettings", () => ({ useSettings: () => ({ settings: { } }) }));
 
-import { connectErrorMessage, useRemoteHosts } from "./useRemoteHosts";
+import { useRemoteHosts } from "./useRemoteHosts";
 import { useUiStore } from "../stores/ui-store";
 
 // What Electron hands the renderer for a rejected remotes:connect.
@@ -29,14 +28,6 @@ beforeEach(() => {
 	useUiStore.setState({ remoteHosts: true });
 });
 afterEach(() => { useUiStore.setState({ remoteHosts: false }); });
-
-it.each([
-	["Error invoking remote method 'remotes:connect': Error: host https://x is offline", "host https://x is offline"],
-	["Error invoking remote method 'remotes:connect': ExpectedIpcError: Error: Sign in to Orchestrator Cloud", "Sign in to Orchestrator Cloud"],
-	["plain reason", "plain reason"],
-])("strips Electron's IPC wrapper from %s", (raw, shown) => {
-	expect(connectErrorMessage(new Error(raw))).toBe(shown);
-});
 
 it("keeps that nothing answered at the host's address, and clears it on every Retry until it fails again", async () => {
 	mocks.remotes.connect.mockRejectedValue(ipcError(`host ${mocks.host.url} is offline`));

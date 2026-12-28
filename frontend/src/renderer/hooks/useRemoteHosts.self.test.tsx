@@ -27,8 +27,6 @@ const mocks = vi.hoisted(() => {
 vi.mock("../lib/bridge", () => ({ aoBridge: { remotes: mocks.remotes } }));
 vi.mock("../lib/api-client", () => ({ apiClient: { GET: mocks.localGet }, hasTrustedApiBaseUrl: () => true, daemonFetch: (input: Request) => fetch(input) }));
 vi.mock("openapi-fetch", () => ({ default: ({ baseUrl }: { baseUrl: string }) => ({ GET: (path: string) => mocks.remoteGet(baseUrl, path) }) }));
-vi.mock("./useCloudCp", () => ({ useCloudCp: () => ({ ready: false, client: {}, baseUrl: "" }) }));
-vi.mock("./useCloudOrg", () => ({ useCloudOrg: () => ({ ready: false, org: undefined }) }));
 
 import { useRemoteHosts } from "./useRemoteHosts";
 import { useRemoteWorkspaces, useWorkspaceQuery } from "./useWorkspaceQuery";

@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { AoError } from "../../shared/telemetry/ao-error";
+import { AoError } from "../../shared/ao-error";
 import { createContext, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 // Aliased: this file already declares its own `AppState` type for the
 // provider's context value, so the React Native app-lifecycle API imports
@@ -44,7 +44,7 @@ import { knowsRemoteAddress, learnRemoteAddress, LEARN_REMOTE_EVERY_MS, LEARN_RE
 import { RE_RACE_COOLDOWN_MS, recoveryDelayMs, shouldReRace } from "./reRace";
 import { shouldRaceForUpgrade, UPGRADE_RACE_CHECK_MS } from "./upgradeRace";
 import { pollResultIsCurrent, sameServerConfig } from "./sameConfig";
-import { isDesktopUnreachable, NOT_PAIRED_ACTION_COPY, RECONNECTING_ACTION_COPY, shouldKeepPolling, userFacingError } from "./connectionError";
+import { isDesktopUnreachable, NOT_PAIRED_ACTION_COPY, shouldKeepPolling, userFacingError } from "./connectionError";
 import {
 	ANSWER_TRUSTED_FOR_MS,
 	classifyLink,
@@ -75,10 +75,6 @@ import { createHostedRowsCache, type HostedOrchestrator, type HostedProject, typ
 import { reconcileRows } from "./rowSharing";
 import { machineAppearance } from "./machineAppearance";
 import { createConnectionWaiters, MachineUnreachableError, nextReach, reachConnection, reachIsLoading, UNKNOWN_REACH, type MachineReach, type ReachEvent } from "./machineConnection";
-import { useCloud } from "./cloud/CloudProvider";
-import { CLOUD_HOST_ID, CLOUD_HOST_NAME, createCloudEnvironment, isCloudHost, type CloudEnvironment } from "./cloud/mapping";
-import { phoneFileStartDeps } from "./cloud/fileStartDeps";
-import { archiveCloudSession, type CloudFileStartProgress, launchCloudOrchestrator, renameCloudSession, restoreCloudSession, resumeCloudAgent, sendCloudMessage, setCloudSessionPinned, spawnCloudWorker, unsupportedCloudAction, type CloudActionContext } from "./cloud/actions";
 import { emulatedHostSnapshots, useEmulatedMachines } from "./emulatedMachines";
 import type { ApprovalMode } from "./spawnApproval";
 import { viewMachine } from "./viewMachine";
@@ -115,7 +111,7 @@ export type SpawnOptions = {
 	mode?: SessionMode;
 	clientRequestId?: string;
 	/** Told as a Cloud task's files go up, so a slow link shows progress. */
-	onUploadProgress?: (progress: CloudFileStartProgress) => void;
+
 };
 
 type AppState = {
@@ -147,12 +143,6 @@ type AppState = {
 	allSessions: HostedSession[];
 	allProjects: HostedProject[];
 	allOrchestrators: HostedOrchestrator[];
-	/**
-	 * Orchestrator Cloud as an environment beside the paired machines, while signed in.
-	 * Its rows are already in allSessions/allProjects/allOrchestrators under
-	 * CLOUD_HOST_ID; screens that list environments add this entry.
-	 */
-	cloud: CloudEnvironment | null;
 	/** Whether the first config resolution has finished. Until it has, an
 	 *  unconfigured store means "still finding the machine", not "unpaired". */
 	configResolved: boolean;
@@ -341,7 +331,6 @@ export function HostScope({ hostId, children }: { hostId: string; children: Reac
 	const host = app.hostStates.find((item) => item.hostId === hostId);
 	const isSelected = app.currentHostId === hostId;
 	const scoped = useMemo<AppState>(() => {
-		if (isCloudHost(hostId)) return cloudScope(app);
 		if (isSelected) return app;
 		const config = host?.config ?? null;
 		const projects = host?.projects ?? [];
@@ -395,52 +384,6 @@ export function HostScope({ hostId, children }: { hostId: string; children: Reac
 }
 
 /**
- * The project and board screens with Orchestrator Cloud behind them: its projects,
- * workers and orchestrators, every action routed to the control plane by the
- * cloud host id. Cloud has no daemon config, pairing endpoints or archive pages.
- */
-function cloudScope(app: AppState): AppState {
-	const cloud = app.cloud;
-	return {
-		...app,
-		config: null,
-		configured: false,
-		currentHostId: CLOUD_HOST_ID,
-		selectedHostName: CLOUD_HOST_NAME,
-		activeEndpoints: [],
-		projects: cloud?.projects ?? [],
-		projectsKnown: Boolean(cloud),
-		sessions: cloud?.sessions ?? [],
-		archive: null,
-		orchestrators: cloud?.orchestrators ?? [],
-		orchestratorId: null,
-		stats: {},
-		activeProjectId: ALL_PROJECTS,
-		reach: cloud ? { phase: "connected", attempting: false } : UNKNOWN_REACH,
-		connection: cloud ? "open" : "connecting",
-		notificationsUnread: 0,
-		loading: !cloud,
-		error: null,
-		errorStatus: null,
-		unreachable: false,
-		linkHealth: "ok",
-		getLastSyncAt: () => Date.now(),
-		refresh: () => app.refreshHost(CLOUD_HOST_ID),
-		waitForConnection: () => Promise.reject(new AoError("MACHINE_RECONNECTING", RECONNECTING_ACTION_COPY)),
-		spawn: (opts) => app.spawn({ ...opts, hostId: CLOUD_HOST_ID }),
-		launchConductor: (projectId, clean, mode) => app.launchConductor(projectId, clean, mode, CLOUD_HOST_ID),
-		merge: (pr) => app.merge(pr, CLOUD_HOST_ID),
-		kill: (id) => app.kill(id, CLOUD_HOST_ID),
-		renameWorker: (id, name) => app.renameWorker(id, name, CLOUD_HOST_ID),
-		setWorkerPinned: (id, pinned) => app.setWorkerPinned(id, pinned, CLOUD_HOST_ID),
-		setWorkerRead: (id, read, replyAt) => app.setWorkerRead(id, read, replyAt, CLOUD_HOST_ID),
-		restore: (id) => app.restore(id, CLOUD_HOST_ID),
-		resumeAgent: (id) => app.resumeAgent(id, CLOUD_HOST_ID),
-		send: (id, message) => app.send(id, message, CLOUD_HOST_ID),
-	};
-}
-
-/**
  * While `frozen`, everything below sees the state as it was when it froze, so a
  * poll does not re-render it. It catches up as soon as it thaws.
  *
@@ -489,21 +432,6 @@ export function usePRs() {
 // Provider --------------------------------------------------------------------
 
 export function AppProvider({ children }: { children: ReactNode }) {
-	const cloudState = useCloud();
-	const [buildCloudEnvironment] = useState(() => createCloudEnvironment());
-	const cloud = useMemo(
-		() => cloudState.org ? buildCloudEnvironment(cloudState.projects, cloudState.sessions) : null,
-		[buildCloudEnvironment, cloudState.org, cloudState.projects, cloudState.sessions],
-	);
-	// Actions read the latest cloud state through a ref so their identities stay stable.
-	const cloudActionsRef = useRef<CloudActionContext>(null as unknown as CloudActionContext);
-	cloudActionsRef.current = {
-		client: cloudState.client, org: cloudState.org, projects: cloudState.projects, connections: cloudState.connections,
-		chatHarnesses: cloudState.chatHarnesses, sessions: cloudState.sessions, upsertSession: cloudState.upsertSession, refreshSessions: cloudState.refreshSessions,
-		upsertProject: cloudState.upsertProject, scoped: cloudState.scoped, files: phoneFileStartDeps,
-	};
-	const refreshCloudRef = useRef(cloudState.refresh);
-	refreshCloudRef.current = cloudState.refresh;
 	const [pairedHosts, setPairedHosts] = useState<Host[]>([]);
 	const [selectedHostId, setSelectedHostId] = useState<string | null>(null);
 	const [config, setConfig] = useState<ServerConfig | null>(null);
@@ -963,7 +891,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 	const waitForConnection = useCallback((hostId?: string): Promise<ServerConfig> => {
 		const selected = selectedHostIdRef.current;
 		if (hostId && hostId !== selected) {
-			if (isCloudHost(hostId)) return Promise.reject(new AoError("MACHINE_RECONNECTING", RECONNECTING_ACTION_COPY));
 			return otherHosts.waitForConnection(hostId);
 		}
 		const current = cfgRef.current;
@@ -1239,7 +1166,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 			lastSyncOwnerRef.current = c.hostId ?? null;
 			if (!openRef.current) {
 				openRef.current = true;
-				const trigger = everConnectedRef.current ? "reconnect" : "launch";
 				everConnectedRef.current = true;
 			}
 			// Badge count for the board's bell. Deliberately after the session fetch
@@ -1573,16 +1499,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 	// Orchestrator Cloud's rows join each machine's, tagged with the cloud environment.
 	const allSessions = useMemo(() => sessionRows([
 		...hostStates.map((host) => ({ ...host, rows: host.sessions })),
-		...(cloud ? [{ ...cloud, rows: cloud.sessions }] : []),
-	]), [cloud, hostStates, sessionRows]);
+	]), [ hostStates, sessionRows]);
 	const allProjects = useMemo(() => projectRows([
 		...hostStates.map((host) => ({ ...host, rows: host.projects })),
-		...(cloud ? [{ ...cloud, rows: cloud.projects }] : []),
-	]), [cloud, hostStates, projectRows]);
+	]), [ hostStates, projectRows]);
 	const allOrchestrators = useMemo(() => orchestratorRows([
 		...hostStates.map((host) => ({ ...host, rows: host.orchestrators })),
-		...(cloud ? [{ ...cloud, rows: cloud.orchestrators }] : []),
-	]), [cloud, hostStates, orchestratorRows]);
+	]), [ hostStates, orchestratorRows]);
 	const configForHost = useCallback((hostId: string): ServerConfig | null => {
 		if (hostId === selectedHostId) return cfgRef.current;
 		return otherHosts.configForHost(hostId);
@@ -1594,8 +1517,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 	}, [configForHost]);
 	const refreshHost = useCallback(async (hostId: string) => {
 		if (!mountedRef.current) return;
-		if (isCloudHost(hostId)) await refreshCloudRef.current();
-		else if (hostId === selectedHostId) {
+		if (hostId === selectedHostId) {
 			// No verified config means its endpoint race failed and its poll has
 			// stopped, so a fetch would return at once and a Retry do nothing. Race
 			// again instead: a config that answers restarts the poll.
@@ -1604,13 +1526,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
 		}
 		else await otherHosts.refreshHost(hostId);
 	}, [selectedHostId, fetchAll, reloadConfig, otherHosts.refreshHost]);
-	const hasCloud = Boolean(cloud);
 	const refreshAll = useCallback(async () => {
 		await Promise.all([
 			...hostStates.map((host) => refreshHost(host.hostId)),
-			...(hasCloud ? [refreshCloudRef.current()] : []),
 		]);
-	}, [hasCloud, hostStates, refreshHost]);
+	}, [ hostStates, refreshHost]);
 
 	// Pick a sensible project for actions that need one (spawn / conductor).
 	const targetProject = useCallback((): string | null => {
@@ -1620,11 +1540,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 	}, [activeProjectId, projects]);
 
 	const spawn = useCallback(
-		async ({ hostId, projectId, prompt, harness, model, effort, fastMode, approvalMode, accountId, mode, attachments, clientRequestId, onUploadProgress }: SpawnOptions) => {
+		async ({ hostId, projectId, prompt, harness, model, effort, fastMode, approvalMode, accountId, mode, attachments, clientRequestId, }: SpawnOptions) => {
 			const resolvedMode = mode ?? "chat";
 			return (async () => {
-				// Standalone on Cloud starts a standalone agent, which brings its own project.
-				if (isCloudHost(hostId)) return spawnCloudWorker(cloudActionsRef.current, { ...(projectId === STANDALONE_PROJECT ? { standalone: true } : { projectId }), prompt, harness, model, effort, approvalMode, mode: resolvedMode, attachments, clientRequestId, onProgress: onUploadProgress });
 				const c = requireConfig(hostId);
 				if (projectId === STANDALONE_PROJECT) {
 					const session = await spawnSession(c, { prompt, harness, model, effort, fastMode, approvalMode, accountId, mode: resolvedMode, attachments, clientRequestId });
@@ -1658,7 +1576,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 		// No mode means "Chat where this machine can run it": see apiLaunchOrchestrator.
 		async (projectId: string, clean = false, mode?: SessionMode, hostId?: string) =>
 			(async () => {
-				if (isCloudHost(hostId)) return launchCloudOrchestrator(cloudActionsRef.current, projectId, mode);
 				const c = requireConfig(hostId);
 				const link = await apiLaunchOrchestrator(c, projectId, clean, mode);
 				await refreshHost(c.hostId ?? "");
@@ -1670,7 +1587,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 	const merge = useCallback(
 		async (pr: DashboardPR, hostId?: string) =>
 			(async () => {
-				if (isCloudHost(hostId)) unsupportedCloudAction("merge");
 				const c = requireConfig(hostId);
 				await apiMergePR(c, pr);
 				await refreshHost(c.hostId ?? "");
@@ -1681,7 +1597,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 	const kill = useCallback(
 		async (id: string, hostId?: string) =>
 			(async () => {
-				if (isCloudHost(hostId)) return archiveCloudSession(cloudActionsRef.current, id);
 				const c = requireConfig(hostId);
 				await killSession(c, id);
 				await refreshHost(c.hostId ?? "");
@@ -1691,7 +1606,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
 	const renameWorker = useCallback(
 		async (id: string, displayName: string, hostId?: string) => {
-			if (isCloudHost(hostId)) return renameCloudSession(cloudActionsRef.current, id, displayName);
 			const c = requireConfig(hostId);
 			await apiRenameSession(c, id, displayName);
 			await refreshHost(c.hostId ?? "");
@@ -1701,7 +1615,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
 	const setWorkerPinned = useCallback(
 		async (id: string, pinned: boolean, hostId?: string) => {
-			if (isCloudHost(hostId)) return setCloudSessionPinned(cloudActionsRef.current, id, pinned);
 			const c = requireConfig(hostId);
 			await (pinned ? apiPinSession(c, id) : apiUnpinSession(c, id));
 			await refreshHost(c.hostId ?? "");
@@ -1711,7 +1624,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
 	const setWorkerRead = useCallback(
 		async (id: string, read: boolean, replyAt?: string | null, hostId?: string) => {
-			if (isCloudHost(hostId)) return;
 			if (read && !replyAt) return;
 			const c = requireConfig(hostId);
 			await (read && replyAt ? apiMarkSessionRead(c, id, replyAt) : apiMarkSessionUnread(c, id));
@@ -1723,7 +1635,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 	const restore = useCallback(
 		async (id: string, hostId?: string) =>
 			(async () => {
-				if (isCloudHost(hostId)) return restoreCloudSession(cloudActionsRef.current, id);
 				const c = requireConfig(hostId);
 				await restoreSession(c, id);
 				await refreshHost(c.hostId ?? "");
@@ -1737,7 +1648,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 	const resumeAgent = useCallback(
 		async (id: string, hostId?: string) =>
 			(async () => {
-				if (isCloudHost(hostId)) return resumeCloudAgent(cloudActionsRef.current, id);
 				const c = requireConfig(hostId);
 				await resumeSessionAgent(c, id);
 				await refreshHost(c.hostId ?? "");
@@ -1746,7 +1656,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 	);
 
 	const send = useCallback(async (id: string, message: string, hostId?: string) => {
-		await isCloudHost(hostId) ? sendCloudMessage(cloudActionsRef.current, id, message) : sendMessage(requireConfig(hostId), id, message);
+		sendMessage(requireConfig(hostId), id, message);
 	}, [requireConfig]);
 	const refresh = useCallback(async () => {
 		await fetchAll(true);
@@ -1774,7 +1684,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 			allSessions,
 			allProjects,
 			allOrchestrators,
-			cloud,
 			configResolved,
 			activeEndpoints,
 			projects,
@@ -1829,7 +1738,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 			allSessions,
 			allProjects,
 			allOrchestrators,
-			cloud,
 			configResolved,
 			projects,
 			projectsKnown,

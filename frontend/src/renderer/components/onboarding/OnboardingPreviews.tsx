@@ -6,7 +6,7 @@ import {
 	type KanbanColumn,
 	type ProductUITranslator,
 } from "@aoagents/product-ui";
-import { Archive, ArrowUp, Bell, CalendarClock, ChevronRight, Coffee, Copy, EllipsisVertical, File, Folder, FolderOpen, LayoutDashboard, LogIn, PanelLeft, PanelRight, Plus, Search, Settings, ShieldCheck, Smartphone, Undo2 } from "@/components/app-icons";
+import { Archive, ArrowUp, Bell, CalendarClock, ChevronRight, Coffee, Copy, EllipsisVertical, File, Folder, FolderOpen, LayoutDashboard, PanelLeft, PanelRight, Plus, Search, Settings, ShieldCheck, Smartphone, Undo2 } from "@/components/app-icons";
 import { AnimatePresence, animate as animateElement, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
@@ -498,15 +498,12 @@ export type PreviewSidebarProject = {
 };
 
 /** Mirrors Sidebar.tsx: nav rows, the Projects tree with session rows, the
- * Scratchpad header, and the footer (cloud account, Connect mobile, Settings
+ * Scratchpad header, and the footer (Connect mobile, Settings
  * with Stay Awake). */
 export function PreviewSidebar({
 	projects = [],
-	account,
 }: {
 	projects?: PreviewSidebarProject[];
-	/** The signed-in cloud account; the footer shows Sign in to cloud without one. */
-	account?: { name: string; avatarUrl?: string } | null;
 }) {
 	const { t } = useTranslation();
 	const [now] = useState(() => Date.now());
@@ -558,7 +555,6 @@ export function PreviewSidebar({
 			<div className="flex flex-col p-2 relative mt-auto gap-0 overflow-hidden border-t border-border-strong px-2 !py-2">
 				<div className="relative flex w-full min-w-46.5 flex-col gap-0.5">
 					<div className="relative h-9 overflow-hidden">
-						<SidebarAccountRow account={account ?? null} />
 					</div>
 					<div className="flex flex-col gap-0.5">
 						<button type="button" tabIndex={-1} className={FOOTER_ROW_CLASS}>
@@ -656,49 +652,6 @@ function PreviewSessionRow({ session, now, index }: { session: PreviewSidebarSes
 				</div>
 			</div>
 		</motion.li>
-	);
-}
-
-/** Mirrors Sidebar.tsx CloudSignInRow / CloudAccountRow: the row sign-in changes. */
-export function SidebarAccountRow({ account }: { account: { name: string; avatarUrl?: string } | null }) {
-	const { t } = useTranslation();
-	const reduceMotion = useReducedMotion();
-	// Signing in rolls the row over: Sign in to cloud lifts out as the account
-	// rises into its place.
-	return (
-		<AnimatePresence initial={false}>
-			<motion.button
-				type="button"
-				tabIndex={-1}
-				key={account ? "account" : "signin"}
-				className={cn(FOOTER_ROW_CLASS, "absolute inset-x-0 top-0")}
-				initial={reduceMotion ? false : { y: 36 }}
-				animate={{ y: 0 }}
-				exit={reduceMotion ? undefined : { y: -36 }}
-				transition={ROW_SPRING}
-			>
-				<span className={FOOTER_ROW_INNER_CLASS}>
-					{account ? <PreviewAccountAvatar account={account} /> : <LogIn aria-hidden="true" />}
-					<span className="min-w-0 truncate tracking-tight">{account ? account.name : t("shell.signInToAOCloud")}</span>
-				</span>
-			</motion.button>
-		</AnimatePresence>
-	);
-}
-
-/** Mirrors Sidebar.tsx AccountAvatar: the provider picture, else initials. */
-function PreviewAccountAvatar({ account }: { account: { name: string; avatarUrl?: string } }) {
-	const [broken, setBroken] = useState(false);
-	if (account.avatarUrl && !broken) {
-		return <img src={account.avatarUrl} alt="" referrerPolicy="no-referrer" className="size-icon-sm shrink-0 rounded-full object-cover" onError={() => setBroken(true)} />;
-	}
-	const initials = account.name.includes("@")
-		? account.name.charAt(0).toUpperCase()
-		: account.name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join("");
-	return (
-		<span className="grid size-icon-sm shrink-0 place-items-center rounded-full bg-[var(--color-bg-tertiary)] text-caption font-medium leading-none text-settings-label">
-			{initials}
-		</span>
 	);
 }
 

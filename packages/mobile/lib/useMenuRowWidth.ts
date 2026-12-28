@@ -1,5 +1,5 @@
 import { createContext, createElement, useCallback, useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { LayoutChangeEvent, View, ViewStyle, ViewInstance } from "react-native";
+import type { LayoutChangeEvent, ViewStyle, ViewInstance } from "react-native";
 
 /** The width a list's menu rows last measured, shared by the rows under one `MenuRowWidthScope`. */
 export type MenuRowWidths = RefObject<number | undefined>;

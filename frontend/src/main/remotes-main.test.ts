@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { AoError } from "../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../packages/shared/ao-error";
 import { describe, expect, it, vi } from "vitest";
 import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { LocalIdentityUnavailableError, computerName, registerRemotesIpc, remotesFilePath, type RemotesIpcDeps } from "./remotes-main";
 import { RemoteRegistry } from "./remote-registry";
 import { createLocalHostIdentity, IncompatibleRemoteVersionError, type RemoteHealth } from "./remote-request";
-import { ExpectedIpcError, installIpcErrorCapture, resetMainErrorCaptureForTests, setMainErrorSink } from "./main-error-capture";
+import { ExpectedIpcError } from "./expected-ipc-error";
 
 type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown>;
 
@@ -73,51 +73,37 @@ describe("computerName", () => {
 
 describe("registerRemotesIpc", () => {
 	it.each(["offline", "unauthorized", "signed-out", "account-gate", "unexpected"])("classifies %s IPC rejection without changing it", async (state) => {
-		resetMainErrorCaptureForTests();
-		try {
-			const ipc = fakeIpc();
-			installIpcErrorCapture(ipc.ipcMain as never);
-			const capture = vi.fn();
-			setMainErrorSink(capture);
-			const unexpected = new TypeError("unexpected probe failure");
-			registerRemotes(ipc.ipcMain, {
-				file: await tempFile(),
-				registry: new RemoteRegistry(async () => { throw new Error("must not connect"); }),
-				requireAccount: async () => { if (state === "account-gate") throw new ExpectedIpcError("Remote host storage is unavailable."); },
-				getAccountId: async () => state === "signed-out" ? "" : TEST_ACCOUNT,
-				identity: async () => "h_workbox",
-				probe: async () => {
-					if (state === "unexpected") throw unexpected;
-					return state === "unauthorized" ? "unauthorized" : "offline";
-				},
-			});
-			const result = ipc.invoke("remotes:connect", "http://192.0.2.1:1", "h_workbox");
-			if (state === "unexpected") {
-				await expect(result).rejects.toBe(unexpected);
-				expect(capture).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ category: "ipc", reason: "handler", error: unexpected }));
-			} else {
-				await expect(result).rejects.toThrow(state === "signed-out" || state === "account-gate" ? "Remote host storage is unavailable" : `is ${state}`);
-				expect(capture).not.toHaveBeenCalled();
-			}
-		} finally { resetMainErrorCaptureForTests(); }
+		const ipc = fakeIpc();
+		const unexpected = new TypeError("unexpected probe failure");
+		registerRemotes(ipc.ipcMain, {
+			file: await tempFile(),
+			registry: new RemoteRegistry(async () => { throw new Error("must not connect"); }),
+			requireAccount: async () => { if (state === "account-gate") throw new ExpectedIpcError("Remote host storage is unavailable."); },
+			getAccountId: async () => state === "signed-out" ? "" : TEST_ACCOUNT,
+			identity: async () => "h_workbox",
+			probe: async () => {
+				if (state === "unexpected") throw unexpected;
+				return state === "unauthorized" ? "unauthorized" : "offline";
+			},
+		});
+		const result = ipc.invoke("remotes:connect", "http://192.0.2.1:1", "h_workbox");
+		if (state === "unexpected") {
+			await expect(result).rejects.toBe(unexpected);
+		} else {
+			await expect(result).rejects.toThrow(state === "signed-out" || state === "account-gate" ? "Remote host storage is unavailable" : `is ${state}`);
+		}
 	});
 
 	it("preserves the code on a remotes:list failure requested by the renderer", async () => {
-		resetMainErrorCaptureForTests();
-		try {
-			const ipc = fakeIpc();
-			const capture = vi.fn();
-			setMainErrorSink(capture);
-			const error = new AoError("REMOTES_READ_FAILED", "Could not read remote hosts");
-			registerRemotes(ipc.ipcMain, {
-				file: await tempFile(),
-				registry: new RemoteRegistry(async () => { throw new Error("must not connect"); }),
-				requireAccount: async () => { throw error; },
-			});
-			await expect(ipc.invoke("remotes:list", true)).resolves.toEqual({ code: error.code, message: error.toString() });
-			expect(capture).toHaveBeenCalledExactlyOnceWith({ category: "ipc", reason: "handler", error, detail: "channel:remotes:list" });
-			await expect(ipc.invoke("remotes:list")).rejects.toBe(error);
-		} finally { resetMainErrorCaptureForTests(); }
+		const ipc = fakeIpc();
+		const error = new AoError("REMOTES_READ_FAILED", "Could not read remote hosts");
+		registerRemotes(ipc.ipcMain, {
+			file: await tempFile(),
+			registry: new RemoteRegistry(async () => { throw new Error("must not connect"); }),
+			requireAccount: async () => { throw error; },
+		});
+		await expect(ipc.invoke("remotes:list", true)).resolves.toEqual({ code: error.code, message: error.toString() });
+		await expect(ipc.invoke("remotes:list")).rejects.toBe(error);
 	});
 
 	it("hides this installation without deleting its account record or original password", async () => {

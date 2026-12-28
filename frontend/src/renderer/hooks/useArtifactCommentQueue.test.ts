@@ -77,8 +77,8 @@ describe("useArtifactCommentQueue", () => {
 		const sendMessage = vi.fn<(message: string) => Promise<void>>().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined);
 		const onSent = vi.fn();
 		const { result } = renderHook(() => useArtifactCommentQueue({ name: "plan.md", onSent, path: "plan.md", sendMessage, sessionId: "sess-q" }));
-		// Together past a cloud message's 64 KB.
-		const bodies = ["a", "b", "c"].map((letter) => letter.repeat(30_000));
+		// Together past one message's 4 KB.
+		const bodies = ["a", "b", "c"].map((letter) => letter.repeat(1_500));
 		for (const body of bodies) act(() => result.current.addAt({ kind: "file" }, body));
 		await act(async () => { await expect(result.current.send()).rejects.toThrow("offline"); });
 		expect(onSent).not.toHaveBeenCalled();
@@ -98,7 +98,7 @@ describe("useArtifactCommentQueue", () => {
 	it("sends every thread again once the rest of a failed Send N went from the chat box, but not once they were only taken out of it", async () => {
 		const sendMessage = vi.fn<(message: string) => Promise<void>>().mockResolvedValue(undefined);
 		const { result } = renderHook(() => useArtifactCommentQueue({ name: "plan.md", path: "plan.md", sendMessage, sessionId: "sess-q" }));
-		for (const letter of ["a", "b", "c"]) act(() => result.current.addAt({ kind: "file" }, letter.repeat(30_000)));
+		for (const letter of ["a", "b", "c"]) act(() => result.current.addAt({ kind: "file" }, letter.repeat(1_500)));
 		const failPartWay = async () => {
 			sendMessage.mockClear();
 			sendMessage.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("offline"));
@@ -125,7 +125,7 @@ describe("useArtifactCommentQueue", () => {
 	it("sends a delivered thread again once it has changed", async () => {
 		const sendMessage = vi.fn<(message: string) => Promise<void>>().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined);
 		const { result } = renderHook(() => useArtifactCommentQueue({ name: "plan.md", path: "plan.md", sendMessage, sessionId: "sess-q" }));
-		for (const letter of ["a", "b", "c"]) act(() => result.current.addAt({ kind: "file" }, letter.repeat(30_000)));
+		for (const letter of ["a", "b", "c"]) act(() => result.current.addAt({ kind: "file" }, letter.repeat(1_500)));
 		await act(async () => { await expect(result.current.send()).rejects.toThrow("offline"); });
 		act(() => useArtifactCommentsStore.getState().replyThread(key, artifact()!.threads![0]!.id, "One more thing"));
 		await act(async () => { await result.current.send(); });

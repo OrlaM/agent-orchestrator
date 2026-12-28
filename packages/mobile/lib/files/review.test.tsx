@@ -22,7 +22,6 @@ vi.mock("react-native", async () => {
 });
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 34, left: 0 }) }));
 vi.mock("react-native-gesture-handler", async () => {
-	const React = await import("react");
 	const chain: Record<string, unknown> = new Proxy({}, {
 		get: (_target, key: string) => (callback: unknown) => {
 			if (typeof callback === "function") fixtures.pan[key] = callback as (...args: unknown[]) => void;

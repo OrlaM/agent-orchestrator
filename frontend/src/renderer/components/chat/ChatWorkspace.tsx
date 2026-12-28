@@ -17,8 +17,6 @@ import { TurnWorkSummary } from "./TurnWorkSummary";
 import { HistoryAnchorSnapshot } from "./HistoryAnchorSnapshot";
 import { TurnSettleSnapshot } from "./TurnSettleSnapshot";
 import { useChatDraftTranslation } from "../../lib/chat-draft-messages";
-import { cloudAttachmentReference, splitCloudAttachmentReferences } from "../../lib/cloud-attachments";
-import { cloudChatStartingInPlace } from "../../lib/cloud-lifecycle";
 import { notifyComposerSent } from "../../lib/guided-tour-signals";
 import { isSettingsPageOpen, onDedicatedShortcut } from "../../hooks/useAppShortcut";
 import { tabShortcutsTargetInspector, useTabShortcutsTargetInspector } from "../../lib/inspector-shortcut-scope";
@@ -258,7 +256,7 @@ import { ChatTokenSkills } from "./sentComposerTokens";
 import { ComposerChipSourcesContext, type ComposerChipSources } from "./ComposerChip";
 import { ChatComposer, type ChatComposerHandle, type ComposerMentionSource, type StoredComposerAttachment } from "./ChatComposer";
 import type { ComposerReferenceSource } from "./composerSuggest";
-import type { ComposerMention } from "../../lib/cloud-mentions";
+import type { ComposerMention } from "../../lib/composer-mentions";
 import { ContextMeter } from "./ContextMeter";
 import { stagedAttachmentParts, attachmentName } from "./messageAttachments";
 import type { QueuedMessageEditOptions } from "../../types/conversation";
@@ -526,7 +524,6 @@ export interface ChatWorkspaceProps {
 	assetSessionId?: string;
 	/** Selected remote host, even while its connection has no proxy origin. */
 	remoteHostId?: string;
-	sessionLinkSourceKind?: "cloud";
 	/** Session-level actions owned above the conversation surface. */
 	headerActions?: ReactNode;
 	/** Agent-session actions on the primary chat tab (interface switch, handoff). */
@@ -816,8 +813,6 @@ export interface ChatWorkspaceProps {
 	onStageAttachments?: (attachments: OutgoingAttachment[], signal?: AbortSignal) => Promise<string[]>;
 	/** Releases or renews the leases of files staged for the draft; see ChatComposer. */
 	onUpdateAttachmentLeases?: UpdateAttachmentLeases;
-	/** Staged files are uploaded to AO Cloud, up to maxBytes each; see ChatComposer. */
-	cloudAttachments?: { maxBytes: number };
 	/** The provider negotiated native image prompt blocks. */
 	nativeImages?: boolean;
 	/**
@@ -1036,7 +1031,6 @@ function ChatWorkspaceContent({
 	assetBaseUrl,
 	assetSessionId,
 	remoteHostId,
-	sessionLinkSourceKind,
 	headerActions,
 	sessionTabAction,
 	tabStripAction,
@@ -1175,7 +1169,6 @@ function ChatWorkspaceContent({
 	sendAwaitingTurn = false,
 	onStageAttachments,
 	onUpdateAttachmentLeases,
-	cloudAttachments,
 	nativeImages,
 	onSteer,
 	showSteerButton,
@@ -1254,7 +1247,6 @@ function ChatWorkspaceContent({
 		retryable: retryableTurns,
 		retryControl,
 		hostId: activeRemoteHostId,
-		cloud: Boolean(session?.cloud),
 		newWorkDisabled: Boolean(newWorkDisabled),
 	});
 	const limitedTurn = latestSettledTurn?.state === "failed" && latestSettledTurn.usageLimit &&
@@ -1299,7 +1291,7 @@ function ChatWorkspaceContent({
 	// A running turn cannot be running without a controller: it settles instead of
 	// spinning forever (#6064).
 	const turn = activeTurn(snapshot, { controllerStopped });
-	const signInRequired = needsReauth(snapshot) && agentAccountProviderFor(snapshot.harness) !== null && !activeRemoteHostId && !session?.cloud;
+	const signInRequired = needsReauth(snapshot) && agentAccountProviderFor(snapshot.harness) !== null && !activeRemoteHostId;
 	const startupState =
 		session?.provisionState === "provisioning" || session?.provisionState === "failed"
 			? session.provisionState
@@ -1964,12 +1956,6 @@ function ChatWorkspaceContent({
 				attachments.push({ id: `content-${index}`, contentIndex: index, contentType: item.type,
 					name: item.name || (item.type === "image" ? `Image ${index + 1}` : item.uri || "Attachment") });
 			});
-			// A cloud message's files are kept by their reference, as the composer
-			// stages a new one, so saving lists them with any file added.
-			(message.cloudAttachments ?? []).forEach((attachment) => {
-				const path = cloudAttachmentReference(attachment);
-				attachments.push({ id: path, name: attachment.fileName, path });
-			});
 			updateQueueDraft({ turnId, ownerId: crypto.randomUUID(), text: parts.body, expectedRevision: message.revision, attachments, stagedAttachments: [] });
 		},
 		[newWorkDisabled, queuedMessages, updateQueueDraft],
@@ -2002,7 +1988,6 @@ function ChatWorkspaceContent({
 		turn?.state === "running" ? { turnId: turn.id, sentAfterSequence: snapshot.latestSequence } : undefined);
 	const latestSequence = useStableCallback(() => snapshot.latestSequence);
 	const steerSessionId = useStableCallback(() => snapshot.sessionId);
-	const takesCloudFiles = Boolean(cloudAttachments);
 	const steer = useCallback(
 		async (
 			text: string,
@@ -2021,7 +2006,7 @@ function ChatWorkspaceContent({
 			// A recovery sends what its first attempt did: the daemon ignores it, and Cloud sends it again.
 			const steerText = carried ? carried.text : text;
 			// A Cloud steer with files goes through the queue, which shows it.
-			const target = recoverOnly || (takesCloudFiles && splitCloudAttachmentReferences(text).attachmentIds.length) ? undefined : steerEchoTarget();
+			const target = recoverOnly ? undefined : steerEchoTarget();
 			if (target) {
 				setSteerEchoes((current) => [
 					...current.filter((echo) => echo.clientMessageId !== id),
@@ -2086,7 +2071,7 @@ function ChatWorkspaceContent({
 				throw error;
 			}
 		},
-		[cancelOpenQuestion, carryComments, draftPersistenceAvailable, draftScope, latestSequence, openQuestionRequestId, promoteQueuedTurn, sendWithRoute, settleCarried, stableSteer, steerEchoTarget, steerSessionId, takesCloudFiles],
+		[cancelOpenQuestion, carryComments, draftPersistenceAvailable, draftScope, latestSequence, openQuestionRequestId, promoteQueuedTurn, sendWithRoute, settleCarried, stableSteer, steerEchoTarget, steerSessionId],
 	);
 	const acceptedClientMessageIdsNow = useMemo(
 		() =>
@@ -2372,7 +2357,7 @@ function ChatWorkspaceContent({
 		snapshot.turns.some((entry) => entry.state !== "queued" && entry.state !== "running") ||
 		snapshot.items.some((item) => (item.kind === "message" && item.role === "assistant") || (item.kind === "activity" && item.activityKind === "error"));
 	// A chat that is up with nothing coming: waited out rather than covered for good.
-	const chatStalled = !startupState && !historyPending && !(session?.cloud && !session.runtimeConnected) &&
+	const chatStalled = (!startupState && !historyPending) &&
 		(controllerStopped || (snapshot.controller.state === "ready" && snapshot.turns.length === 0));
 	useEffect(() => {
 		if (!reportSetUp || (!chatAnswered && !chatStalled)) return;
@@ -2446,7 +2431,7 @@ function ChatWorkspaceContent({
 					appPermissionMode={appPermissionMode}
 					onRememberForAllProjects={onRememberForAllProjects}
 					harness={snapshot.harness}
-					showApprovalMode={showApprovalMode ?? !session?.cloud}
+					showApprovalMode={showApprovalMode ?? true}
 					permissionsFixed={permissionsFixed}
 					approvalModes={approvalModes}
 					approvalModeLimits={approvalModeLimits}
@@ -2499,7 +2484,6 @@ function ChatWorkspaceContent({
 			permissionsFixed,
 			approvalModes,
 			approvalModeLimits,
-			session?.cloud,
 			snapshot.controller.state,
 			hasVisibleItems,
 			hasTurn,
@@ -2653,12 +2637,8 @@ function ChatWorkspaceContent({
 		startupState === "provisioning" || agentResuming ||
 		(!loadingQuietly && (snapshot.controller.state === "connecting" || snapshot.controller.state === "recovering"))
 	);
-	// A boat or Freestyle Chat session starting or waking stays on its conversation:
-	// the composer shimmers and its messages wait in the control plane's turn
-	// queue until the worker connects (cloudChatStartingInPlace).
-	const cloudStarting = cloudChatStartingInPlace(session);
 	// A local or other-provider orchestrator opens its composer once it is up.
-	const startupQueues = cloudStarting || (session?.provisionState === "provisioning" && sessionRole !== "orchestrator");
+	const startupQueues = (session?.provisionState === "provisioning" && sessionRole !== "orchestrator");
 	const orchestratorBlocksComposer = orchestratorStarting && !startupQueues;
 	// A message the user sent whose turn the snapshot does not hold yet: still on
 	// its way, or accepted before the next read lands. A next message waits behind
@@ -2849,14 +2829,13 @@ function ChatWorkspaceContent({
 	}, [conversationEmpty]);
 
 	const markdownFileSource = useMemo(
-		() => markdownFilePreviewSource(snapshot.sessionId, activeRemoteHostId, session?.cloud?.orgId),
-		[snapshot.sessionId, activeRemoteHostId, session?.cloud?.orgId],
+		() => markdownFilePreviewSource(snapshot.sessionId, activeRemoteHostId),
+		[snapshot.sessionId, activeRemoteHostId],
 	);
 	// What the chips in the composer and in sent messages show on hover.
-	const chipSessionSourceKind = sessionLinkSourceKind ?? (session?.cloud ? "cloud" : undefined);
 	const chipSources = useMemo<ComposerChipSources>(
-		() => ({ skills: skills ?? NO_SKILLS, sessionHostId: activeRemoteHostId, sessionSourceKind: chipSessionSourceKind, openSession: onSessionLinkOpen, markdownFileSource }),
-		[skills, activeRemoteHostId, chipSessionSourceKind, onSessionLinkOpen, markdownFileSource],
+		() => ({ skills: skills ?? NO_SKILLS, sessionHostId: activeRemoteHostId, openSession: onSessionLinkOpen, markdownFileSource }),
+		[skills, activeRemoteHostId, onSessionLinkOpen, markdownFileSource],
 	);
 
 	const controllerInput: ControllerNoticeInput = {
@@ -3043,7 +3022,7 @@ function ChatWorkspaceContent({
 					{/* The band on the chat box already offers the login; the banner would say it twice. */}
 					{snapshot.account && !chatLogin.band ? (
 						<ReauthBanner key={`${snapshot.sessionId}:${snapshot.conversationId}`} account={snapshot.account} harness={snapshot.harness} sessionId={snapshot.sessionId}
-							hostId={activeRemoteHostId} cloud={Boolean(session?.cloud)} onLogIn={chatLogin.logIn} />
+							hostId={activeRemoteHostId} onLogIn={chatLogin.logIn} />
 					) : null}
 					{!draftPersistenceAvailable ? (
 						<div role="status" className="flex shrink-0 items-center gap-2 border-b border-border bg-surface px-4 py-2 text-xs text-muted-foreground">
@@ -3072,11 +3051,10 @@ function ChatWorkspaceContent({
 							remoteHost={Boolean(activeRemoteHostId)}
 							hostLocalLinks={hostLocalLinks}
 							sessionLinkHostId={activeRemoteHostId}
-							sessionLinkSourceKind={sessionLinkSourceKind ?? (session?.cloud ? "cloud" : undefined)}
 							markdownFileSource={markdownFileSource}
 							workspacePaths={filePaths}
 						>
-							<ChatImageSourceProvider sessionId={assetSessionId ?? snapshot.sessionId} assetBaseUrl={assetBaseUrl} remoteHost={Boolean(activeRemoteHostId)} hostId={activeRemoteHostId} artifacts={session?.artifactFiles} artifactsLoaded={Boolean(session)} cloud={session?.cloud}>
+							<ChatImageSourceProvider sessionId={assetSessionId ?? snapshot.sessionId} assetBaseUrl={assetBaseUrl} remoteHost={Boolean(activeRemoteHostId)} hostId={activeRemoteHostId} artifacts={session?.artifactFiles} artifactsLoaded={Boolean(session)}>
 							<ChatHostId.Provider value={activeRemoteHostId}>
 							<ChatTokenSkills.Provider value={skills ?? NO_SKILLS}>
 							<ChatReviewerProvider onOpenReviewer={openReviewerTab}>
@@ -3102,7 +3080,6 @@ function ChatWorkspaceContent({
 									controllerStopped={controllerStopped}
 									assetBaseUrl={assetBaseUrl}
 									remoteHost={Boolean(activeRemoteHostId)}
-									findUnavailable={Boolean(session?.cloud)}
 									loginLines={chatLogin.lines}
 									retryableTurns={retryableTurns}
 									draftScope={draftScope}
@@ -3150,11 +3127,11 @@ function ChatWorkspaceContent({
 									openingStartedAt={openingStartedAt}
 									// A boat or Freestyle Chat session started from this device: the row under its
 									// brief says the session is still starting until its worker connects.
-									openingStartupLabel={cloudStarting && openingStartedAt ? t("chat.startup.startingSession") : undefined}
+									openingStartupLabel={undefined}
 									// A Cloud turn no agent has taken yet: the session is starting until its
 									// worker connects, then setting up the project (checkout, Setup, the
 									// agent's start) until the agent opens the turn.
-									pendingTurnLabel={session?.cloud ? t(session.runtimeConnected ? "chat.startup.settingUpProject" : "chat.startup.startingSession") : undefined}
+									pendingTurnLabel={undefined}
 									arriving={arrivingInChat}
 								/>
 								</BotQuestion.Provider>
@@ -3197,7 +3174,7 @@ function ChatWorkspaceContent({
 											(retryControl.autoResumeTurnId === limitedTurn.id ? retryControl.autoResumeError : undefined)}
 										// Until an agent is picked, say that picking one is a way on. A Cloud
 										// chat's agents are the account's, which this computer's readiness does not cover.
-										hint={agentSwitch && !agentSwitch.disabled && !agentSwitch.pending && !agentSwitch.cloudOrgId
+										hint={agentSwitch && !agentSwitch.disabled && !agentSwitch.pending
 											? <UsageLimitSwitchHint currentHarness={snapshot.harness} hostId={agentSwitch.hostId} />
 											: undefined}
 									/>
@@ -3301,11 +3278,11 @@ function ChatWorkspaceContent({
 										busy={busy}
 										willQueue={Boolean(turn) || sentTurnPending || startupQueues || accountMoveQueues}
 										queuePlaceholder={
-											session?.provisionState === "provisioning" || cloudStarting || accountMoveQueues
+											(session?.provisionState === "provisioning") || accountMoveQueues
 												? t("chat.startup.queuePlaceholder", { agent: agentLabel(snapshot.harness) })
 												: undefined
 										}
-										starting={orchestratorStarting || arrivingInChat || cloudStarting || composerStarting || restoring}
+										starting={(orchestratorStarting || arrivingInChat) || composerStarting || restoring}
 										restoring={restoring}
 										disabled={composerDisabled}
 										sendBlockedReason={sendBlockedReason}
@@ -3356,7 +3333,6 @@ function ChatWorkspaceContent({
 										onFileQuery={onFileQuery}
 										onStageAttachments={newWorkDisabled ? undefined : onStageAttachments}
 										onUpdateAttachmentLeases={onUpdateAttachmentLeases}
-										cloudAttachments={cloudAttachments}
 										holdAttachments={newWorkDisabled ? undefined : holdAttachments}
 										onHeldAttachmentsChange={onHeldAttachmentsChange}
 										attachmentsRefusal={attachmentsRefusal}
@@ -9479,13 +9455,12 @@ function retryableFailedTurns(snapshot: ConversationSnapshot, consumed: Readonly
  * refused the same way and becomes the latest, so it is the one sent again after
  * the login: that is how it queues.
  */
-function useChatLogin({ snapshot, retryable, retryControl, hostId, cloud, newWorkDisabled }: {
+function useChatLogin({ snapshot, retryable, retryControl, hostId, newWorkDisabled }: {
 	snapshot: ConversationSnapshot;
 	/** The snapshot's failed turns a retry can pick up. */
 	retryable: ReadonlyMap<string, ConversationTurn>;
 	retryControl?: ChatRetryControl;
 	hostId?: string;
-	cloud: boolean;
 	newWorkDisabled: boolean;
 }): { band?: ChatLoginBandProps; lines: ReadonlyMap<string, TurnOutcomeLogin>; locked: boolean; logIn: () => void } {
 	const workedTurnIds = useMemo(() => turnsThatDidWork(snapshot), [snapshot]);
@@ -9515,7 +9490,7 @@ function useChatLogin({ snapshot, retryable, retryControl, hostId, cloud, newWor
 	// be loaded.
 	const historyLoaded = !snapshot.hasMoreBefore || snapshot.items.some((item) =>
 		item.kind === "message" && item.role === "user" && item.turnId === refusedId);
-	const queued = resendable && !cloud && historyLoaded && !workedTurnIds.has(refusedId!);
+	const queued = resendable && historyLoaded && !workedTurnIds.has(refusedId!);
 	// The daemon found this session's login working again after the refusal, however
 	// it came back (a login in a terminal, a token that refreshed): the user is in.
 	const account = snapshot.account;
@@ -9557,7 +9532,7 @@ function useChatLogin({ snapshot, retryable, retryControl, hostId, cloud, newWor
 	// The account this session runs on, read as soon as a login is on offer, so Log
 	// in signs in that account rather than this computer's CLI login. A remote
 	// host's accounts are not readable from here, and the cloud's login is its own.
-	const readsAccount = Boolean(provider && !hostId && !cloud && (refused || needsReauth(snapshot)));
+	const readsAccount = Boolean((provider && !hostId) && (refused || needsReauth(snapshot)));
 	const [sessionAccount, setSessionAccount] = useState<{ sessionId: string; provider: string; accountId?: string }>();
 	useEffect(() => {
 		if (!readsAccount || !provider) return;
@@ -9613,7 +9588,7 @@ function useChatLogin({ snapshot, retryable, retryControl, hostId, cloud, newWor
 		ui.openGlobalSettings("harness", {
 			focusAgentId: snapshot.harness,
 			...(hostId ? { hostId } : {}),
-			harnessView: cloud ? "cloud" : "local",
+			harnessView: "local",
 			...(accountId ? { loginAccountId: accountId } : { startLogin: true }),
 			preserveProject: true,
 		});
@@ -9678,7 +9653,7 @@ function useChatLogin({ snapshot, retryable, retryControl, hostId, cloud, newWor
 		// login finished where this chat does not look always has a way on. A cloud
 		// chat reads as refused only while its agent's Cloud connection is missing or
 		// invalid (the Cloud surface marks it), so it stays shut until that works.
-		locked: Boolean(refused) && (cloud || (resendable &&
+		locked: Boolean(refused) && ((resendable &&
 			(state === "signedOut" || state === "waiting" || (state === "failed" && !loggedIn)))),
 		...(refused ? {
 			band: {

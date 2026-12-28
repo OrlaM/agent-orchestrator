@@ -124,7 +124,7 @@ export function TaskModelPicker({
 			// Default sends no model, so the project's or the agent's own applies.
 			// A local direct-entry task needs it too, to undo a typed model ID.
 			onUseDefault={allowNativeSelection || directEntry ? () => onModelChange("") : undefined}
-			emptyLabel={allowNativeSelection ? t("newTask.cloudConfiguredDefault") : undefined}
+			emptyLabel={allowNativeSelection ? t("newTask.configuredDefault") : undefined}
 			footer={footer}
 			modelHint={modelHint}
 			agentLabel={agentLabel}

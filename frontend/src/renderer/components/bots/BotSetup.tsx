@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ExternalLink, FolderOpen, GitFork, LoaderCircle, Plus, TriangleAlert } from "@/components/app-icons";
+import { Check, ExternalLink, FolderOpen, GitFork, LoaderCircle, TriangleAlert } from "@/components/app-icons";
 import { type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type CloneProgress, usePreparedClone } from "../../hooks/usePreparedClone";
@@ -17,27 +17,21 @@ import {
 	setupSteps,
 } from "../../lib/bot-setup";
 import { botColorVar } from "../../lib/bot-palette";
-import { sameRepository } from "../../lib/cloud-project-repos";
 import { checkRepos, repoFailuresText } from "../../lib/repo-add";
 import { cn } from "../../lib/utils";
-import { CLOUD_PROJECT_KIND, STANDALONE_WORKSPACE_ID, type WorkspaceSummary } from "../../types/workspace";
+import { STANDALONE_WORKSPACE_ID, type WorkspaceSummary } from "../../types/workspace";
 import { cloneParentKey, clonePhaseKeys, joinCloneDestination, lastCloneParent, repositoryNameFromGitUrl } from "../CloneRepositoryDialog";
 import { BubbleReplies, formatMessageTimestamp } from "../chat/ChatTimelineItems";
 import { BotWorkingBubble } from "../chat/BotWorkingBubble";
 import { REPLY_BUBBLE_CLASS } from "../chat/chatBubble";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { Pressable } from "../ui/pressable";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { BotMascot } from "./BotMascot";
 import { useBotRepoAdding } from "./BotRepoAdder";
 import { type BotView, projectBotViewId, useBotOps } from "./bot-ops";
 import { type BotRepoSetUp, BotRepoSetupQueue, type BotRepoToSetUp } from "./BotRepoSetup";
-import { type CloudRepoSources, cloudRepoAccount, useCloudRepoSources } from "./CloudRepoSources";
-import { RepoMultiPicker } from "./RepoMultiPicker";
-import { GitHubIcon } from "../GitHubIcon";
 import { RemoteDirectoryPicker } from "../RemoteDirectoryPicker";
-import { gitHubFullNameFromRemote, repositoryOwner } from "../../lib/cloud-folder-upload";
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 /** A question, open or answered, as a card in the bot's message. */
@@ -435,35 +429,14 @@ export function BotSetup(props: {
 	// Repos picked before Continue; it starts from the bot's own.
 	const [picked, setPicked] = useState<string[]>(() => props.bot.repos.map((repo) => repo.path));
 	const picks = { picked, setPicked };
-	return ops.repoKind === "github" ? <CloudBotSetup {...props} {...picks} /> : <BotSetupBody {...props} {...picks} />;
+	return ops.repoKind === "github" ? null : <BotSetupBody {...props} {...picks} />;
 }
 
-/**
- * A cloud orchestrator's setup: the same question, its repos the GitHub
- * repositories its organization grants, or folders that join as one.
- */
-function CloudBotSetup(props: { bot: BotView; record: BotSetupRecord; onRecord: (record: BotSetupRecord) => void } & RepoPicks) {
-	const ops = useBotOps();
-	// The question's own picker takes the repos folders become.
-	const addReposRef = useRef<(urls: string[]) => void>(() => undefined);
-	const sources = useCloudRepoSources({
-		cloudOrgId: ops.cloudOrgId,
-		enabled: true,
-		// The current picks, not the saved repos: one unticked here can be picked again through its folder.
-		existing: props.picked,
-		onRepos: (urls) => addReposRef.current(urls),
-		// A folder on its way in shows on its own row of the question, not in a card under it.
-		progressInRow: true,
-	});
-	return <BotSetupBody {...props} sources={sources} addReposRef={addReposRef} />;
-}
-
-function BotSetupBody({ bot, record, onRecord, picked, setPicked, sources, addReposRef }: {
+function BotSetupBody({ bot, record, onRecord, picked, setPicked, addReposRef }: {
 	bot: BotView;
 	record: BotSetupRecord;
 	onRecord: (record: BotSetupRecord) => void;
 	/** A cloud orchestrator's repo sources; absent for a local one. */
-	sources?: CloudRepoSources;
 	addReposRef?: { current: (urls: string[]) => void };
 } & RepoPicks) {
 	const { t } = useTranslation();
@@ -492,18 +465,14 @@ function BotSetupBody({ bot, record, onRecord, picked, setPicked, sources, addRe
 	// hold only Orchestrator's files, not a repo to coordinate.
 	const projects = useMemo(
 		() => workspaces
-			.filter((workspace) => workspace.hostId === host?.id && workspace.kind !== CLOUD_PROJECT_KIND && workspace.id !== STANDALONE_WORKSPACE_ID && !workspace.standaloneAgent && workspace.path)
+			.filter((workspace) => (workspace.hostId === host?.id) && workspace.id !== STANDALONE_WORKSPACE_ID && !workspace.standaloneAgent && workspace.path)
 			.filter((workspace) => !workspace.rootManaged && projectBotViewId(workspace) !== bot.id)
 			.map((workspace) => ({ path: workspace.path, name: workspace.name })),
 		[workspaces, host?.id, bot.id],
 	);
-	// A cloud orchestrator's repos are GitHub repositories (keyed by URL): the
-	// ones the organization's GitHub App grants, or folders that join as one.
-	const cloud = Boolean(sources);
 	const folderCandidates = useMemo(() => botRepoCandidates(host ? [] : ops.recentRepos, projects), [host, ops.recentRepos, projects]);
 	const candidates = useMemo(
-		() => (sources ? sources.granted.map((repo) => ({ path: repo.url, name: repo.fullName, lastUsed: false })) : folderCandidates),
-		[folderCandidates, sources],
+		() => folderCandidates, [folderCandidates],
 	);
 	const [added, setAdded] = useState<{ path: string; name: string }[]>([]);
 	useEffect(() => setError(undefined), [step]);
@@ -542,7 +511,7 @@ function BotSetupBody({ bot, record, onRecord, picked, setPicked, sources, addRe
 	// Checks a folder as it is picked, so one that can't join says so on its row at once.
 	const checkPicked = (path: string) => {
 		// A GitHub repository needs no folder check; the control plane checks it as it joins.
-		if (cloud || bot.repos.some((repo) => repo.path === path)) return;
+		if (bot.repos.some((repo) => repo.path === path)) return;
 		const id = (checkIds.current[path] ?? 0) + 1;
 		checkIds.current[path] = id;
 		const current = () => checkIds.current[path] === id;
@@ -564,10 +533,6 @@ function BotSetupBody({ bot, record, onRecord, picked, setPicked, sources, addRe
 	};
 	// A folder joins only once it's a Git repo on a remote: check the new ones first.
 	const continueRepos = async (paths: string[]) => {
-		if (cloud) {
-			await setRepos(paths);
-			return;
-		}
 		setError(undefined);
 		setChecking(true);
 		const fresh = paths.filter((path) => !bot.repos.some((repo) => repo.path === path));
@@ -599,13 +564,7 @@ function BotSetupBody({ bot, record, onRecord, picked, setPicked, sources, addRe
 		setPicked((current) => (on ? [...current, path] : current.filter((item) => item !== path)));
 		if (on) checkPicked(path);
 	};
-	// Every repo of a cloud orchestrator comes through one GitHub account: the first picked one's.
-	const cloudAccount = cloud ? cloudRepoAccount(picked) : undefined;
-	const otherAccount = (path: string) => {
-		const fullName = gitHubFullNameFromRemote(path);
-		return Boolean(cloudAccount && fullName && repositoryOwner(fullName).toLowerCase() !== cloudAccount);
-	};
-	const blockedOf = (path: string) => blocked[path] ?? (otherAccount(path) ? t("projectBots.cloudRepos.otherAccountWarning", { account: cloudAccount }) : undefined);
+	const blockedOf = (path: string) => blocked[path];
 	const pickedBlocked = picked.some((path) => blockedOf(path));
 	const adding = useBotRepoAdding({ onAdd: addRepo, onAddFolders: addRepos, existingPaths: picked });
 	const cloning = useChatClone({ bot, onCloned: addRepo });
@@ -615,7 +574,7 @@ function BotSetupBody({ bot, record, onRecord, picked, setPicked, sources, addRe
 	let footerStart: ReactNode;
 	let footerEnd: ReactNode;
 	// Until GitHub is connected there is nothing to pick from: the question shows only its ways forward.
-	const nothingToPick = Boolean(sources) && (!sources?.connected || sources.needsAuthorization) && picked.length === 0 && !sources?.progress;
+	const nothingToPick = false;
 	// A real choice next to Continue, so a filled secondary button rather than a muted one that reads as disabled.
 	const later = (onClick: () => void) => (
 		<Button variant="secondary" size="sm" disabled={busy} onClick={onClick}>
@@ -625,25 +584,7 @@ function BotSetupBody({ bot, record, onRecord, picked, setPicked, sources, addRe
 	if (step === "repos") {
 		const all = [...candidates, ...added.filter((repo) => !candidates.some((candidate) => candidate.path === repo.path)).map((repo) => ({ ...repo, lastUsed: false }))];
 		// A cloud orchestrator picks from a dropdown, so only the picked repos are rows, under it.
-		const shown = sources ? picked.map((path) => all.find((repo) => repo.path === path) ?? { path, name: nameOf(path), lastUsed: false }) : all;
-		if (sources?.needsAuthorization) picker = sources.authorization;
-		else if (sources?.connected) {
-			picker = (
-				<RepoMultiPicker
-					trigger={
-						<Pressable disabled={busy} className="flex h-control-form w-full items-center gap-2 rounded-(--radius-control) border border-border bg-(--color-bg-import-card) px-3 text-control text-muted-foreground transition-colors hover:border-foreground/30 disabled:opacity-50">
-							<Plus aria-hidden="true" className="size-icon-sm shrink-0" />
-							<span className="min-w-0 flex-1 truncate">{t("projectBots.cloudRepos.addRepositories")}</span>
-							<ChevronDown aria-hidden="true" className="size-icon-sm shrink-0" />
-						</Pressable>
-					}
-					repos={sources.granted}
-					picked={picked}
-					account={cloudAccount}
-					onToggle={(url, on) => setPicked((current) => (on ? [...current, url] : current.filter((item) => !sameRepository(item, url))))}
-				/>
-			);
-		}
+		const shown = all;
 		choices = shown.map((repo): Choice => ({
 			id: repo.path,
 			label: repo.name,
@@ -653,23 +594,7 @@ function BotSetupBody({ bot, record, onRecord, picked, setPicked, sources, addRe
 			warning: picked.includes(repo.path) ? blockedOf(repo.path) : undefined,
 			onChoose: () => togglePicked(repo.path),
 		}));
-		if (sources?.progress) {
-			choices.push({ id: `pending:${sources.progress.path}`, label: sources.progress.folder, hint: sources.progress.text, pending: true });
-		}
-		footerStart = sources ? (
-			<>
-				<Button variant="quiet" size="sm" className="text-muted-foreground" disabled={busy || sources.busy} onClick={sources.openFolder}>
-					<FolderOpen aria-hidden="true" />
-					{t("bots.repos.openFolder")}
-				</Button>
-				{sources.needsAuthorization ? null : (
-					<Button variant={sources.connected ? "quiet" : "secondary"} size="sm" className={sources.connected ? "text-muted-foreground" : undefined} disabled={busy || sources.connecting} onClick={sources.connect}>
-						<GitHubIcon className="size-icon-sm" />
-						{sources.connected ? t("projectBots.cloudRepos.giveAccessMore") : t("projectBots.cloudRepos.connectGitHub")}
-					</Button>
-				)}
-			</>
-		) : (
+		footerStart = (
 			<>
 				<Button variant="quiet" size="sm" className="text-muted-foreground" disabled={busy} onClick={() => adding.openFolder()}>
 					<FolderOpen aria-hidden="true" />
@@ -686,7 +611,7 @@ function BotSetupBody({ bot, record, onRecord, picked, setPicked, sources, addRe
 				{later(() => void reposLater())}
 				{nothingToPick ? null : (
 					// A folder still uploading is not picked yet, so Continue waits for it.
-					<Button variant="primary" size="sm" disabled={busy || Boolean(sources?.busy) || picked.length === 0 || pickedBlocked} onClick={() => void continueRepos(picked)}>
+					<Button variant="primary" size="sm" disabled={busy || picked.length === 0 || pickedBlocked} onClick={() => void continueRepos(picked)}>
 						{t("bots.setup.continue")}
 					</Button>
 				)}
@@ -716,9 +641,6 @@ function BotSetupBody({ bot, record, onRecord, picked, setPicked, sources, addRe
 						setPicked((current) => current.filter((item) => item !== path));
 					}}
 				/>
-			) : sources?.asking ? (
-				// A folder's card takes the question's place and its width; Back or a finished upload brings the question back.
-				<div className="w-full max-w-[35rem]">{sources.element}</div>
 			) : step ? (
 				<QuestionCard
 					question={t(SETUP_QUESTION_KEYS[step])}
@@ -732,11 +654,9 @@ function BotSetupBody({ bot, record, onRecord, picked, setPicked, sources, addRe
 					footerEnd={footerEnd}
 				/>
 			) : null}
-			{sources && !sources.asking && !sources.needsAuthorization && sources.authorization ? <div className="mt-2 w-full max-w-[35rem]">{sources.authorization}</div> : null}
-			{sources && !sources.asking && sources.element ? <div className="mt-2 w-full max-w-[35rem]">{sources.element}</div> : null}
 			</div>
 			{cloning.status}
-			{sources ? null : adding.elements}
+			{adding.elements}
 		</BotSetupStack>
 	);
 }

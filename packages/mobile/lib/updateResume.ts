@@ -34,7 +34,7 @@ const TRANSIENT = [
 	/^\/sheets(\/|$)/,
 	/^\/conversation-actions$/,
 	/^\/files\/[^/]+\/review$/,
-	/^\/cloud\/new-project$/,
+	/^\/new-project$/,
 	/^\/onboarding(\/|$)/,
 	/^\/pair(\/|$)/,
 	/^\/connect$/,

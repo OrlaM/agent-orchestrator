@@ -1,6 +1,6 @@
 // Settings UI access to the vault. Secrets are write-only: the renderer can
 // save a password or TOTP seed but no channel ever returns one.
-import { AoError } from "../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../packages/shared/ao-error";
 import type { IpcMain, IpcMainInvokeEvent, WebContents } from "electron";
 import { VaultKeyLostError, type VaultAuditEntry, type VaultItemInput, type VaultItemSummary, type VaultStore } from "./browser-vault-store";
 

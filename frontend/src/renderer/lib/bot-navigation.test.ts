@@ -5,7 +5,7 @@ const { reads, chatRead } = vi.hoisted(() => ({ reads: { chat: true, listed: tru
 
 vi.mock("../hooks/useSwitchHistoryRead", () => ({
 	readsChatHistory: () => reads.chat && reads.listed,
-	readsSessionChatHistory: (session?: { mode?: string; cloud?: boolean; needsResume?: boolean }) => reads.chat && session?.mode === "chat" && !session.cloud && !session.needsResume,
+	readsSessionChatHistory: (session?: { mode?: string; needsResume?: boolean }) => (reads.chat && session?.mode === "chat") && !session.needsResume,
 }));
 vi.mock("../hooks/useConversation", () => ({
 	conversationQueryKey: (id: string) => ["conversation", id],

@@ -26,8 +26,6 @@ import {
 	ChevronsUpDown as MynaChevronsUpDown,
 	Circle as MynaCircle,
 	Clock3 as MynaClock3,
-	CloudSolid as MynaCloudSolid,
-	Cloudy as MynaCloudy,
 	Cog as MynaCog,
 	Columns as MynaColumns,
 	Cookie as MynaCookie,
@@ -281,10 +279,6 @@ export const CircleX = fromMyna(MynaXCircle, "circle-x");
 export const ClipboardCheck = fromLucide(LucideClipboardCheck, "clipboard-check");
 export const Clock = fromEditorial(editorialIcons.Clock, "clock");
 export const Clock3 = fromMyna(MynaClock3, "clock-3");
-// Myna's plain Cloud is an open arc that reads as clipped; Cloudy is closed.
-export const Cloud = fromMyna(MynaCloudy, "cloud", "full");
-// Filled single cloud for the small Cloud mark on rows; solid glyphs ignore stroke.
-export const CloudFilled = fromMyna(MynaCloudSolid, "cloud-filled", "full");
 export const Code2 = fromEditorial(editorialIcons.Code2, "code-xml");
 export const Coffee = fromEditorial(editorialIcons.Coffee, "coffee");
 export const Columns2 = fromMyna(MynaColumns, "columns-2");

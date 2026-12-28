@@ -282,21 +282,4 @@ describe("ArtifactTileThumbnail", () => {
 		expect(within(screen.getByTestId("shown")).getByTestId("live-thumbnail")).toBeTruthy();
 		expect(within(screen.getByTestId("hidden")).queryByTestId("live-thumbnail")).toBeNull();
 	});
-
-	it("draws other kinds, Cloud pages and another host's pages live, as before", async () => {
-		const rows = [
-			row({ path: "notes.md" }),
-			row({ path: "shot.png", kind: "file" }),
-			row({ path: "cloud.html", kind: "html", cloud: { orgId: "org-1" } as ArtifactRow["cloud"] }),
-			row({ path: "remote.html", kind: "html", hostId: "host-2" }),
-		];
-		const { container } = render(<>{rows.map((entry) => <ArtifactTileThumbnail key={entry.path} row={entry} />)}</>);
-		expect(container.querySelector("img")).toBeNull();
-		const live = screen.getAllByTestId("live-thumbnail");
-		expect(live).toHaveLength(rows.length);
-		expect(live.every((element) => element.dataset.pageHeight === "800")).toBe(true);
-		scrollIntoView();
-		await act(() => vi.advanceTimersByTimeAsync(2_000));
-		expect(mocks.request).not.toHaveBeenCalled();
-	});
 });

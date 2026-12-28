@@ -10,7 +10,7 @@
 // ponytail: parses the daemon's prompt text, as the desktop does; structured rows on the message would end the guess on both clients.
 
 import type { ConversationItem } from "./types";
-import { readCloudFeedbackText, type FailedCheck, type PullRequestAutomation, type PullRequestRef, type ReviewComment } from "../../../shared/chat/pull-request-automation";
+import { type FailedCheck, type PullRequestAutomation, type PullRequestRef, type ReviewComment } from "../../../shared/chat/pull-request-automation";
 
 export type { FailedCheck, PullRequestRef, ReviewComment };
 
@@ -426,7 +426,7 @@ function readNotice(text: string): Automation | null {
 export function readAutomation(text: string): Automation | null {
 	const trimmed = text.trim();
 	// AO Cloud's own wording, for its feedback brought back by a session moved here.
-	return readUserAction(trimmed) ?? readPullRequestNudge(trimmed) ?? readCloudFeedbackText(trimmed) ?? readNotice(trimmed);
+	return (readUserAction(trimmed) ?? readPullRequestNudge(trimmed)) ?? readNotice(trimmed);
 }
 
 // A message an agent sent is the agent's, whatever its text says. A pull request

@@ -4,15 +4,9 @@ import { GitFork } from "@/components/app-icons";
 import { createContext, useCallback, useContext, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
-import { useCloudCp } from "../hooks/useCloudCp";
-import { useCloudOffering } from "../hooks/useCloudOffering";
-import { AoError } from "../../../../packages/shared/telemetry/ao-error";
 import { useHostConnection } from "../hooks/useHostConnection";
-import { cloudSessionsQueryKey } from "../hooks/useWorkspaceQuery";
 import { apiErrorException } from "../lib/api-error-exception";
-import { CloudCpError, type CloudCpClient } from "../lib/cloud-cp";
 import { isApiError } from "../lib/reported-errors";
-import { SESSION_FORK_FEATURE } from "../lib/cloud-offering";
 import { clientForSessionHost } from "../lib/host-clients";
 import { sessionNavigateTarget } from "../lib/navigate-to-session";
 import { cn } from "../lib/utils";
@@ -40,37 +34,18 @@ export const LatestForkTurnContext = createContext<string | undefined>(undefined
  */
 type SessionForkOptions = components["schemas"]["ControllersSessionForkOptionsResponse"] & { turnIds?: string[] };
 
-/**
- * Where a Cloud session is forked: its organization's control plane, once that
- * offers forks. A session shared from another organization is not this
- * person's to fork.
- */
-function useCloudFork(session: WorkspaceSession | undefined) {
-	const orgId = session?.cloud && !session.cloud.shared ? session.cloud.orgId : "";
-	const { client, ready } = useCloudCp(orgId !== "");
-	const offering = useCloudOffering(orgId !== "", orgId || undefined);
-	return { client, orgId, available: orgId !== "" && ready && offering.features.includes(SESSION_FORK_FEATURE) };
-}
-
 /** Whether forking is offered for a session at all: always for a daemon's, for a Cloud one once its control plane offers it. */
 export function useSessionForkSupported(session: WorkspaceSession | undefined): boolean {
-	const cloud = useCloudFork(session);
-	return Boolean(session) && (!session?.cloud || cloud.available);
+	return Boolean(session);
 }
 
 /** Forks a session and answers the fork's id. */
 async function requestFork(
 	session: WorkspaceSession,
-	cloud: { client: CloudCpClient; orgId: string },
 	requestId: string,
 	turnId: string | undefined,
 	failed: string,
 ): Promise<string> {
-	if (session.cloud) {
-		if (!cloud.orgId) throw new AoError("SESSION_FORK_NO_ORG", failed);
-		const { session: fork } = await cloud.client.forkSession(cloud.orgId, session.id, turnId ? { turnId } : {}, { idempotencyKey: requestId });
-		return fork.id;
-	}
 	const client = clientForSessionHost(session.hostId);
 	const { data, error } = await client.POST("/api/v1/sessions/{sessionId}/fork", {
 		params: { path: { sessionId: session.id } },
@@ -86,14 +61,12 @@ export function useSessionForkOptions(session: WorkspaceSession | undefined, ena
 	// A remote host's connection is in the key too, so options that failed
 	// while it was offline are asked for again once it reconnects.
 	const host = useHostConnection(session?.hostId);
-	const cloud = useCloudFork(session);
 	return useQuery<SessionForkOptions>({
-		enabled: enabled && Boolean(session) && (!session?.cloud || cloud.available),
+		enabled: enabled && Boolean(session),
 		// Status and setup state are in the key: a busy or still-setting-up
 		// session becomes forkable when it goes idle or its worktree is ready.
-		queryKey: ["session-fork-options", session?.hostId ?? "", host.isRemote ? host.baseUrl ?? "offline" : "", cloud.orgId, session?.id ?? "", session?.status, session?.provisionState ?? "", ...(latestTurnId ? [latestTurnId] : [])],
-		queryFn: async ({ signal }) => {
-			if (session?.cloud) return cloud.client.getSessionForkOptions(cloud.orgId, session.id, { signal });
+		queryKey: ["session-fork-options", session?.hostId ?? "", host.isRemote ? host.baseUrl ?? "offline" : "", session?.id ?? "", session?.status, session?.provisionState ?? "", ...(latestTurnId ? [latestTurnId] : [])],
+		queryFn: async ({ }) => {
 			// Resolved here, not while rendering: a remote host that has
 			// disconnected throws, which becomes this query's error.
 			const client = clientForSessionHost(session?.hostId);
@@ -117,13 +90,10 @@ function useSessionFork(session: WorkspaceSession, turnId?: string, latestTurnId
 	// A chat's turn bar asks again once a newer turn finishes: a turn short
 	// enough to end between status changes would leave its answer stale.
 	const options = useSessionForkOptions(session, true, latestTurnId);
-	const cloud = useCloudFork(session);
 	const fork = useMutation({
 		mutationFn: async () => {
 			requestId.current ??= crypto.randomUUID();
-			const forkId = await requestFork(session, cloud, requestId.current, turnId, t("sessionFork.failed"));
-			// A Cloud fork is listed before it opens, so its page finds it.
-			if (session.cloud) await queryClient.invalidateQueries({ queryKey: cloudSessionsQueryKey });
+			const forkId = await requestFork(session, requestId.current, turnId, t("sessionFork.failed"));
 			return forkId;
 		},
 		onSuccess: (forkId) => {
@@ -143,7 +113,7 @@ function useSessionFork(session: WorkspaceSession, turnId?: string, latestTurnId
 		inFlight.current = true;
 		fork.mutate();
 	};
-	return { refusal, unavailable, tooltip, start, pending: fork.isPending, error: fork.error, anyTurn: options.data?.anyTurn === true, turnIds: options.data?.turnIds, supported: !session.cloud || cloud.available, refusalCode: options.data?.refusal?.code };
+	return { refusal, unavailable, tooltip, start, pending: fork.isPending, error: fork.error, anyTurn: options.data?.anyTurn === true, turnIds: options.data?.turnIds, supported: true, refusalCode: options.data?.refusal?.code };
 }
 
 /**
@@ -204,25 +174,22 @@ export function useForkSessionFromMenu() {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const showGlobalToast = useUiStore((state) => state.showGlobalToast);
-	const { client: cloudClient } = useCloudCp();
 	// A request whose answer was lost may have made the fork: the next pick
 	// of the same session sends its id again, so it returns that fork.
 	const requestIds = useRef(new Map<string, string>());
 	return useCallback(
 		(session: WorkspaceSession) => {
-			const cloud = { client: cloudClient, orgId: session.cloud && !session.cloud.shared ? session.cloud.orgId : "" };
 			const source = `${session.hostId ?? ""}:${session.id}`;
 			const requestId = requestIds.current.get(source) ?? crypto.randomUUID();
 			requestIds.current.set(source, requestId);
 			void (async () => {
 				let forkId: string;
 				try {
-					forkId = await requestFork(session, cloud, requestId, undefined, t("sessionFork.failed"));
+					forkId = await requestFork(session, requestId, undefined, t("sessionFork.failed"));
 					requestIds.current.delete(source);
-					if (session.cloud) await queryClient.invalidateQueries({ queryKey: cloudSessionsQueryKey });
 				} catch (error) {
 					// A refusal is final; a failure with no answer may not be.
-					if (error instanceof CloudCpError ? error.status < 500 : isApiError(error)) requestIds.current.delete(source);
+					if (isApiError(error)) requestIds.current.delete(source);
 					showGlobalToast(t("sessionFork.failed"), error instanceof Error ? error.message : undefined, "error");
 					return;
 				}
@@ -230,7 +197,7 @@ export function useForkSessionFromMenu() {
 				void navigate(sessionNavigateTarget(session.workspaceId, forkId, session.hostId));
 			})();
 		},
-		[cloudClient, navigate, queryClient, showGlobalToast, t],
+		[ navigate, queryClient, showGlobalToast, t],
 	);
 }
 

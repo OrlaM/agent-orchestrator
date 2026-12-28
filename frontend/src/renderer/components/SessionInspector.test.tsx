@@ -9,7 +9,6 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { aoBridge } from "../lib/bridge";
 import type { ComponentProps, ReactNode } from "react";
 import { InspectorSection } from "@aoagents/product-ui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,9 +23,7 @@ import { panelTabId } from "../lib/dock-panels";
 import { openPRTab, resetPRTabs, showPRInSidebar, usePRTabs } from "../lib/pr-tabs";
 import { TooltipProvider } from "./ui/tooltip";
 import type { SessionPRSummary } from "../hooks/useSessionScmSummary";
-import { cloudPRSummaryToSessionPRSummary, sessionScmSummaryQueryKey, useSessionScmSummary } from "../hooks/useSessionScmSummary";
-import type { CloudCpPullRequestSummary } from "../lib/cloud-cp/types";
-import { settingsQueryKey } from "../hooks/useSettings";
+import { sessionScmSummaryQueryKey, useSessionScmSummary } from "../hooks/useSessionScmSummary";
 import { sessionReviewsQueryKey } from "../lib/session-reviews";
 import { sessionWorkspaceFilesQueryKey } from "../hooks/useSessionWorkspaceFiles";
 import { sessionInterfaceTransitionQueryKey } from "../hooks/useSessionInterfaceTransition";
@@ -49,25 +46,8 @@ import type {
 import { STANDALONE_WORKSPACE_ID } from "../types/workspace";
 import { noPRDetails } from "../lib/pr-display";
 
-const { cloudCpMock, getMock, sessionHostMock, navigateMock, patchMock, putMock, postMock } = vi.hoisted(
+const { getMock, sessionHostMock, navigateMock, patchMock, putMock, postMock } = vi.hoisted(
   () => ({
-    cloudCpMock: {
-      cancelSessionReviews: vi.fn(),
-      getSessionReviewState: vi.fn(),
-      // Pending unless a test answers: most suites never read a Cloud files count.
-      getWorkspaceReview: vi.fn(() => new Promise(() => {})),
-      inspectSessionReviewerHarnesses: vi.fn(),
-      installSessionReviewerHarness: vi.fn(),
-      listChatEvents: vi.fn(),
-      listSessionPullRequests: vi.fn(),
-      listUserAgentModels: vi.fn(),
-      listUserProviderConnections: vi.fn(),
-      mergePullRequest: vi.fn(),
-      sendSessionMessage: vi.fn(),
-      sendSessionReviewToWorker: vi.fn(),
-      triggerSessionReviews: vi.fn(),
-      updateSessionPreferences: vi.fn(),
-    },
     getMock: vi.fn(),
     sessionHostMock: vi.fn(),
     navigateMock: vi.fn(),
@@ -108,20 +88,6 @@ vi.mock("../lib/api-client", () => ({
     return fallback;
   },
 }));
-
-// Only the Cloud reviews suite swaps in a ready control-plane client; other
-// suites exercise the real hook through the desktop bridge.
-const cloudCpMockState = vi.hoisted(() => ({ enabled: false }));
-vi.mock("../hooks/useCloudCp", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../hooks/useCloudCp")>();
-  return {
-    ...actual,
-    useCloudCp: () =>
-      cloudCpMockState.enabled
-        ? { client: cloudCpMock, ready: true, baseUrl: "https://cloud.example.test" }
-        : actual.useCloudCp(),
-  };
-});
 
 vi.mock("../lib/host-clients", async (importOriginal) => ({
   ...await importOriginal<typeof import("../lib/host-clients")>(),
@@ -366,43 +332,6 @@ beforeEach(() => {
   resetPRFocus();
   resetPRTabs();
   resetPRMergeMethods();
-  cloudCpMock.cancelSessionReviews.mockReset();
-  cloudCpMock.getSessionReviewState.mockReset();
-  cloudCpMock.inspectSessionReviewerHarnesses.mockReset();
-  cloudCpMock.installSessionReviewerHarness.mockReset();
-  cloudCpMock.listSessionPullRequests.mockReset();
-  cloudCpMock.mergePullRequest.mockReset();
-  cloudCpMock.sendSessionMessage.mockReset();
-  cloudCpMock.sendSessionReviewToWorker.mockReset();
-  cloudCpMock.triggerSessionReviews.mockReset();
-  cloudCpMock.updateSessionPreferences.mockReset();
-  cloudCpMock.listUserAgentModels.mockReset();
-  cloudCpMock.listUserProviderConnections.mockReset();
-  cloudCpMock.listSessionPullRequests.mockResolvedValue({
-    sessionId: "sess-1",
-    pullRequests: [],
-  });
-  cloudCpMock.getSessionReviewState.mockResolvedValue({
-    sessionId: "sess-1",
-    reviews: [],
-    runs: [],
-  });
-  cloudCpMock.inspectSessionReviewerHarnesses.mockResolvedValue({
-    harnesses: [
-      { harness: "claude-code", status: "ready" },
-      { harness: "codex", status: "ready" },
-      { harness: "cursor", status: "ready" },
-    ],
-  });
-  cloudCpMock.updateSessionPreferences.mockResolvedValue({
-    session: { harness: "claude-code", reviewerHarness: "claude-code" },
-  });
-  cloudCpMock.sendSessionMessage.mockResolvedValue({
-    event: { id: "event-1" },
-  });
-  cloudCpMock.sendSessionReviewToWorker.mockResolvedValue({
-    event: { id: "event-1" },
-  });
   getMock.mockReset();
   navigateMock.mockReset();
   patchMock.mockReset();
@@ -630,30 +559,6 @@ describe("SessionInspector tabs", () => {
         },
       ),
     );
-  });
-
-  it("does not query the local workspace files endpoint for a cloud session", async () => {
-    renderWithQuery(
-      <SessionInspector
-        session={session([], {
-          id: "cloud-session-1",
-          cloud: {
-            orgId: "cloud-org-1",
-            sandboxProvider: "docker",
-            desiredState: "running",
-            observedState: "running",
-          },
-        })}
-      />,
-    );
-
-    await waitFor(() => expect(getMock.mock.calls.length).toBeGreaterThan(0));
-
-    expect(
-      getMock.mock.calls.some(
-        ([path]) => path === "/api/v1/sessions/{sessionId}/workspace/manifest",
-      ),
-    ).toBe(false);
   });
 
   it("does not query workspace endpoints for an imported chat that has not been opened", async () => {
@@ -1031,54 +936,6 @@ describe("SessionInspector PR section", () => {
       ["/api/v1/prs/{id}/details", { params: { path: { id: "9" } }, body: { prUrl: "https://example.com/pr/9" } }],
     ]);
     expect(pane.queryByText("Details load on the next sync.")).not.toBeInTheDocument();
-  });
-
-  // A Cloud session's PRs come from the control plane, which sends no details:
-  // its tab shows that PR, and says the details aren't there instead of a
-  // loading shape that never resolves.
-  // The details and their gating are covered with a signed-in control plane in PRTabPane.cloud.test.tsx.
-  it("shows a Cloud session's PR from the control plane, never reading details from the local daemon", async () => {
-    const cloudPR = prSummary(7, "open", { title: "Cloud-side title" });
-    const cloudSession = session([pr(7, "open", { url: cloudPR.url })], { cloud: { orgId: "cloud-org-1" } });
-    renderWithQuery(
-      <PRTabPane session={cloudSession} url={cloudPR.url} />,
-      undefined,
-      (client) => {
-        client.setQueryData(settingsQueryKey, {
-          defaultSessionMode: "tui", chatHarnesses: [], client: "", localEnabled: true,
-          cloudEnabled: true, cloudControlPlaneUrl: "https://cloud.example.test",
-        });
-        client.setQueryData(["cloud-session-scm-summary", "https://cloud.example.test", "cloud-org-1", "sess-1"], { prs: [cloudPR], linkedPrs: [] });
-      },
-    );
-
-    const pane = within(await screen.findByTestId("pr-tab-pane"));
-    // The control plane's summary, not the session's bare PR facts.
-    expect(pane.getByRole("heading", { name: "Cloud-side title" })).toBeInTheDocument();
-    // A Cloud session's files are read elsewhere, so its PR has no Files tab.
-    expect(pane.queryByRole("tab", { name: /^Files/ })).not.toBeInTheDocument();
-    // The local daemon has no details to read for a Cloud PR.
-    expect(postCallsFor("/api/v1/prs/{id}/details")).toHaveLength(0);
-  });
-
-  it("finds a Cloud PR whose tab was opened under another spelling of its URL", async () => {
-    const cloudPR = prSummary(7, "open", { url: "https://github.com/acme/repo/pull/7", title: "Cloud-side title" });
-    const tabUrl = "https://github.com/acme/repo/issues/7?tab=files";
-    renderWithQuery(
-      <PRTabPane session={session([pr(7, "open", { url: tabUrl })], { cloud: { orgId: "cloud-org-1" } })} url={tabUrl} />,
-      undefined,
-      (client) => {
-        client.setQueryData(settingsQueryKey, {
-          defaultSessionMode: "tui", chatHarnesses: [], client: "", localEnabled: true,
-          cloudEnabled: true, cloudControlPlaneUrl: "https://cloud.example.test",
-        });
-        client.setQueryData(["cloud-session-scm-summary", "https://cloud.example.test", "cloud-org-1", "sess-1"], { prs: [cloudPR], linkedPrs: [] });
-      },
-    );
-
-    const pane = within(await screen.findByTestId("pr-tab-pane"));
-    expect(pane.getByRole("heading", { name: "Cloud-side title" })).toBeInTheDocument();
-    expect(pane.queryByText("Loading pull request…")).not.toBeInTheDocument();
   });
 
   // The PR's own commit count is the provider's (issue #9595), not the local
@@ -1495,74 +1352,6 @@ describe("SessionInspector PR section", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it.each([
-    { who: "its owner", shared: false },
-    { who: "a guest", shared: true },
-  ])("opens a Cloud PR's tab from its title for $who, as a local one", async ({ shared }) => {
-    function OpenTabs() {
-      const tabs = usePRTabs(sessionUiKey("sess-1"));
-      return <output data-testid="pr-tabs">{tabs.sidebar?.url ?? ""}</output>;
-    }
-    renderWithQuery(
-      <><SessionInspector session={session([pr(7, "open")], { cloud: { orgId: "cloud-org-1", ...(shared ? { shared: true } : {}) } })} /><OpenTabs /></>,
-      undefined,
-      (client) => {
-        client.setQueryData(settingsQueryKey, {
-          defaultSessionMode: "tui", chatHarnesses: [], client: "", localEnabled: true,
-          cloudEnabled: true, cloudControlPlaneUrl: "https://cloud.example.test",
-        }, { updatedAt: Date.now() + 60_000 });
-        client.setQueryData(["cloud-session-scm-summary", "https://cloud.example.test", "cloud-org-1", "sess-1"], { prs: [prSummary(7, "open")], linkedPrs: [] }, { updatedAt: Date.now() + 60_000 });
-      },
-    );
-    const openExternal = vi.spyOn(aoBridge.app, "openExternal").mockResolvedValue(undefined as never);
-    fireEvent.click(within(screen.getByTestId("pr-card")).getByTitle("PR 7"), { metaKey: true, ctrlKey: true });
-    expect(openExternal).toHaveBeenLastCalledWith(prSummary(7, "open").htmlUrl);
-    expect(screen.getByTestId("pr-tabs")).toHaveTextContent("");
-    await userEvent.click(within(screen.getByTestId("pr-card")).getByTitle("PR 7"));
-    expect(screen.getByTestId("pr-tabs")).toHaveTextContent(prSummary(7, "open").url);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
-  // The cloud summary carries only the failing checks: name those, and say that is all it carries.
-  it("opens a Cloud PR's failing checks by name under its Checks row", async () => {
-    const failing = prSummary(7, "open", {
-      ci: {
-        autoInjectCI: true,
-        state: "failing",
-        failingChecks: [
-          { name: "lint", status: "failed", conclusion: "failure", url: "https://github.com/acme/repo/runs/1" },
-          { name: "lint", status: "failed", conclusion: "failure", url: "https://github.com/acme/repo/runs/2" },
-        ],
-        checks: [],
-      },
-    });
-    // What the control plane sends: its ci carries a state and the failing checks, no full list.
-    const { checks: _none, autoInjectCI: _inject, ...cloudCI } = failing.ci;
-    const fromCloud = { ...failing, repository: failing.repo, ci: cloudCI, mergeability: { ...failing.mergeability, pullRequestUrl: failing.url } } as unknown as CloudCpPullRequestSummary;
-    // The summary the card reads, through the same mapping a Cloud session's PRs take.
-    const summary = cloudPRSummaryToSessionPRSummary(fromCloud, true);
-    expect(summary.ci.checks).toEqual([]);
-    renderWithQuery(
-      <SessionInspector session={session([pr(7, "open", { ci: "failing" })], { cloud: { orgId: "cloud-org-1" } })} />,
-      undefined,
-      (client) => {
-        client.setQueryData(settingsQueryKey, {
-          defaultSessionMode: "tui", chatHarnesses: [], client: "", localEnabled: true,
-          cloudEnabled: true, cloudControlPlaneUrl: "https://cloud.example.test",
-        }, { updatedAt: Date.now() + 60_000 });
-        client.setQueryData(["cloud-session-scm-summary", "https://cloud.example.test", "cloud-org-1", "sess-1"], { prs: [summary], linkedPrs: [] }, { updatedAt: Date.now() + 60_000 });
-      },
-    );
-    const card = within(screen.getByTestId("pr-card"));
-    await userEvent.click(card.getByRole("button", { name: /Checks failing/ }));
-    const checks = within(await card.findByTestId("pr-checks"));
-    expect(checks.getAllByRole("link", { name: "lint" }).map((link) => link.getAttribute("href"))).toEqual([
-      "https://github.com/acme/repo/runs/1",
-      "https://github.com/acme/repo/runs/2",
-    ]);
-    expect(checks.getByTestId("pr-checks-failing-only")).toHaveTextContent("Only failing checks are listed for this PR.");
-  });
-
   it("opens a GitLab merge request's tab from its title: AO reads no GitLab description yet", async () => {
     function OpenTabs() {
       const tabs = usePRTabs(sessionUiKey("sess-1"));
@@ -1629,18 +1418,6 @@ describe("SessionInspector PR section", () => {
     ] as [Partial<SessionPRSummary>, string][])("names what is blocking the merge: %#", async (facts, label) => {
       servePRTab(prSummary(7, "open", { url: "https://example.com/pr/7", ...facts }));
       expect(within(await screen.findByTestId("pr-tab-side")).getByText(label)).toBeInTheDocument();
-    });
-
-    it("says a ready PR only a maintainer can merge is ready for a maintainer, with no pass mark", async () => {
-      servePRTab(prSummary(7, "open", { url: "https://example.com/pr/7", mergeAccess: { permission: "read", via: "none" } }));
-      const side = within(await screen.findByTestId("pr-tab-side"));
-      expect(side.getByText("Ready for a maintainer")).toBeInTheDocument();
-      expect(side.queryByText("Ready to merge")).not.toBeInTheDocument();
-    });
-
-    it("says Ready to merge when the person can merge it", async () => {
-      servePRTab(prSummary(7, "open", { url: "https://example.com/pr/7", mergeAccess: { permission: "write", via: "ao" } }));
-      expect(within(await screen.findByTestId("pr-tab-side")).getByText("Ready to merge")).toBeInTheDocument();
     });
 
     it("counts passed checks beside their label, leaving skipped ones out", async () => {
@@ -1964,20 +1741,6 @@ describe("SessionInspector PR section", () => {
     } finally {
       errors.mockRestore();
     }
-  });
-
-  it("names a cloud PR's failing checks, and says those are all it knows", async () => {
-    const cloud = session([pr(7, "open", {
-      url: "https://example.com/pr/7",
-      ci: "failing",
-      failingChecks: [{ name: "lint", status: "failed", conclusion: "failure", url: "https://github.com/acme/repo/runs/1" }],
-    })], { cloud: { orgId: "org-1" } });
-    renderWithQuery(<PRTabPane session={cloud} url="https://example.com/pr/7" />);
-    const side = within(await screen.findByTestId("pr-tab-side"));
-    expect(within(side.getByRole("list", { name: "Failing" })).getByRole("link", { name: "lint" })).toHaveAttribute("href", "https://github.com/acme/repo/runs/1");
-    expect(side.getByTestId("pr-tab-checks-failing-only")).toHaveTextContent("Only failing checks are listed for this PR.");
-    expect(side.queryByRole("img", { name: /passed/ })).not.toBeInTheDocument();
-    expect(side.queryByRole("progressbar")).not.toBeInTheDocument();
   });
 
   it("keeps a focused check link focused when a refresh reorders the checks", async () => {
@@ -2804,21 +2567,6 @@ describe("SessionInspector PR section", () => {
     expect(screen.getByRole("button", { name: "Stop turn" })).toBeEnabled();
   });
 
-  it.each([
-    { activity: { state: "idle", lastActivityAt: "2026-06-15T10:00:00Z" } },
-    { mode: "chat" },
-    { cloud: { orgId: "org-1" } },
-    { provider: "opencode" },
-    { isTerminated: true },
-  ] satisfies Partial<WorkspaceSession>[])("hides Stop turn for an ineligible session %j", (overrides) => {
-    renderWithQuery(<SessionInspector session={session([pr(7, "open")], {
-      mode: "tui", activity: { state: "active", lastActivityAt: "2026-06-15T10:00:00Z" }, ...overrides,
-    })} />, undefined, (client) => client.setQueryData(["agent-readiness"], {
-      agents: ["claude-code", "opencode"].map((id) => agentReadiness(id, id, { canStopTurn: id === "claude-code" })),
-    }));
-    expect(screen.queryByRole("button", { name: "Stop turn" })).not.toBeInTheDocument();
-  });
-
   it("allows Stop turn again when a new prompt starts a turn", async () => {
     const active = session([], { mode: "tui", activity: { state: "active", lastActivityAt: "2026-06-15T10:00:00Z" } });
     const { rerender, queryClient } = renderWithQuery(<SessionInspector session={active} />);
@@ -2956,12 +2704,6 @@ const artifact = (
   ...overrides,
 });
 
-const shareAccessMock = vi.hoisted(() => ({ current: new Map<string, "restricted" | "anyone">() }));
-vi.mock("./ShareArtifactPopover", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./ShareArtifactPopover")>()),
-  useReconciledShareLinks: () => shareAccessMock.current,
-}));
-
 describe("SessionInspector Artifacts section", () => {
   beforeEach(() => {
     vi.stubGlobal("IntersectionObserver", class {
@@ -2997,23 +2739,6 @@ describe("SessionInspector Artifacts section", () => {
 
     fireEvent.click(screen.getByTitle("file-0.md"));
     expect(onOpenArtifact).toHaveBeenCalledWith({ path: "file-0.md" });
-  });
-
-  it("marks published previews and rows by who their link opens for, as on the Artifacts page", () => {
-    shareAccessMock.current = new Map([["https://viewer.test/artifact/a", "restricted"], ["https://viewer.test/artifact/d", "anyone"]]);
-    const files = ["a", "b", "c", "d"].map((name, index) =>
-      artifact({ path: `${name}.md`, name: `${name}.md`, kind: "markdown", updatedAt: `2026-06-${20 - index}T00:00:00Z`, ...(name === "a" || name === "d" ? { shareUrl: `https://viewer.test/artifact/${name}` } : {}) }),
-    );
-    renderWithQuery(<SessionInspector session={session([], { outputType: "artifact", artifactFiles: files })} />);
-    // a.md is a preview tile, d.md a row under them.
-    const privateMark = within(screen.getByTitle("a.md")).getByRole("img", { name: "Shared privately" });
-    expect(privateMark).toHaveClass("text-status-in-review");
-    expect(privateMark.querySelector("svg")).toHaveClass("icon-link");
-    const publicMark = within(screen.getByTitle("d.md")).getByRole("img", { name: "Published" });
-    expect(publicMark).toHaveClass("text-success");
-    expect(publicMark.querySelector("svg")).toHaveClass("icon-globe");
-    expect(within(screen.getByTitle("b.md")).queryByRole("img")).toBeNull();
-    shareAccessMock.current = new Map();
   });
 
   it("shows an artifact list, not the empty PR state, when the session output is artifacts", () => {
@@ -3324,38 +3049,6 @@ describe("SessionInspector completion controls", () => {
     expect(navigateMock).toHaveBeenCalledWith({ to: "/" });
   });
 
-  it("offers Archive in a Cloud standalone agent's inspector, returning home once confirmed", async () => {
-    renderWithQuery(
-      <SessionInspector
-        session={session([], { workspaceId: "agent-1", workspaceName: "Fix the flake", status: "idle", cloud: { orgId: "org-1" } })}
-        standaloneAgent
-      />,
-    );
-
-    expect(screen.getByText("Session controls")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("switch", { name: "Archive session when pull requests merge" }),
-    ).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Archive session" }));
-    await userEvent.click(
-      within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm, archive session" }),
-    );
-
-    // A Cloud archive goes to the control plane, never to the local daemon.
-    expect(postMock).not.toHaveBeenCalledWith("/api/v1/sessions/{sessionId}/kill", expect.anything());
-    expect(navigateMock).toHaveBeenCalledWith({ to: "/" });
-  });
-
-  it("keeps Archive out of a shared Cloud standalone agent, and out of a Cloud project session without a PR", () => {
-    const { unmount } = renderWithQuery(
-      <SessionInspector session={session([], { workspaceId: "agent-1", status: "idle", cloud: { orgId: "org-1", shared: true } })} standaloneAgent />,
-    );
-    expect(screen.queryByRole("button", { name: "Archive session" })).not.toBeInTheDocument();
-    unmount();
-    renderWithQuery(<SessionInspector session={session([], { status: "idle", cloud: { orgId: "org-1" } })} />);
-    expect(screen.queryByRole("button", { name: "Archive session" })).not.toBeInTheDocument();
-  });
-
   it("keeps the confirmation dismissed after a termination failure", async () => {
     // Only the kill fails; the PR card's one-time details read is not the termination.
     postMock.mockImplementation(async (path: string) => path === "/api/v1/sessions/{sessionId}/kill"
@@ -3570,8 +3263,6 @@ describe("SessionInspector Activity section", () => {
     const query = useSessionScmSummary(
       target.id,
       true,
-      target.cloud?.orgId,
-      target.cloud ? target.autoInjectCI === true : false,
       hostId,
     );
     const prSummaries = sessionPRDisplaySummaries(target, query.data?.prs);
@@ -7526,782 +7217,6 @@ describe("SessionInspector summary reviews", () => {
   });
 });
 
-// Cloud Desktop shows only while the control plane offers it
-// (offering.features cloud-desktop, which SessionView passes down): off, a
-// Cloud session has no Desktop tab and nothing asks for the desktop.
-describe("SessionInspector Cloud Desktop flag", () => {
-  beforeEach(() => {
-    cloudCpMockState.enabled = true;
-    cloudCpMock.listChatEvents.mockReset();
-    cloudCpMock.listChatEvents.mockResolvedValue({ events: [], hasMore: false, nextAfter: 0 });
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({ sessionId: "sess-1", pullRequests: [] });
-  });
-  afterEach(() => {
-    cloudCpMockState.enabled = false;
-    vi.restoreAllMocks();
-  });
-
-  it.each([
-    { offered: false, shown: false },
-    { offered: true, shown: true },
-  ])("shows the Desktop tab and polls the desktop only when offered ($offered)", async ({ offered, shown }) => {
-    const endpoint = vi.spyOn(aoBridge.cloudCp, "desktopEndpoint").mockResolvedValue(null);
-    renderWithQuery(<SessionInspector cloudDesktopOffered={offered} session={session([], { cloud: { orgId: "org-1" } })} />);
-    await screen.findByRole("tab", { name: "Summary" });
-    await userEvent.click(screen.getByTestId("inspector-add-tab"));
-    if (shown) {
-      expect(await screen.findByTestId("inspector-launcher-item-desktop")).toBeInTheDocument();
-      await waitFor(() => expect(endpoint).toHaveBeenCalled());
-    } else {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(screen.queryByTestId("inspector-launcher-item-desktop")).not.toBeInTheDocument();
-      expect(endpoint).not.toHaveBeenCalled();
-    }
-  });
-});
-
-describe("SessionInspector Cloud reviews", () => {
-  beforeEach(() => {
-    cloudCpMockState.enabled = true;
-    cloudCpMock.listChatEvents.mockReset();
-    cloudCpMock.listChatEvents.mockResolvedValue({ events: [], hasMore: false, nextAfter: 0 });
-  });
-  afterEach(() => {
-    cloudCpMockState.enabled = false;
-  });
-  it("keeps the latest Setup and Cleanup runs in collapsed Summary sections", async () => {
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({ sessionId: "sess-1", pullRequests: [] });
-    const step = (sequence: number, payload: Record<string, unknown>) => ({
-      sessionId: "sess-1", sequence, type: "workspace.script.step", createdAt: "2026-10-18T10:00:00Z",
-      payload: { phase: "setup", total: 1, step: 1, repository: "", ...payload },
-    });
-    cloudCpMock.listChatEvents.mockResolvedValue({
-      events: [
-        step(1, { runId: "old", status: "failed", command: "make old", exitCode: 1 }),
-        step(2, { runId: "new", status: "succeeded", command: "make setup", exitCode: 0, durationMs: 3000 }),
-        step(3, { runId: "c", phase: "cleanup", status: "succeeded", command: "make teardown", exitCode: 0, durationMs: 1000 }),
-      ],
-      hasMore: false,
-      nextAfter: 3,
-    });
-    renderWithQuery(<SessionInspector session={session([], { cloud: { orgId: "org-1" } })} />);
-    const setup = await screen.findByRole("button", { name: "Setup" });
-    const cleanup = screen.getByRole("button", { name: "Cleanup" });
-    expect(setup).toHaveAttribute("aria-expanded", "false");
-    expect(cleanup).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(setup);
-    expect(await screen.findByText("make setup")).toBeInTheDocument();
-    expect(screen.queryByText("make old")).not.toBeInTheDocument();
-    expect(screen.queryByText("make teardown")).not.toBeInTheDocument();
-  });
-  it.each([
-    { who: "the owner", shared: false },
-    { who: "a guest", shared: true },
-  ])("shows $who a shared session's pull request, leaving managing it to the owner", async ({ shared }) => {
-    const readyPR = prSummary(7, "open", { headSha: "abc123" });
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({
-      sessionId: "sess-1",
-      pullRequests: [{ url: readyPR.url, number: 7, state: "open", updatedAt: "2026-06-15T00:00:00Z" }],
-    });
-    cloudCpMock.getSessionReviewState.mockResolvedValue({
-      sessionId: "sess-1",
-      reviewerHarness: "claude-code",
-      availableReviewerHarnesses: ["claude-code"],
-      reviews: [{ pullRequestUrl: readyPR.url, pullRequestNumber: 7, title: "PR 7", targetSha: "abc123", status: "needs_review" }],
-      runs: [],
-    });
-    renderWithQuery(
-      <SessionInspector session={session([pr(7, "open")], { cloud: { orgId: "cloud-org-1", ...(shared ? { shared: true } : {}) } })} />,
-      undefined,
-      (client) => {
-        client.setQueryData(settingsQueryKey, {
-          defaultSessionMode: "tui", chatHarnesses: [], client: "", localEnabled: true,
-          cloudEnabled: true, cloudControlPlaneUrl: "https://cloud.example.test",
-        });
-        client.setQueryData(["cloud-session-scm-summary", "https://cloud.example.test", "cloud-org-1", "sess-1"], { prs: [readyPR], linkedPrs: [] });
-      },
-    );
-
-    // Everyone sees the pull request.
-    expect(screen.getByText("PR 7")).toBeInTheDocument();
-    if (shared) {
-      expect(screen.queryByRole("button", { name: "Merge PR #7" })).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Ask the owner to merge #7" })).toBeInTheDocument();
-      expect(screen.queryByText("Session controls")).not.toBeInTheDocument();
-    } else {
-      expect(screen.getByRole("button", { name: "Merge PR #7" })).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Ask the owner to merge #7" })).not.toBeInTheDocument();
-      expect(screen.getByText("Session controls")).toBeInTheDocument();
-    }
-
-    await openPanel("reviews");
-    await waitFor(() => expect(cloudCpMock.getSessionReviewState).toHaveBeenCalled());
-    await screen.findAllByText("Reviewer");
-    if (shared) {
-      await waitFor(() => expect(screen.queryByText("Loading reviews...")).not.toBeInTheDocument());
-      expect(screen.queryByRole("switch", { name: "Auto-review" })).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /Select reviewer agent/ })).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Review now" })).not.toBeInTheDocument();
-    } else {
-      expect(await screen.findByRole("switch", { name: "Auto-review" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /Select reviewer agent/ })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Review now" })).toBeInTheDocument();
-    }
-    expect(cloudCpMock.triggerSessionReviews).not.toHaveBeenCalled();
-  });
-  it("counts a draft pull request the agent opens after Reviews was read", async () => {
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({ sessionId: "sess-1", pullRequests: [] });
-    cloudCpMock.getSessionReviewState.mockResolvedValue({
-      sessionId: "sess-1", reviewerHarness: "claude-code", availableReviewerHarnesses: ["claude-code"], reviews: [], runs: [],
-    });
-    const seed = (client: QueryClient) => client.setQueryData(settingsQueryKey, {
-      defaultSessionMode: "tui", chatHarnesses: [], client: "", localEnabled: true,
-      cloudEnabled: true, cloudControlPlaneUrl: "https://cloud.example.test",
-    });
-    const cloud = { cloud: { orgId: "cloud-org-1" } };
-    const { rerender, queryClient } = renderWithQuery(<SessionInspector session={session([], cloud)} />, undefined, seed);
-    await openPanel("reviews");
-    expect(await screen.findByText("Reviews start once the worker opens a pull request.")).toBeInTheDocument();
-    expect(cloudCpMock.listSessionPullRequests).toHaveBeenCalledTimes(1);
-
-    // The board's facts now show the draft; the list has it too on its next read.
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({
-      sessionId: "sess-1",
-      pullRequests: [{ url: "https://example.com/pr/2", number: 2, state: "draft", updatedAt: "2026-06-15T00:00:00Z" }],
-    });
-    rerender(
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider><SessionInspector session={session([pr(2, "draft")], cloud)} /></TooltipProvider>
-      </QueryClientProvider>,
-    );
-    await waitFor(() => expect(screen.queryByText("Reviews start once the worker opens a pull request.")).not.toBeInTheDocument());
-    await waitFor(() => expect(cloudCpMock.listSessionPullRequests).toHaveBeenCalledTimes(2));
-  });
-  it("does not report an already-reviewed commit while a cloud review handle is pending", async () => {
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({
-      sessionId: "sess-1",
-      pullRequests: [
-        {
-          url: "https://github.com/acme/repo/pull/7",
-          number: 7,
-          state: "open",
-          updatedAt: "2026-06-15T00:00:00Z",
-        },
-      ],
-    });
-    cloudCpMock.getSessionReviewState.mockResolvedValue({
-      sessionId: "sess-1",
-      reviewerHarness: "claude-code",
-      reviews: [
-        {
-          pullRequestUrl: "https://github.com/acme/repo/pull/7",
-          pullRequestNumber: 7,
-          title: "Cloud review",
-          targetSha: "head-7",
-          status: "needs_review",
-        },
-      ],
-      runs: [],
-    });
-    cloudCpMock.triggerSessionReviews.mockResolvedValue({
-      sessionId: "sess-1",
-      reviewerHandleId: "",
-      reviewerHarness: "claude-code",
-      reviews: [
-        {
-          pullRequestUrl: "https://github.com/acme/repo/pull/7",
-          pullRequestNumber: 7,
-          title: "Cloud review",
-          targetSha: "head-7",
-          status: "running",
-        },
-      ],
-      runs: [],
-    });
-    const onOpenReviewerTerminal = vi.fn();
-
-    renderWithQuery(
-      <SessionInspector
-        onOpenReviewerTerminal={onOpenReviewerTerminal}
-        session={session([], { cloud: { orgId: "org-1" } })}
-      />,
-    );
-
-    await openPanel("reviews");
-    await userEvent.click(
-      screen.getByRole("button", { name: "Review now" }),
-    );
-
-    await waitFor(() =>
-      expect(cloudCpMock.triggerSessionReviews).toHaveBeenCalledWith(
-        "org-1",
-        "sess-1",
-      ),
-    );
-    expect(
-      screen.queryByRole("button", {
-        name: "This commit has already been reviewed. Push a new commit to run another review.",
-      }),
-    ).not.toBeInTheDocument();
-    expect(onOpenReviewerTerminal).not.toHaveBeenCalled();
-  });
-  it("shows the worker's own cloud reviewer as ready when no credentials are listed", async () => {
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({
-      sessionId: "sess-1",
-      pullRequests: [{ url: "https://github.com/acme/repo/pull/7", number: 7, state: "open", updatedAt: "2026-06-15T00:00:00Z" }],
-    });
-    cloudCpMock.getSessionReviewState.mockResolvedValue({
-      sessionId: "sess-1",
-      reviewerHarness: "claude-code",
-      availableReviewerHarnesses: [],
-      reviews: [{ pullRequestUrl: "https://github.com/acme/repo/pull/7", pullRequestNumber: 7, title: "PR 7", targetSha: "head-7", status: "needs_review" }],
-      runs: [],
-    });
-
-    renderWithQuery(<SessionInspector session={session([], { cloud: { orgId: "org-1" } })} />);
-
-    await openPanel("reviews");
-    // The picker agrees with the review gate: the worker's agent runs, so it needs no setup.
-    const picker = await screen.findByRole("button", { name: /Select reviewer agent/ });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Review now" })).toBeEnabled());
-    expect(picker).not.toHaveTextContent("Needs setup");
-    // The agents are under Agent, as in a local session's picker.
-    await openReviewerMenu("Agent");
-    expect(await screen.findByRole("menuitemradio", { name: /^Claude Code/ })).not.toHaveTextContent("Needs setup");
-    // Only the agents the owner is signed in to are offered.
-    expect(screen.queryByRole("menuitemradio", { name: /^Codex/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("menuitemradio", { name: /^Cursor/ })).not.toBeInTheDocument();
-  });
-  it("selects Agy as a Cloud reviewer and reads the saved selection back", async () => {
-    cloudCpMock.getSessionReviewState.mockResolvedValue({
-      sessionId: "sess-1", reviewerHarness: "claude-code",
-      availableReviewerHarnesses: ["claude-code", "agy"], reviews: [], runs: [],
-    });
-    cloudCpMock.inspectSessionReviewerHarnesses.mockResolvedValue({
-      harnesses: [{ harness: "claude-code", status: "ready" }, { harness: "agy", status: "ready" }],
-    });
-    cloudCpMock.updateSessionPreferences.mockResolvedValue({
-      session: { harness: "claude-code", reviewerHarness: "agy" },
-    });
-    const cloudSession = session([], { cloud: { orgId: "org-1" } });
-    const view = renderWithQuery(<SessionInspector session={cloudSession} />);
-    await openPanel("reviews");
-    await openReviewerMenu("Agent");
-    await userEvent.click(await screen.findByRole("menuitemradio", { name: /^AGY$/ }));
-    await waitFor(() => expect(cloudCpMock.updateSessionPreferences).toHaveBeenCalledWith("org-1", "sess-1", { reviewerHarness: "agy" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: /Select reviewer agent/ })).toHaveAccessibleName("Select reviewer agent: AGY"));
-    view.unmount();
-    cloudCpMock.getSessionReviewState.mockResolvedValue({
-      sessionId: "sess-1", reviewerHarness: "agy",
-      availableReviewerHarnesses: ["claude-code", "agy"], reviews: [], runs: [],
-    });
-    renderWithQuery(<SessionInspector session={{ ...cloudSession, reviewerHarness: "agy" }} />);
-    await openPanel("reviews");
-    await waitFor(() => expect(screen.getByRole("button", { name: /Select reviewer agent/ })).toHaveAccessibleName("Select reviewer agent: AGY"));
-    await openReviewerMenu("Agent");
-    expect(await screen.findByRole("menuitemradio", { name: /^AGY$/ })).toHaveAttribute("aria-checked", "true");
-  });
-
-  it("does not offer an Agy reviewer without an available owner credential", async () => {
-    cloudCpMock.getSessionReviewState.mockResolvedValue({
-      sessionId: "sess-1", reviewerHarness: "claude-code",
-      availableReviewerHarnesses: ["claude-code"], reviews: [], runs: [],
-    });
-    cloudCpMock.inspectSessionReviewerHarnesses.mockResolvedValue({
-      harnesses: [{ harness: "claude-code", status: "ready" }, { harness: "agy", status: "ready" }],
-    });
-    renderWithQuery(<SessionInspector session={session([], { cloud: { orgId: "org-1" } })} />);
-    await openPanel("reviews");
-    await openReviewerMenu("Agent");
-    expect(await screen.findByRole("menuitemradio", { name: /^Claude Code/ })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitemradio", { name: /^AGY/ })).not.toBeInTheDocument();
-    expect(cloudCpMock.updateSessionPreferences).not.toHaveBeenCalled();
-  });
-
-  it.each([{ harness: "cursor", label: "Cursor" }, { harness: "agy", label: "AGY" }])(
-    "installs a missing $harness Cloud reviewer before selecting it", async ({ harness, label }) => {
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({
-      sessionId: "sess-1",
-      pullRequests: [
-        {
-          url: "https://github.com/acme/repo/pull/7",
-          number: 7,
-          state: "open",
-          updatedAt: "2026-06-15T00:00:00Z",
-        },
-      ],
-    });
-    cloudCpMock.getSessionReviewState.mockResolvedValue({
-      sessionId: "sess-1",
-      reviewerHarness: "claude-code",
-      availableReviewerHarnesses: ["claude-code", harness],
-      reviews: [],
-      runs: [],
-    });
-    cloudCpMock.inspectSessionReviewerHarnesses.mockResolvedValue({
-      harnesses: [
-        { harness: "claude-code", status: "ready" },
-        { harness: "codex", status: "ready" },
-        { harness, status: "missing" },
-      ],
-    });
-    cloudCpMock.installSessionReviewerHarness.mockResolvedValue({
-      harness,
-      status: "ready",
-      version: "2026.08.11",
-    });
-    cloudCpMock.updateSessionPreferences.mockResolvedValue({
-      session: { harness: "claude-code", reviewerHarness: harness },
-    });
-
-    renderWithQuery(
-      <SessionInspector session={session([], { cloud: { orgId: "org-1" } })} />,
-    );
-
-    await openPanel("reviews");
-    await openReviewerMenu("Agent");
-    // Only signed-in agents are offered; one not on the runtime yet says so.
-    expect(await screen.findByRole("menuitemradio", { name: new RegExp(`^${label}`) })).toHaveTextContent("Needs install");
-    expect(screen.queryByRole("menuitemradio", { name: /^Codex/ })).not.toBeInTheDocument();
-    await userEvent.click(
-      await screen.findByRole("menuitemradio", {
-        name: new RegExp(`^${label}`),
-      }),
-    );
-
-    // The pill's accessible name carries the agent, not only the label.
-    expect(screen.getByRole("button", { name: /Select reviewer agent/ })).toHaveAccessibleName(
-      `Select reviewer agent: ${label}`,
-    );
-    const install = await screen.findByRole("button", { name: "Install" });
-    expect(cloudCpMock.updateSessionPreferences).not.toHaveBeenCalled();
-    await userEvent.click(install);
-
-    await waitFor(() =>
-      expect(cloudCpMock.installSessionReviewerHarness).toHaveBeenCalledWith(
-        "org-1",
-        "sess-1",
-        harness,
-      ),
-    );
-    await waitFor(() =>
-      expect(cloudCpMock.updateSessionPreferences).toHaveBeenCalledWith(
-        "org-1",
-        "sess-1",
-        {
-          reviewerHarness: harness,
-        },
-      ),
-    );
-  });
-  it("picks a cloud reviewer's model and effort, as a local reviewer's", async () => {
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({
-      sessionId: "sess-1",
-      pullRequests: [{ url: "https://github.com/acme/repo/pull/7", number: 7, state: "open", updatedAt: "2026-06-15T00:00:00Z" }],
-    });
-    cloudCpMock.getSessionReviewState.mockResolvedValue({
-      sessionId: "sess-1",
-      reviewerHarness: "claude-code",
-      reviewerModel: "",
-      reviewerEffort: "",
-      // The project's reviewer runs Sonnet; nothing names an effort.
-      inheritedReviewerModel: "claude-sonnet-4-5",
-      inheritedReviewerEffort: "",
-      availableReviewerHarnesses: ["claude-code"],
-      reviews: [{ pullRequestUrl: "https://github.com/acme/repo/pull/7", pullRequestNumber: 7, title: "PR 7", targetSha: "head-7", status: "needs_review" }],
-      runs: [],
-    });
-    cloudCpMock.listUserProviderConnections.mockResolvedValue({ providerConnections: [] });
-    cloudCpMock.listUserAgentModels.mockResolvedValue({
-      source: "worker",
-      models: [
-        // Cloud's Claude Code list offers xhigh, as its release list does.
-        { id: "claude-sonnet-4-5", displayName: "Sonnet 4.5", default: true, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "high" },
-        { id: "claude-opus-4-1", displayName: "Opus 4.1", default: false, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "high" },
-      ],
-    });
-    cloudCpMock.updateSessionPreferences.mockResolvedValue({
-      session: { harness: "codex", reviewerHarness: "claude-code", reviewerModel: "claude-opus-4-1" },
-    });
-
-    renderWithQuery(<SessionInspector session={session([], { cloud: { orgId: "org-1" } })} />);
-    await openPanel("reviews");
-
-    // The pill shows what the review runs with: the inherited model.
-    await waitFor(() => expect(screen.getByRole("button", { name: /Select reviewer agent/ })).toHaveTextContent("Sonnet 4.5"));
-    expect(cloudCpMock.listUserAgentModels).toHaveBeenCalledWith("org-1", "claude-code", expect.anything());
-    await openReviewerMenu("Model");
-    expect(screen.getByRole("menuitemradio", { name: /^Sonnet 4\.5/ })).toHaveAttribute("aria-checked", "true");
-    await userEvent.click(screen.getByRole("menuitemradio", { name: /^Opus 4\.1/ }));
-    await waitFor(() =>
-      expect(cloudCpMock.updateSessionPreferences).toHaveBeenLastCalledWith("org-1", "sess-1", {
-        reviewerModel: "claude-opus-4-1",
-        reviewerEffort: "",
-      }),
-    );
-    await waitFor(() => expect(screen.getByRole("button", { name: /Select reviewer agent/ })).toHaveTextContent("Opus 4.1"));
-
-    // Effort is the picked model's; Extra high saves with the model kept.
-    await closeReviewerMenu();
-    await openReviewerMenu("Effort");
-    await userEvent.click(screen.getByRole("menuitemradio", { name: "Extra high" }));
-    await waitFor(() =>
-      expect(cloudCpMock.updateSessionPreferences).toHaveBeenLastCalledWith("org-1", "sess-1", {
-        reviewerModel: "claude-opus-4-1",
-        reviewerEffort: "xhigh",
-      }),
-    );
-  });
-  it("does not offer the default cloud reviewer when its owner is not signed in to it", async () => {
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({ sessionId: "sess-1", pullRequests: [] });
-    // The worker runs Claude Code, but only Codex has a credential.
-    cloudCpMock.getSessionReviewState.mockResolvedValue({
-      sessionId: "sess-1",
-      reviewerHarness: "codex",
-      availableReviewerHarnesses: ["codex"],
-      reviews: [],
-      runs: [],
-    });
-
-    renderWithQuery(<SessionInspector session={session([], { cloud: { orgId: "org-1" }, reviewerHarness: "codex" })} />);
-    await openPanel("reviews");
-    await openReviewerMenu("Agent");
-
-    expect(await screen.findByRole("menuitemradio", { name: /^Claude Code/ })).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByRole("menuitemradio", { name: /^Codex/ })).toHaveAttribute("aria-checked", "true");
-  });
-  it("hides a cloud reviewer's model rows after an agent switch until its review state arrives", async () => {
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({ sessionId: "sess-1", pullRequests: [] });
-    cloudCpMock.getSessionReviewState.mockResolvedValueOnce({
-      sessionId: "sess-1",
-      reviewerHarness: "claude-code",
-      inheritedReviewerModel: "claude-sonnet-4-5",
-      inheritedReviewerEffort: "max",
-      availableReviewerHarnesses: ["claude-code", "codex"],
-      reviews: [],
-      runs: [],
-    });
-    // The new agent's state never arrives in this test.
-    cloudCpMock.getSessionReviewState.mockImplementation(() => new Promise(() => {}));
-    cloudCpMock.listUserProviderConnections.mockResolvedValue({ providerConnections: [] });
-    cloudCpMock.listUserAgentModels.mockResolvedValue({
-      source: "worker",
-      models: [{ id: "claude-sonnet-4-5", displayName: "Sonnet 4.5", default: true, efforts: ["high", "max"], defaultEffort: "high" }],
-    });
-    cloudCpMock.updateSessionPreferences.mockResolvedValue({ session: { harness: "claude-code", reviewerHarness: "codex" } });
-
-    renderWithQuery(<SessionInspector session={session([], { cloud: { orgId: "org-1" } })} />);
-    await openPanel("reviews");
-    await waitFor(() => expect(screen.getByRole("button", { name: /Select reviewer agent/ })).toHaveTextContent("Sonnet 4.5"));
-    await openReviewerMenu("Agent");
-    await userEvent.click(await screen.findByRole("menuitemradio", { name: /^Codex/ }));
-    await waitFor(() => expect(cloudCpMock.updateSessionPreferences).toHaveBeenCalledWith("org-1", "sess-1", { reviewerHarness: "codex" }));
-
-    // Claude's inherited Sonnet and Max never show under Codex.
-    const picker = screen.getByRole("button", { name: /Select reviewer agent/ });
-    await waitFor(() => expect(picker).toHaveAccessibleName("Select reviewer agent: Codex"));
-    await closeReviewerMenu();
-    await openReviewerMenu();
-    expect(screen.queryByRole("menuitem", { name: /^Model/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: /^Effort/ })).not.toBeInTheDocument();
-  });
-  it("clears a saved cloud reviewer model when the model list does not load", async () => {
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({ sessionId: "sess-1", pullRequests: [] });
-    cloudCpMock.getSessionReviewState.mockResolvedValue({
-      sessionId: "sess-1",
-      reviewerHarness: "claude-code",
-      reviewerModel: "claude-opus-4-1",
-      reviewerEffort: "",
-      inheritedReviewerModel: "",
-      inheritedReviewerEffort: "",
-      availableReviewerHarnesses: ["claude-code"],
-      reviews: [],
-      runs: [],
-    });
-    cloudCpMock.listUserProviderConnections.mockResolvedValue({ providerConnections: [] });
-    cloudCpMock.listUserAgentModels.mockRejectedValue(new Error("catalog unavailable"));
-    cloudCpMock.updateSessionPreferences.mockResolvedValue({ session: { harness: "claude-code", reviewerHarness: "claude-code" } });
-
-    renderWithQuery(<SessionInspector session={session([], { cloud: { orgId: "org-1" } })} />);
-    await openPanel("reviews");
-    await waitFor(() => expect(cloudCpMock.listUserAgentModels).toHaveBeenCalled());
-    await openReviewerMenu("Model");
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Use agent model" }));
-
-    await waitFor(() =>
-      expect(cloudCpMock.updateSessionPreferences).toHaveBeenLastCalledWith("org-1", "sess-1", { reviewerModel: "", reviewerEffort: "" }),
-    );
-  });
-  it("lists only agents on a control plane that cannot save a cloud reviewer's model", async () => {
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({ sessionId: "sess-1", pullRequests: [] });
-    cloudCpMock.getSessionReviewState.mockResolvedValue({
-      sessionId: "sess-1",
-      reviewerHarness: "claude-code",
-      availableReviewerHarnesses: ["claude-code"],
-      reviews: [],
-      runs: [],
-    });
-
-    renderWithQuery(<SessionInspector session={session([], { cloud: { orgId: "org-1" } })} />);
-    await openPanel("reviews");
-    await openReviewerMenu();
-
-    expect(await screen.findByRole("menuitem", { name: /^Agent/ })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: /^Model/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: /^Effort/ })).not.toBeInTheDocument();
-    expect(cloudCpMock.listUserAgentModels).not.toHaveBeenCalled();
-  });
-  it("sends a cloud review summary to the worker through the control plane", async () => {
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({
-      sessionId: "sess-1",
-      pullRequests: [
-        {
-          url: "https://github.com/acme/repo/pull/7",
-          number: 7,
-          state: "open",
-          updatedAt: "2026-06-15T00:00:00Z",
-        },
-      ],
-    });
-    cloudCpMock.getSessionReviewState.mockResolvedValue({
-      sessionId: "sess-1",
-      reviewerHarness: "codex",
-      availableReviewerHarnesses: ["codex"],
-      reviews: [
-        {
-          pullRequestUrl: "https://github.com/acme/repo/pull/7",
-          pullRequestNumber: 7,
-          title: "Cloud review",
-          targetSha: "head-7",
-          status: "up_to_date",
-          latestRun: {
-            id: "run-7",
-            reviewId: "review-7",
-            sessionId: "sess-1",
-            batchId: "batch-7",
-            harness: "codex",
-            triggerSource: "manual",
-            pullRequestUrl: "https://github.com/acme/repo/pull/7",
-            targetSha: "head-7",
-            status: "completed",
-            verdict: "approved",
-            body: "Cloud review is ready for the worker.",
-            providerReviewId: "98765",
-            createdAt: "2026-06-15T00:00:00Z",
-            deliveredAt: "2026-06-15T00:01:00Z",
-            autoInjectReview: false,
-          },
-        },
-      ],
-      runs: [
-        {
-          id: "run-7",
-          reviewId: "review-7",
-          sessionId: "sess-1",
-          batchId: "batch-7",
-          harness: "codex",
-          triggerSource: "manual",
-          pullRequestUrl: "https://github.com/acme/repo/pull/7",
-          targetSha: "head-7",
-          status: "completed",
-          verdict: "approved",
-          body: "Cloud review is ready for the worker.",
-          providerReviewId: "98765",
-          createdAt: "2026-06-15T00:00:00Z",
-          deliveredAt: "2026-06-15T00:01:00Z",
-          autoInjectReview: false,
-        },
-      ],
-    });
-
-    const view = renderWithQuery(
-      <SessionInspector session={session([], { cloud: { orgId: "org-1" } })} />,
-    );
-
-    await openPanel("reviews");
-    await waitFor(() => expect(cloudCpMock.getSessionReviewState).toHaveBeenCalled());
-    await view.queryClient.refetchQueries({
-      queryKey: ["cloud-session-reviews", "https://cloud.example.test", "org-1", "sess-1"],
-    });
-    const row = await screen.findByTestId("review-comment");
-    expect(row).toHaveTextContent("Cloud review is ready for the worker.");
-    await userEvent.click(within(row).getByRole("button", { name: "Actions for Orchestrator" }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Send to agent" }));
-
-    await waitFor(() =>
-      expect(cloudCpMock.sendSessionReviewToWorker).toHaveBeenCalledWith(
-        "org-1",
-        "sess-1",
-        "run-7",
-      ),
-    );
-    expect(cloudCpMock.sendSessionMessage).not.toHaveBeenCalled();
-    expect(
-      postCallsFor("/api/v1/sessions/{sessionId}/send"),
-    ).toHaveLength(0);
-  });
-  it("updates cloud auto review immediately and rolls back a failed save", async () => {
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({
-      sessionId: "sess-1",
-      pullRequests: [
-        {
-          url: "https://github.com/acme/repo/pull/7",
-          number: 7,
-          state: "open",
-          updatedAt: "2026-06-15T00:00:00Z",
-        },
-      ],
-    });
-    let rejectSave: (error: Error) => void = () => {};
-    cloudCpMock.updateSessionPreferences.mockReturnValue(
-      new Promise((_resolve, reject) => {
-        rejectSave = reject;
-      }),
-    );
-
-    renderWithQuery(
-      <SessionInspector
-        session={session([], {
-          autoReviewEnabled: false,
-          cloud: { orgId: "org-1" },
-        })}
-      />,
-    );
-
-    await openPanel("reviews");
-    const autoReview = await screen.findByRole("switch", {
-      name: "Auto-review",
-    });
-    expect(autoReview).not.toBeChecked();
-
-    await userEvent.click(autoReview);
-
-    expect(autoReview).toBeChecked();
-    expect(cloudCpMock.updateSessionPreferences).toHaveBeenCalledWith(
-      "org-1",
-      "sess-1",
-      { autoReviewEnabled: true },
-    );
-
-    act(() => rejectSave(new Error("save failed")));
-    await waitFor(() => expect(autoReview).not.toBeChecked());
-  });
-  it("uses the same review panel and Cloud control-plane actions for cloud sessions", async () => {
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({
-      sessionId: "sess-1",
-      pullRequests: [
-        {
-          url: "https://github.com/acme/repo/pull/7",
-          number: 7,
-          state: "open",
-          updatedAt: "2026-06-15T00:00:00Z",
-        },
-      ],
-    });
-    cloudCpMock.getSessionReviewState.mockResolvedValue({
-      sessionId: "sess-1",
-      reviewerHarness: "claude-code",
-      reviews: [
-        {
-          pullRequestUrl: "https://github.com/acme/repo/pull/7",
-          pullRequestNumber: 7,
-          title: "Cloud review",
-          targetSha: "head-7",
-          status: "needs_review",
-        },
-      ],
-      runs: [],
-    });
-    cloudCpMock.triggerSessionReviews.mockResolvedValue({
-      sessionId: "sess-1",
-      reviewerHandleId: "cloud-reviewer-7",
-      reviewerHarness: "claude-code",
-      reviews: [
-        {
-          pullRequestUrl: "https://github.com/acme/repo/pull/7",
-          pullRequestNumber: 7,
-          title: "Cloud review",
-          targetSha: "head-7",
-          status: "running",
-        },
-      ],
-      runs: [],
-    });
-    const onOpenReviewerTerminal = vi.fn();
-
-    renderWithQuery(
-      <SessionInspector
-        onOpenReviewerTerminal={onOpenReviewerTerminal}
-        session={session([], { cloud: { orgId: "org-1" } })}
-      />,
-    );
-
-    await openPanel("reviews");
-    await userEvent.click(await screen.findByRole("button", { name: "Review now" }));
-
-    await waitFor(() =>
-      expect(cloudCpMock.triggerSessionReviews).toHaveBeenCalledWith(
-        "org-1",
-        "sess-1",
-      ),
-    );
-    expect(onOpenReviewerTerminal).not.toHaveBeenCalled();
-  });
-  it.each([
-    { view: "classic", prView: false },
-    { view: "PR view", prView: true },
-  ])("shows a Cloud worker's branch and changes in Summary before any pull request ($view)", async ({ prView }) => {
-    useUiStore.setState({ developerMode: prView, prView });
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({ sessionId: "sess-1", pullRequests: [] });
-    const file = (path: string, additions: number) => ({ path, status: "untracked", additions, deletions: 0, size: 10, binary: false, editable: true, fileFingerprint: path });
-    cloudCpMock.getWorkspaceReview.mockResolvedValue({
-      workspaceVersion: "v1", files: [file("notes/cloud-audit.md", 1)], truncated: false, commits: [],
-      compareBaseRef: "refs/remotes/origin/main",
-      sections: { staged: [], unstaged: [], untracked: [file("notes/cloud-audit.md", 1)], committed: [file("src/app.ts", 4)] },
-      summary: { files: 2, additions: 5, deletions: 0 },
-    });
-    try {
-      // Its own id: a worker's ready workspace is remembered per session.
-      const view = renderWithQuery(<SessionInspector session={session([], { id: "sess-branch", cloud: { orgId: "org-1" }, runtimeConnected: true, branch: "ao/cloud-audit" })} />);
-      const branch = await screen.findByTestId("inspector-branch");
-      expect(await within(branch).findByText("1 uncommitted file")).toBeInTheDocument();
-      expect(within(branch).getByText("1 committed file")).toBeInTheDocument();
-      expect(within(branch).getByText("→ main")).toBeInTheDocument();
-      // No push facts to plan from: the rows report the work, with no git button.
-      expect(within(branch).queryByRole("button", { name: /Commit|Push|Create PR/ })).toBeNull();
-      // Unmounted here, so no read of its review lands after the mock is reset.
-      view.unmount();
-    } finally {
-      cloudCpMock.getWorkspaceReview.mockReset().mockImplementation(() => new Promise(() => {}));
-      useUiStore.setState({ developerMode: false, prView: false });
-    }
-  });
-  it("does not ask a waking session's absent worker for its files count", async () => {
-    cloudCpMock.listSessionPullRequests.mockResolvedValue({ sessionId: "sess-1", pullRequests: [] });
-    cloudCpMock.getWorkspaceReview.mockResolvedValue({
-      workspaceVersion: "v1", files: [], truncated: false, commits: [],
-      sections: { staged: [], unstaged: [], untracked: [], committed: [] },
-      summary: { files: 2, additions: 3, deletions: 1 },
-    });
-    try {
-      const waking = session([], { cloud: { orgId: "org-1" }, runtimeConnected: false });
-      const view = renderWithQuery(<SessionInspector session={waking} />);
-      await waitFor(() => expect(cloudCpMock.listChatEvents).toHaveBeenCalled());
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(cloudCpMock.getWorkspaceReview).not.toHaveBeenCalled();
-      // Its worker is back: the count is read.
-      view.rerender(
-        <QueryClientProvider client={view.queryClient}>
-          <TooltipProvider><SessionInspector session={{ ...waking, runtimeConnected: true }} /></TooltipProvider>
-        </QueryClientProvider>,
-      );
-      await waitFor(() => expect(cloudCpMock.getWorkspaceReview).toHaveBeenCalledWith("org-1", "sess-1"));
-    } finally {
-      cloudCpMock.getWorkspaceReview.mockReset().mockImplementation(() => new Promise(() => {}));
-    }
-  });
-});
-
 describe("SessionInspector branch summary", () => {
   // The one-card PR summary and its tab are the PR view, a Developer mode preview.
   beforeEach(() => {
@@ -8539,7 +7454,7 @@ describe("SessionInspector branch summary", () => {
     expect(screen.getByText("not pushed")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "More git actions" })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Push" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Push" }));
 
     await waitFor(() => expect(sendCalls()).toHaveLength(1));
     expect(sendCalls()[0][1].body.message).toBe("Push this branch.");
@@ -8627,7 +7542,7 @@ describe("SessionInspector branch summary", () => {
     );
 
     // Being behind main doesn't hold up a merge GitHub allows.
-    expect(await screen.findByRole("button", { name: "Squash and merge: PR #7" })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Squash and merge: PR #7" })).toBeEnabled());
     expect(screen.queryByText(/behind main/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Update from main" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "More actions for PR #7" }));
@@ -8759,78 +7674,6 @@ describe("SessionInspector branch summary", () => {
     expect(card.getByText("+9")).toBeInTheDocument();
   });
 
-  it.each([
-    { who: "the owner", shared: false },
-    { who: "a guest", shared: true },
-  ])("hands a Cloud PR's conflicts to the agent through the control plane for $who", async ({ shared }) => {
-    cloudCpMockState.enabled = true;
-    cloudCpMock.sendSessionMessage.mockReset().mockResolvedValue({});
-    cloudCpMock.listChatEvents.mockResolvedValue({ events: [], hasMore: false, nextAfter: 0 });
-    const conflicting = prSummary(7, "open", {
-      sourceBranch: "feat/ns",
-      mergeability: { state: "conflicting", reasons: [], prUrl: "https://github.com/acme/repo/pull/7", conflictFiles: [{ path: "src/a.ts" }] },
-    });
-    try {
-      renderWithQuery(
-        <SessionInspector session={session([pr(7, "open")], { cloud: { orgId: "cloud-org-1", ...(shared ? { shared: true } : {}) } })} />,
-        undefined,
-        (client) => {
-          client.setQueryData(settingsQueryKey, {
-            defaultSessionMode: "tui", chatHarnesses: [], client: "", localEnabled: true,
-            cloudEnabled: true, cloudControlPlaneUrl: "https://cloud.example.test",
-          }, { updatedAt: Date.now() + 60_000 });
-          // Both fresh for the test's length, so no refetch replaces the seeded PR.
-          client.setQueryData(["cloud-session-scm-summary", "https://cloud.example.test", "cloud-org-1", "sess-1"], { prs: [conflicting], linkedPrs: [] }, { updatedAt: Date.now() + 60_000 });
-        },
-      );
-      const card = await screen.findByTestId("pr-card");
-      if (shared) {
-        expect(within(card).queryByRole("button", { name: "Resolve conflicts" })).not.toBeInTheDocument();
-        return;
-      }
-      await userEvent.click(within(card).getByRole("button", { name: "Resolve conflicts" }));
-
-      await waitFor(() => expect(cloudCpMock.sendSessionMessage).toHaveBeenCalledTimes(1));
-      const [orgId, sessionId, body] = cloudCpMock.sendSessionMessage.mock.calls[0] as unknown as [string, string, { text: string }];
-      expect([orgId, sessionId]).toEqual(["cloud-org-1", "sess-1"]);
-      expect(body.text).toContain("PR #7 conflicts with `main`.");
-      expect(body.text).toContain("The conflicting files are `src/a.ts`.");
-      // Never the local daemon's send route.
-      expect(sendCalls()).toHaveLength(0);
-      expect(await within(card).findByRole("button", { name: "Resolving conflicts", busy: true })).toBeDisabled();
-    } finally {
-      cloudCpMockState.enabled = false;
-    }
-  });
-
-  it("offers no Resolve conflicts on an archived Cloud session's PR: its agent can take no message", async () => {
-    cloudCpMockState.enabled = true;
-    cloudCpMock.sendSessionMessage.mockReset().mockResolvedValue({});
-    cloudCpMock.listChatEvents.mockResolvedValue({ events: [], hasMore: false, nextAfter: 0 });
-    const conflicting = prSummary(7, "open", {
-      sourceBranch: "feat/ns",
-      mergeability: { state: "conflicting", reasons: [], prUrl: "https://github.com/acme/repo/pull/7", conflictFiles: [{ path: "src/a.ts" }] },
-    });
-    try {
-      renderWithQuery(
-        <SessionInspector session={session([pr(7, "open")], { isTerminated: true, status: "terminated", cloud: { orgId: "cloud-org-1" } })} />,
-        undefined,
-        (client) => {
-          client.setQueryData(settingsQueryKey, {
-            defaultSessionMode: "tui", chatHarnesses: [], client: "", localEnabled: true,
-            cloudEnabled: true, cloudControlPlaneUrl: "https://cloud.example.test",
-          }, { updatedAt: Date.now() + 60_000 });
-          client.setQueryData(["cloud-session-scm-summary", "https://cloud.example.test", "cloud-org-1", "sess-1"], { prs: [conflicting], linkedPrs: [] }, { updatedAt: Date.now() + 60_000 });
-        },
-      );
-      const card = await screen.findByTestId("pr-card");
-      expect(within(card).queryByRole("button", { name: "Resolve conflicts" })).not.toBeInTheDocument();
-      expect(cloudCpMock.sendSessionMessage).not.toHaveBeenCalled();
-    } finally {
-      cloudCpMockState.enabled = false;
-    }
-  });
-
   it("keeps committing first and puts resolving conflicts in the menu while work is uncommitted", async () => {
     mockGitState({ uncommitted: [changedFile("src/c.ts", 1, 0)], committed: [changedFile("src/a.ts", 5, 0)], prs: [branchPR()] });
     renderWithQuery(<SessionInspector session={session([pr(7, "open")], { branchState: { ...pushed(2), base: "main", behind: 3, conflicts: true } })} />);
@@ -8877,7 +7720,7 @@ describe("SessionInspector branch summary", () => {
     mockGitState({ committed: [changedFile("src/a.ts", 5, 0)], prs: [prSummary(7, "open")] });
     renderWithQuery(<SessionInspector session={session([pr(7, "open")], { branchState: pushed(3) })} />);
     const card = within(await screen.findByTestId("pr-card"));
-    expect(await card.findByRole("button", { name: "Squash and merge: PR #7" })).toBeEnabled();
+    await waitFor(() => expect(card.getByRole("button", { name: "Squash and merge: PR #7" })).toBeEnabled());
     expect(card.getAllByTestId("pr-action-button")).toHaveLength(1);
     expect(screen.getByText("3 commits")).toBeInTheDocument();
     expect(screen.getByText("pushed")).toBeInTheDocument();
@@ -8917,7 +7760,8 @@ describe("SessionInspector branch summary", () => {
     mockGitState({ uncommitted: [changedFile("src/c.ts", 4, 0)], committed: [changedFile("src/a.ts", 5, 0)], prs: [branchPR()] });
     renderWithQuery(<SessionInspector session={session([pr(7, "open")], { branchState: pushed(3) })} />);
 
-    expect(await screen.findByText("1 uncommitted file")).toBeInTheDocument();
+    await screen.findByRole("button", { name: "Commit & push to #7" });
+    expect(screen.getByText("1 uncommitted file")).toBeInTheDocument();
     expect(branch().getByText("PR #7")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Create PR" })).not.toBeInTheDocument();
 
@@ -9086,7 +7930,7 @@ describe("SessionInspector branch summary", () => {
     expect(workingTree.getByText("not pushed")).toBeInTheDocument();
 
     // Push button has explicit branch and remote target targeting the observed checkout
-    const pushBtn = workingTree.getByRole("button", { name: "Push feat/my-fix to origin" });
+    const pushBtn = await workingTree.findByRole("button", { name: "Push feat/my-fix to origin" });
     expect(pushBtn).toBeInTheDocument();
 
     await userEvent.click(pushBtn);
@@ -9927,23 +8771,6 @@ describe("SessionInspector modular sidebar", () => {
     expect(screen.queryByTestId("pr-tab-pane")).not.toBeInTheDocument();
     // With no PR listed yet, the view waits for the PR list before falling back.
     await waitFor(() => expect(onViewChange).toHaveBeenLastCalledWith("summary"));
-  });
-
-  it("shows a Cloud session's PR in the sidebar's PR tab, read from its control plane", async () => {
-    useUiStore.setState({ developerMode: true });
-    renderWithQuery(
-      <SessionInspector session={session([pr(7, "open")], { cloud: { orgId: "cloud-org-1" } as WorkspaceSession["cloud"] })} view="pr" />,
-      undefined,
-      (client) => {
-        client.setQueryData(settingsQueryKey, {
-          defaultSessionMode: "tui", chatHarnesses: [], client: "", localEnabled: true,
-          cloudEnabled: true, cloudControlPlaneUrl: "https://cloud.example.test",
-        });
-        client.setQueryData(["cloud-session-scm-summary", "https://cloud.example.test", "cloud-org-1", "sess-1"], { prs: [prSummary(7, "open")], linkedPrs: [] });
-      },
-    );
-    expect(await screen.findByTestId("pr-tab-pane")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /^Pull request #7,/ })).toHaveAttribute("aria-selected", "true");
   });
 
   it("hoists browser tabs into the main modular strip and collapses browser chrome into one toolbar row", async () => {

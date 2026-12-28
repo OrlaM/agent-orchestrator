@@ -10,7 +10,6 @@ const state = vi.hoisted(() => ({
 	paired: [] as unknown[], others: {} as Record<string, unknown>,
 	stillAnswers: vi.fn(async (): Promise<boolean> => false),
 }));
-vi.mock("./cloud/CloudProvider", () => ({ useCloud: () => ({ org: null, projects: [], sessions: [], connections: [], chatHarnesses: [], client: {}, upsertSession: () => {}, refreshSessions: async () => {}, refresh: async () => {} }) }));
 vi.mock("@react-native-async-storage/async-storage", () => ({ default: { getItem: async () => null, setItem: async () => {} } }));
 vi.mock("expo-secure-store", () => ({ getItemAsync: vi.fn(), setItemAsync: vi.fn(), deleteItemAsync: vi.fn() }));
 vi.mock("react-native", () => ({ AppState: { currentState: "active", addEventListener: (_: string, callback: (value: string) => void) => {
@@ -255,19 +254,6 @@ it("reconnects after the answers expire on a network the OS calls offline", asyn
 	expect(current.sessions[0].displayName).toBe("Awake");
 	expect(current.phoneOffline).toBe(false);
 	expect(current.linkHealth).toBe("ok");
-});
-
-it("blames the machine, not the phone, when Cloud still answers on that network", async () => {
-	await mount();
-	await act(async () => { state.onNetwork!({ isConnected: false, isInternetReachable: false, type: "WIFI" }); });
-	state.sessions.mockRejectedValue(new UnreachableError("offline"));
-	// Cloud's account sync answers every 30 seconds while the machine has stopped.
-	for (let i = 0; i < 3; i++) {
-		await act(async () => { await vi.advanceTimersByTimeAsync(i === 0 ? 1_000 : 30_000); noteRequestAnswered(Date.now()); });
-		expect(current.phoneOffline).toBe(false);
-	}
-	expect(current.linkHealth).toBe("unreachable");
-	expect(current.unreachable).toBe(true);
 });
 
 // A board request still hanging on the link the phone just left must not hold

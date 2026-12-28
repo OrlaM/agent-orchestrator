@@ -282,11 +282,6 @@ describe("board order", () => {
 		expect(boardOrderAt(session({ createdAt: "c", lastActivityAt: "d" }))).toBe("c");
 		expect(boardOrderAt(session({ needsResume: true, createdAt: "c", lastActivityAt: "d" }))).toBe("d");
 	});
-
-	it("orders a Cloud row by its last update, which is all Cloud sends", () => {
-		const cloud = { ...session({ createdAt: "c", updatedAt: "u" }), hostId: "orchestrator-cloud" } as DashboardSession;
-		expect(boardOrderAt(cloud)).toBe("u");
-	});
 });
 
 describe("workerUnread", () => {

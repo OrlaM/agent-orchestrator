@@ -11397,55 +11397,6 @@ paths:
         with
       tags:
       - sessions
-  /api/v1/sessions/{sessionId}/artifact-snapshots/{snapshotId}/share-record:
-    post:
-      operationId: recordArtifactSnapshotShare
-      parameters:
-      - description: Session identifier, e.g. project-1.
-        in: path
-        name: sessionId
-        required: true
-        schema:
-          description: Session identifier, e.g. project-1.
-          type: string
-      - description: The snapshot's ID, from prepareArtifactSnapshot.
-        in: path
-        name: snapshotId
-        required: true
-        schema:
-          description: The snapshot's ID, from prepareArtifactSnapshot.
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RecordSnapshotShareRequest'
-        required: true
-      responses:
-        "204":
-          description: No Content
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Bad Request
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Found
-        "501":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Implemented
-      summary: Record that a snapshot was published as a share link, as the desktop
-        records its own publish
-      tags:
-      - sessions
   /api/v1/sessions/{sessionId}/artifact-snapshots/{snapshotId}/uploads:
     post:
       operationId: uploadArtifactSnapshot
@@ -21654,122 +21605,6 @@ paths:
         on, or off'
       tags:
       - settings
-  /api/v1/settings/cloud-skills/local:
-    get:
-      operationId: listLocalSkills
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LocalSkillsResponse'
-          description: OK
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Internal Server Error
-        "501":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Implemented
-      summary: List the user's own skills on this computer as AO Cloud would store
-        them, and this computer's id
-      tags:
-      - settings
-  /api/v1/settings/cloud-skills/local/{folder}/bundle:
-    get:
-      operationId: getLocalSkillBundle
-      parameters:
-      - description: The skill's folder name.
-        in: path
-        name: folder
-        required: true
-        schema:
-          description: The skill's folder name.
-          type: string
-      responses:
-        "200":
-          content:
-            application/gzip:
-              schema:
-                type: string
-          description: OK
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Found
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Internal Server Error
-        "501":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Implemented
-      summary: Pack one of the user's own skills as a gzipped tar for AO Cloud, leaving
-        out files that look like secrets
-      tags:
-      - settings
-  /api/v1/settings/cloud-skills/pack:
-    post:
-      operationId: packChosenSkill
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PackSkillRequest'
-        required: true
-      responses:
-        "200":
-          content:
-            application/gzip:
-              schema:
-                type: string
-          description: OK
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Bad Request
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Internal Server Error
-        "501":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Implemented
-      summary: Pack a skill folder or .zip the person picked as a gzipped tar for
-        AO Cloud, with the same rules as their own skills
-      tags:
-      - settings
   /api/v1/settings/commit-attribution:
     patch:
       operationId: updateCommitAttribution
@@ -22199,162 +22034,6 @@ paths:
       summary: Choose whether idle open sessions move to newly installed harness releases
       tags:
       - settings
-  /api/v1/share-links:
-    get:
-      operationId: listShareLinkRecords
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ShareLinksResponse'
-          description: OK
-        "501":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Implemented
-      summary: List which share link each artifact file was published to
-      tags:
-      - sessions
-    put:
-      operationId: setShareLinkRecord
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SetShareLinkRequest'
-        required: true
-      responses:
-        "204":
-          description: No Content
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Bad Request
-        "501":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Implemented
-      summary: Record the share link one artifact file was published to
-      tags:
-      - sessions
-  /api/v1/share-links/{shareId}:
-    delete:
-      operationId: forgetShareLinkRecords
-      parameters:
-      - description: The share link's ID.
-        in: path
-        name: shareId
-        required: true
-        schema:
-          description: The share link's ID.
-          type: string
-      responses:
-        "204":
-          description: No Content
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Bad Request
-        "501":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Implemented
-      summary: Drop every record of a share link after it is unpublished
-      tags:
-      - sessions
-  /api/v1/share-links/access:
-    post:
-      operationId: setShareLinkRecordAccess
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ShareLinkAccessRequest'
-        required: true
-      responses:
-        "204":
-          description: No Content
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Bad Request
-        "501":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Implemented
-      summary: Record who a share link opens for now
-      tags:
-      - sessions
-  /api/v1/share-links/adopt:
-    post:
-      operationId: adoptShareLinkRecord
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AdoptShareLinkRequest'
-        required: true
-      responses:
-        "204":
-          description: No Content
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Bad Request
-        "501":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Implemented
-      summary: Move a file's share link record to another key, unless that key has
-        one
-      tags:
-      - sessions
-  /api/v1/share-links/sync:
-    post:
-      operationId: syncShareLinkRecords
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SyncShareLinksRequest'
-        required: true
-      responses:
-        "204":
-          description: No Content
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Bad Request
-        "501":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Implemented
-      summary: Bring share link records up to date with the person's list of links
-      tags:
-      - sessions
   /api/v1/shell-terminals:
     get:
       operationId: listShellTerminals
@@ -23187,44 +22866,6 @@ paths:
         for the usage page
       tags:
       - usage
-  /api/v1/usage/report/cloud:
-    post:
-      operationId: getUsageCloudReport
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ControllersUsageCloudReportRequest'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UsageReportResponse'
-          description: OK
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Bad Request
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Internal Server Error
-        "501":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Implemented
-      summary: Price and bucket Cloud usage read from the control plane like local
-        usage, for the usage page
-      tags:
-      - usage
   /api/v1/usage/sessions:
     get:
       operationId: listCompactSessionUsage
@@ -23733,16 +23374,6 @@ components:
           $ref: '#/components/schemas/WorkspaceRepoSetup'
       required:
       - path
-      type: object
-    AdoptShareLinkRequest:
-      properties:
-        from:
-          type: string
-        to:
-          type: string
-      required:
-      - to
-      - from
       type: object
     AgentAccountActivity:
       properties:
@@ -28913,82 +28544,6 @@ components:
       - url
       - credential
       type: object
-    ControllersUsageCloudHour:
-      properties:
-        cacheCreationInputTokens:
-          format: int64
-          minimum: 0
-          type: integer
-        cacheReadInputTokens:
-          format: int64
-          minimum: 0
-          type: integer
-        harness:
-          type: string
-        hour:
-          format: date-time
-          type: string
-        inputTokens:
-          description: Uncached input.
-          format: int64
-          minimum: 0
-          type: integer
-        model:
-          type: string
-        outputTokens:
-          format: int64
-          minimum: 0
-          type: integer
-        projectId:
-          type: string
-        requests:
-          format: int64
-          minimum: 0
-          type: integer
-        sessionId:
-          type: string
-        sessionTitle:
-          type: string
-        upstream:
-          description: 'The model API: anthropic, openai, chatgpt, openrouter or opencode.'
-          type: string
-      required:
-      - hour
-      - sessionId
-      - upstream
-      - model
-      - requests
-      - inputTokens
-      - cacheCreationInputTokens
-      - cacheReadInputTokens
-      - outputTokens
-      type: object
-    ControllersUsageCloudReportRequest:
-      properties:
-        days:
-          description: Days to read, today included. 1 reads the last 24 hours by
-            hour. Defaults to 7.
-          maximum: 90
-          minimum: 1
-          type: integer
-        hours:
-          description: The control plane's hourly rows (GET /me/token-usage/hours).
-            Rows outside the window are left out.
-          items:
-            $ref: '#/components/schemas/ControllersUsageCloudHour'
-          type: array
-        offset:
-          description: Whole windows to step back. Defaults to 0.
-          minimum: 0
-          type: integer
-        timeZone:
-          description: IANA time zone that days and hours are bucketed in. Defaults
-            to UTC.
-          type: string
-      required:
-      - days
-      - hours
-      type: object
     ConversationAccountPayload:
       properties:
         authFailureId:
@@ -32373,50 +31928,6 @@ components:
       required:
       - prUrl
       type: object
-    LocalSkillResponse:
-      properties:
-        bytes:
-          format: int64
-          type: integer
-        description:
-          type: string
-        files:
-          type: integer
-        folder:
-          type: string
-        hash:
-          description: SHA-256 over the skill's files, as AO Cloud stores it.
-          type: string
-        name:
-          type: string
-      required:
-      - folder
-      - name
-      - description
-      - hash
-      - bytes
-      - files
-      type: object
-    LocalSkillsResponse:
-      properties:
-        device:
-          description: This computer's id for the skills it uploads.
-          type: string
-        skills:
-          items:
-            $ref: '#/components/schemas/LocalSkillResponse'
-          type: array
-        unreadable:
-          description: Skill folders that exist but could not be read; keep their
-            Cloud copies.
-          items:
-            $ref: '#/components/schemas/UnreadableLocalSkill'
-          type: array
-      required:
-      - device
-      - skills
-      - unreadable
-      type: object
     MarkAllNotificationsReadRequest:
       properties:
         ids:
@@ -33422,14 +32933,6 @@ components:
       - open
       - layers
       type: object
-    PackSkillRequest:
-      properties:
-        path:
-          description: Absolute path of the skill folder or .zip file.
-          type: string
-      required:
-      - path
-      type: object
     PostPRCommentRequest:
       properties:
         attachments:
@@ -34198,32 +33701,6 @@ components:
       properties:
         releasedKey:
           type: string
-      type: object
-    RecordSnapshotShareRequest:
-      properties:
-        access:
-          enum:
-          - anyone
-          - restricted
-          type: string
-        artifactId:
-          description: The artifact's ID, so the record follows the file through a
-            rename.
-          type: string
-        baseUrl:
-          description: The control plane the link is on.
-          type: string
-        pageFiles:
-          description: 'The link serves the page''s files: record each file''s version.'
-          type: boolean
-        shareId:
-          type: string
-        url:
-          type: string
-      required:
-      - baseUrl
-      - shareId
-      - url
       type: object
     RegisterArtifactsRequest:
       properties:
@@ -35741,13 +35218,6 @@ components:
           type: string
         registered:
           type: boolean
-        shareAccess:
-          enum:
-          - restricted
-          - anyone
-          type: string
-        shareUrl:
-          type: string
         size:
           format: int64
           type: integer
@@ -37463,18 +36933,6 @@ components:
           - autohand
           type: string
       type: object
-    SetShareLinkRequest:
-      properties:
-        from:
-          type: string
-        key:
-          type: string
-        record:
-          $ref: '#/components/schemas/ShareLinkRecord'
-      required:
-      - key
-      - record
-      type: object
     SetTaskAgentRequest:
       properties:
         accountId:
@@ -37647,77 +37105,6 @@ components:
       - cloudEnabled
       - cloudControlPlaneUrl
       - trackerIntakeEnabled
-      type: object
-    ShareLinkAccessRequest:
-      properties:
-        access:
-          enum:
-          - anyone
-          - restricted
-          type: string
-        shareId:
-          type: string
-      required:
-      - shareId
-      - access
-      type: object
-    ShareLinkRecord:
-      properties:
-        access:
-          description: Who the link opens for, as last known.
-          enum:
-          - anyone
-          - restricted
-          type: string
-        fingerprint:
-          description: 'The file''s version when published: a local file''s "<size>:<modification
-            time in ms>", a cloud file''s SHA-256.'
-          type: string
-        pageFiles:
-          additionalProperties:
-            type: string
-          description: For an HTML page, each file it used and its version then; empty
-            for one that was missing.
-          type: object
-        shareId:
-          type: string
-        url:
-          description: The link's address while it is active.
-          type: string
-      required:
-      - shareId
-      type: object
-    ShareLinkState:
-      properties:
-        access:
-          enum:
-          - anyone
-          - restricted
-          type: string
-        shareId:
-          type: string
-        url:
-          type: string
-      required:
-      - shareId
-      - url
-      type: object
-    ShareLinksResponse:
-      properties:
-        generation:
-          minimum: 0
-          type: integer
-        records:
-          additionalProperties:
-            $ref: '#/components/schemas/ShareLinkRecord'
-          description: Keyed by the JSON array [control plane URL, session, path]
-            or [control plane URL, session, "", artifact ID].
-          type:
-          - object
-          - "null"
-      required:
-      - records
-      - generation
       type: object
     ShellTerminalEnvelope:
       properties:
@@ -38773,26 +38160,6 @@ components:
       required:
       - path
       type: object
-    SyncShareLinksRequest:
-      properties:
-        baseUrl:
-          type: string
-        links:
-          description: The person's active links; a recorded link not listed is no
-            longer active.
-          items:
-            $ref: '#/components/schemas/ShareLinkState'
-          type: array
-        since:
-          description: 'The generation read before the list was requested: a link
-            written after it is left as written.'
-          minimum: 0
-          type: integer
-      required:
-      - baseUrl
-      - links
-      - since
-      type: object
     SystemMemoryResponse:
       properties:
         availableBytes:
@@ -39109,16 +38476,6 @@ components:
           type: array
       required:
       - agents
-      type: object
-    UnreadableLocalSkill:
-      properties:
-        folder:
-          type: string
-        reason:
-          type: string
-      required:
-      - folder
-      - reason
       type: object
     UnregisterPushDeviceResponse:
       properties:

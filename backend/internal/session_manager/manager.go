@@ -684,8 +684,6 @@ type Manager struct {
 	skillSharingMu sync.Mutex
 	skillSharing   func(context.Context) bool
 	// versionTelemetry receives version-move events; nil drops them.
-	versionTelemetryMu sync.Mutex
-	versionTelemetry   ports.EventSink
 
 	reviewersMu sync.Mutex
 	reviewers   ReviewerTerminator

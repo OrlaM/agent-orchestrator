@@ -60,36 +60,7 @@ import type {
 } from "./shared/local-file";
 import type { MigrationState } from "./main/app-state";
 import type { PrivacyGuideRequest, PrivacyGuideTarget, PrivacyPane } from "./main/privacy-guide";
-import type { NotificationShowResult } from "./shared/notification-holdout";
-import { EXIT_FEEDBACK_REQUEST_CHANNEL, EXIT_FEEDBACK_SECOND_CLOSE_CHANNEL, EXIT_FEEDBACK_STATE_CHANNEL, isExitFeedbackVersion, type ExitFeedbackRequest, type ExitFeedbackState } from "./shared/exit-feedback";
 import type { UpdateSettings, UpdateStatus, UpdateInstallResult } from "./main/update-settings";
-import type { CloudAccount, CloudPendingSignIn } from "./shared/cloud-account";
-import type { CloudSignInLinkResult, CloudSignInState } from "./shared/cloud-sign-in";
-import {
-	CLOUD_SHARE_PROGRESS_CHANNEL,
-	type CloudShareAccess,
-	type CloudShareFile,
-	type CloudShareGrants,
-	type CloudShareInvite,
-	type CloudShareInspection,
-	type CloudShareLink,
-	type CloudShareLinks,
-	type CloudShareProgress,
-	type CloudSharePublishResult,
-	type HostShareLink,
-} from "./shared/cloud-share";
-import type { LocalLoginInput, LocalRegisterInput } from "./main/cloud-auth-local";
-import type { PushFolderInput, PushFolderPreview, PushFolderResult } from "./main/cloud-folder-push";
-import type { CloudSigninsPrepared, CloudSigninsSaved } from "./main/cloud-browser-signins";
-export type { PushFolderInput, PushFolderPreview, PushFolderResult };
-import type {
-	CloudCpProxyRequestInit,
-	CloudCpProxyResponse,
-	CloudCpProxyBinaryRequestInit,
-	CloudCpProxyBinaryResponse,
-	CloudCpStreamEvent,
-} from "./main/cloud-cp-proxy";
-import type { UpdateOutcome } from "./shared/update-telemetry";
 import type { UiSettings } from "./main/ui-settings";
 import type { UpdateCheckOptions } from "./main/auto-updater";
 import type { FeatureBuild } from "./main/feature-builds";
@@ -355,24 +326,6 @@ const api = {
 			};
 		},
 		resolveQuitConfirm: (confirmed: boolean) => ipcRenderer.send(QUIT_CONFIRM_RESULT_CHANNEL, confirmed),
-		// First-day exit feedback: main holds the quit until reportExitFeedback("done").
-		onExitFeedbackRequest: (listener: (request: ExitFeedbackRequest) => void) => {
-			const wrapped = (_event: Electron.IpcRendererEvent, request?: Partial<ExitFeedbackRequest>) => {
-				if (isExitFeedbackVersion(request?.version)) listener({ version: request.version });
-			};
-			ipcRenderer.on(EXIT_FEEDBACK_REQUEST_CHANNEL, wrapped);
-			return () => {
-				ipcRenderer.off(EXIT_FEEDBACK_REQUEST_CHANNEL, wrapped);
-			};
-		},
-		onExitFeedbackSecondClose: (listener: () => void) => {
-			const wrapped = () => listener();
-			ipcRenderer.on(EXIT_FEEDBACK_SECOND_CLOSE_CHANNEL, wrapped);
-			return () => {
-				ipcRenderer.off(EXIT_FEEDBACK_SECOND_CLOSE_CHANNEL, wrapped);
-			};
-		},
-		reportExitFeedback: (state: ExitFeedbackState) => ipcRenderer.send(EXIT_FEEDBACK_STATE_CHANNEL, state),
 		// Fired by the main process when ⌘T / Ctrl+T is pressed in any web contents,
 		// including while focus is inside a terminal pane.
 		onNewShellTerminalShortcut: (listener: () => void) => {
@@ -591,53 +544,6 @@ const api = {
 			ipcRenderer.invoke("sessionShareUrls:recall", { baseUrl, linkIds }) as Promise<Record<string, string>>,
 		forget: (baseUrl: string, linkIds: readonly string[]) =>
 			ipcRenderer.invoke("sessionShareUrls:forget", { baseUrl, linkIds }) as Promise<void>,
-	},
-	// Share links, published from the share popover's Publish button.
-	// The main process reads and uploads the file; the renderer never sees
-	// the file or the token. See shared/cloud-share.ts.
-	cloudShare: {
-		// linkOnly reads the link alone, without looking up whether the page's files changed.
-		inspect: (file: CloudShareFile, options?: { linkOnly?: boolean }) =>
-			ipcRenderer.invoke("cloudShare:inspect", file, options) as Promise<CloudShareInspection>,
-		available: (baseUrl: string) => ipcRenderer.invoke("cloudShare:available", { baseUrl }) as Promise<boolean | null>,
-		list: (baseUrl: string) => ipcRenderer.invoke("cloudShare:list", { baseUrl }) as Promise<CloudShareLinks>,
-		/** The links this computer published remote hosts' files to; their daemons list none. */
-		hostLinks: (baseUrl: string) => ipcRenderer.invoke("cloudShare:hostLinks", { baseUrl }) as Promise<HostShareLink[]>,
-		publish: (file: CloudShareFile) => ipcRenderer.invoke("cloudShare:publish", file) as Promise<CloudSharePublishResult>,
-		cancel: () => ipcRenderer.invoke("cloudShare:cancel") as Promise<void>,
-		unpublish: (baseUrl: string, shareId: string) => ipcRenderer.invoke("cloudShare:unpublish", { baseUrl, shareId }) as Promise<void>,
-		setAccess: (baseUrl: string, shareId: string, access: CloudShareAccess) =>
-			ipcRenderer.invoke("cloudShare:setAccess", { baseUrl, shareId, access }) as Promise<CloudShareLink>,
-		grants: (baseUrl: string, shareId: string) => ipcRenderer.invoke("cloudShare:grants", { baseUrl, shareId }) as Promise<CloudShareGrants>,
-		invite: (baseUrl: string, shareId: string, invite: CloudShareInvite) =>
-			ipcRenderer.invoke("cloudShare:invite", { baseUrl, shareId, ...invite }) as Promise<CloudShareGrants>,
-		removeGrant: (baseUrl: string, shareId: string, grantId: string) =>
-			ipcRenderer.invoke("cloudShare:removeGrant", { baseUrl, shareId, grantId }) as Promise<void>,
-		onProgress: (listener: (progress: CloudShareProgress) => void) => {
-			const wrapped = (_event: Electron.IpcRendererEvent, progress: CloudShareProgress) => listener(progress);
-			ipcRenderer.on(CLOUD_SHARE_PROGRESS_CHANNEL, wrapped);
-			return () => {
-				ipcRenderer.off(CLOUD_SHARE_PROGRESS_CHANNEL, wrapped);
-			};
-		},
-	},
-	cloudArtifact: {
-		fetch: (url: string) => ipcRenderer.invoke("cloudArtifact:fetch", url) as Promise<Uint8Array>,
-		/** The file of a link shared with the signed-in person, read by the main process from the link's own view. */
-		fetchShared: (linkId: string) => ipcRenderer.invoke("cloudArtifact:fetchShared", linkId) as Promise<{ bytes: Uint8Array; name: string; contentType: string }>,
-		/**
-		 * Copies the given artifacts of a cloud session to its folder under ~/.ao, replacing an earlier copy, and opens it,
-		 * or shows `reveal` in it; with `open: "browser"`, opens the copied `reveal` file in the default browser instead.
-		 */
-		openFolder: (input: { sessionId: string; files: Array<{ path: string; url: string }>; reveal?: string; open?: "browser" }) =>
-			ipcRenderer.invoke("cloudArtifact:openFolder", input) as Promise<void>,
-		onFrameNavigated: (listener: (navigation: { url: string; status: number; frameName?: string }) => void) => {
-			const wrapped = (_event: Electron.IpcRendererEvent, navigation: { url: string; status: number; frameName?: string }) => listener(navigation);
-			ipcRenderer.on("cloudArtifact:frameNavigated", wrapped);
-			return () => {
-				ipcRenderer.off("cloudArtifact:frameNavigated", wrapped);
-			};
-		},
 	},
 	daemon: {
 		getStatus: () => ipcRenderer.invoke("daemon:getStatus") as Promise<DaemonStatus>,
@@ -964,7 +870,7 @@ const api = {
 	},
 	notifications: {
 		show: (notification: { id: string; title: string; body?: string; type?: string; watched?: boolean; tag?: string; alertWhenFocused?: boolean }) =>
-			ipcRenderer.invoke("notifications:show", notification) as Promise<NotificationShowResult | undefined>,
+			ipcRenderer.invoke("notifications:show", notification) as Promise<{ toasted: boolean } | undefined>,
 		setBadge: (count: number) => ipcRenderer.invoke("notifications:setBadge", count) as Promise<void>,
 		// While on, the window's timers keep their pace when it is hidden, so an
 		// alert that matters most then is not throttled to once a minute.
@@ -1073,15 +979,6 @@ const api = {
 				ipcRenderer.off("updates:status", wrapped);
 			};
 		},
-		// Separate from onStatus: the main process suppresses the *status* for
-		// automatic failures but still reports the outcome here.
-		onTelemetry: (listener: (outcome: UpdateOutcome) => void) => {
-			const wrapped = (_event: Electron.IpcRendererEvent, outcome: UpdateOutcome) => listener(outcome);
-			ipcRenderer.on("updates:telemetry", wrapped);
-			return () => {
-				ipcRenderer.off("updates:telemetry", wrapped);
-			};
-		},
 	},
 	featureBuilds: {
 		list: () => ipcRenderer.invoke("featureBuilds:list") as Promise<FeatureBuild[]>,
@@ -1133,135 +1030,6 @@ const api = {
 		externalUrl: (hostId: string, url: string) =>
 			ipcRenderer.invoke("remotes:externalUrl", hostId, url) as Promise<string>,
 		loopbackReach: (hostId: string) => ipcRenderer.invoke("remotes:loopbackReach", hostId) as Promise<boolean>,
-	},
-	cloud: {
-		getSession: () => ipcRenderer.invoke("cloud:getSession") as Promise<CloudAccount | null>,
-		claimPaneSplit: (sessionId: string, requestId: string) =>
-			ipcRenderer.invoke("cloud:claimPaneSplit", sessionId, requestId) as Promise<boolean>,
-		finishPaneSplit: (sessionId: string, requestId: string, opened: boolean) =>
-			ipcRenderer.invoke("cloud:finishPaneSplit", sessionId, requestId, opened) as Promise<void>,
-		signIn: () => ipcRenderer.invoke("cloud:signIn") as Promise<void>,
-		signOut: (account?: string) => ipcRenderer.invoke("cloud:signOut", account) as Promise<boolean | undefined>,
-		providerAuthAvailable: (provider: string) => ipcRenderer.invoke("cloud:providerAuthAvailable", provider) as Promise<boolean>,
-		cancelProviderAuth: () => ipcRenderer.invoke("cloud:cancelProviderAuth") as Promise<void>,
-		connectProviderAuth: (input: { baseUrl: string; provider: string; persistLocalClaudeToken?: boolean; account?: "new" | string }) =>
-			ipcRenderer.invoke("cloud:connectProviderAuth", input) as Promise<
-				| string
-				| { secret: string; refreshToken?: string; expiresIn?: number; refreshTokenExpiresIn?: number }
-				| void
-			>,
-		// Dev-only local (email/password) sign-in against a loopback Docker CP.
-		// Whether the surface is offered is decided in main (unpackaged/dev +
-		// loopback); the renderer only mirrors it for UI visibility.
-		localAuthAvailable: (cpUrl: string) =>
-			ipcRenderer.invoke("cloud:localAuthAvailable", cpUrl) as Promise<boolean>,
-		localRegister: (input: LocalRegisterInput) =>
-			ipcRenderer.invoke("cloud:localRegister", input) as Promise<CloudAccount>,
-		localLogin: (input: LocalLoginInput) =>
-			ipcRenderer.invoke("cloud:localLogin", input) as Promise<CloudAccount>,
-		onSessionChanged: (listener: (account: CloudAccount | null) => void) => {
-			const wrapped = (_event: Electron.IpcRendererEvent, account: CloudAccount | null) => listener(account);
-			ipcRenderer.on("cloud:sessionChanged", wrapped);
-			return () => {
-				ipcRenderer.off("cloud:sessionChanged", wrapped);
-			};
-		},
-		onSignInState: (listener: (state: CloudSignInState) => void) => {
-			const wrapped = (_event: Electron.IpcRendererEvent, state: CloudSignInState) => listener(state);
-			ipcRenderer.on("cloud:signInState", wrapped);
-			return () => {
-				ipcRenderer.off("cloud:signInState", wrapped);
-			};
-		},
-		completeSignInLink: (text: string) =>
-			ipcRenderer.invoke("cloud:completeSignInLink", text) as Promise<CloudSignInLinkResult>,
-		setSignInLinkPromptOpen: (open: boolean) => ipcRenderer.send("cloud:signInLinkPromptOpen", open === true),
-		// A shared session's link opened while the app runs (ao-app://share/...).
-		onOpenShareLink: (listener: (url: string) => void) => {
-			const wrapped = (_event: Electron.IpcRendererEvent, url: string) => listener(url);
-			ipcRenderer.on("cloud:openShareLink", wrapped);
-			return () => {
-				ipcRenderer.off("cloud:openShareLink", wrapped);
-			};
-		},
-		// One that arrived before the window was ready, taken once.
-		takePendingShareLink: () => ipcRenderer.invoke("cloud:takePendingShareLink") as Promise<string | null>,
-		// A published artifact's viewer URL, from "Open on orchestrator" on its web page
-		// (ao-app://shared-artifact): the Artifacts page opens it.
-		onOpenSharedArtifact: (listener: (viewerUrl: string) => void) => {
-			const wrapped = (_event: Electron.IpcRendererEvent, viewerUrl: string) => listener(viewerUrl);
-			ipcRenderer.on("cloud:openSharedArtifact", wrapped);
-			return () => {
-				ipcRenderer.off("cloud:openSharedArtifact", wrapped);
-			};
-		},
-		// One that arrived before the window was ready, taken once.
-		takePendingSharedArtifact: () => ipcRenderer.invoke("cloud:takePendingSharedArtifact") as Promise<string | null>,
-		// Shows it in its own isolated window when the Artifacts page cannot: signed
-		// out of Cloud, or it does not open for this account.
-		openSharedArtifactWindow: (viewerUrl: string) => ipcRenderer.invoke("cloud:openSharedArtifactWindow", viewerUrl) as Promise<void>,
-		// Uploads a local folder into the empty repository AO Cloud made for it
-		// (main/cloud-folder-push.ts); the token stays in main.
-		pushFolderToRepository: (input: PushFolderInput) =>
-			ipcRenderer.invoke("cloud:pushFolderToRepository", input) as Promise<PushFolderResult>,
-		// What uploading a picked folder would do, before anything is uploaded:
-		// the secret-looking files it leaves out, or why it cannot go.
-		previewFolderUpload: (input: { folder: string }) =>
-			ipcRenderer.invoke("cloud:previewFolderUpload", input) as Promise<PushFolderPreview>,
-		prepareBrowserSignins: (input: { sourceId: string; profileIds: string[] }) =>
-			ipcRenderer.invoke("cloudSignins:prepare", input) as Promise<CloudSigninsPrepared>,
-		sendBrowserSignins: (input: { token: string; sites: string[]; orgId: string; projectId: string }) =>
-			ipcRenderer.invoke("cloudSignins:send", input) as Promise<CloudSigninsSaved>,
-		discardBrowserSignins: () => ipcRenderer.invoke("cloudSignins:discard") as Promise<void>,
-		clearBrowserSignins: (input: { orgId: string; projectId: string }) =>
-			ipcRenderer.invoke("cloudSignins:clear", input) as Promise<CloudSigninsSaved>,
-		// The context a sign-in that just completed added (CloudSignInContext),
-		// with its account, taken once; null when there is none.
-		takePendingSignIn: () => ipcRenderer.invoke("cloud:takePendingSignIn") as Promise<CloudPendingSignIn | null>,
-	},
-	// Cloud control-plane transport. The CP has no CORS and the WorkOS bearer
-	// token lives only in the main process, so every CP call is proxied through
-	// main (main/cloud-cp-proxy.ts), which attaches the token; the token itself
-	// never crosses this bridge.
-	cloudCp: {
-		request: (init: CloudCpProxyRequestInit) =>
-			ipcRenderer.invoke("cloudCp:request", init) as Promise<CloudCpProxyResponse>,
-		/**
-		 * A request with a bytes body or response (session attachments). Name it
-		 * with requestId to cancel it; main ends it after timeoutMs, and on a
-		 * reload (pagehide) every one still running is cancelled.
-		 */
-		requestBinary: (init: CloudCpProxyBinaryRequestInit) => {
-			const { requestId } = init;
-			if (requestId) binaryRequestsInFlight.add(requestId);
-			return (ipcRenderer.invoke("cloudCp:requestBinary", init) as Promise<CloudCpProxyBinaryResponse>).finally(() => {
-				if (requestId) binaryRequestsInFlight.delete(requestId);
-			});
-		},
-		/** Abort a binary request by its requestId. */
-		cancelBinary: (requestId: string) => {
-			binaryRequestsInFlight.delete(requestId);
-			ipcRenderer.send("cloudCp:cancelBinary", requestId);
-		},
-		openStream: (init: CloudCpProxyRequestInit) =>
-			ipcRenderer.invoke("cloudCp:openStream", init) as Promise<{ streamId: string }>,
-		closeStream: (streamId: string) => {
-			ipcRenderer.send("cloudCp:closeStream", streamId);
-		},
-		/** A cloud session's agent browser for its agent tab; "" when its sandbox has none. */
-		agentBrowserUrl: (baseUrl: string, orgId: string, sessionId: string) =>
-			ipcRenderer.invoke("cloudCp:agentBrowserUrl", baseUrl, orgId, sessionId) as Promise<string>,
-		/** Loopback HTTP/WS endpoints for a cloud session's isolated virtual desktop. */
-		desktopEndpoint: (baseUrl: string, orgId: string, sessionId: string) =>
-			ipcRenderer.invoke("cloudCp:desktopEndpoint", baseUrl, orgId, sessionId) as Promise<{ httpUrl: string; wsUrl: string } | null>,
-		onStreamEvent: (streamId: string, listener: (event: CloudCpStreamEvent) => void) => {
-			const channel = `cloudCp:stream:${streamId}`;
-			const wrapped = (_event: Electron.IpcRendererEvent, event: CloudCpStreamEvent) => listener(event);
-			ipcRenderer.on(channel, wrapped);
-			return () => {
-				ipcRenderer.off(channel, wrapped);
-			};
-		},
 	},
 };
 

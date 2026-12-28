@@ -17,15 +17,6 @@ vi.mock("../lib/host-clients", () => ({
 	clientForSessionHost: (hostId?: string) => (hostId === "box" ? { POST: hostPost } : { POST: postMock, GET: getMock, DELETE: deleteMock }),
 }));
 
-const cloud = vi.hoisted(() => ({
-	grants: [] as { githubRepositoryId: string; htmlUrl: string }[],
-	client: { listProjectRepositories: vi.fn(), addProjectRepository: vi.fn(), removeProjectRepository: vi.fn() },
-}));
-vi.mock("./useCloudCp", () => ({ useCloudCp: () => ({ client: cloud.client }) }));
-vi.mock("./useCloudGitHubAppRepositories", () => ({
-	useCloudGitHubAppRepositories: () => ({ refetch: async () => ({ data: cloud.grants }) }),
-}));
-
 function wrapper({ children }: { children: ReactNode }) {
 	const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
 	return createElement(QueryClientProvider, { client: queryClient }, children);
@@ -56,11 +47,11 @@ it("makes and fills a new orchestrator on the self-hosted machine given, never h
 	hostPost.mockResolvedValue({ data: { project: { id: "nova" } } });
 	const { result } = renderHook(() => ({
 		create: useCreateOrchestratorProject("box"),
-		addRepos: useAddNewOrchestratorRepos(undefined, "box"),
+		addRepos: useAddNewOrchestratorRepos("box"),
 	}), { wrapper });
 	await act(async () => {
 		const id = await result.current.create.mutateAsync({ name: "Nova", color: "violet" });
-		await result.current.addRepos(id, false, ["/srv/api"]);
+		await result.current.addRepos(id, ["/srv/api"]);
 	});
 	expect(hostPost.mock.calls.map(([path]) => path)).toEqual(["/api/v1/projects", "/api/v1/projects/{id}/repos"]);
 	expect(postMock).not.toHaveBeenCalled();
@@ -78,12 +69,12 @@ it("adds folders that share a name, and the rest when one is refused, then names
 		return { data: {} };
 	});
 	const { result } = renderHook(() => useAddNewOrchestratorRepos(undefined), { wrapper });
-	await expect(result.current("nova", false, ["/a/api", "/src/fork", "/b/api", "/src/web"])).rejects.toThrow("/src/fork: Same origin as api.");
+	await expect(result.current("nova", ["/a/api", "/src/fork", "/b/api", "/src/web"])).rejects.toThrow("/src/fork: Same origin as api.");
 	const all = [{ name: "api", path: "/a/api" }, { name: "api-2", path: "/b/api" }, { name: "web", path: "/src/web" }];
 	expect(joined).toEqual(all);
 	// The retry without it finds them all there.
 	getMock.mockReset().mockResolvedValue({ data: { repos: joined.map((repo) => ({ name: repo.name, sourcePath: repo.path, origin: "added" })) } });
-	await result.current("nova", false, ["/a/api", "/b/api", "/src/web"]);
+	await result.current("nova", ["/a/api", "/b/api", "/src/web"]);
 	expect(joined).toEqual(all);
 });
 
@@ -96,54 +87,7 @@ it("takes out only what an earlier try added once it is no longer picked, before
 	getMock.mockReset().mockResolvedValue({ data: { repos: ["web", "docs", "shared"].map((name) => ({ name, sourcePath: `/src/${name}`, origin: "added" })) } });
 	deleteMock.mockReset().mockResolvedValue({});
 	const { result } = renderHook(() => useAddNewOrchestratorRepos(undefined), { wrapper });
-	await expect(result.current("nova", false, ["/src/bad", "/src/web", "/src/shared"])).rejects.toThrow("/src/bad: Gone.");
-	await result.current("nova", false, []);
+	await expect(result.current("nova", ["/src/bad", "/src/web", "/src/shared"])).rejects.toThrow("/src/bad: Gone.");
+	await result.current("nova", []);
 	expect(deleteMock.mock.calls.map(([, { params }]) => params.path)).toEqual([{ id: "nova", name: "web" }]);
-});
-
-it("takes out only the Cloud repositories an earlier try added", async () => {
-	const repository = (id: string, name: string) => ({ githubRepositoryId: id, name, url: `https://github.com/acme/${name}` });
-	const attached = [repository("9", "docs")];
-	cloud.grants = [{ githubRepositoryId: "1", htmlUrl: "https://github.com/acme/web" }];
-	cloud.client.listProjectRepositories.mockImplementation(async () => ({ repositories: [...attached] }));
-	cloud.client.addProjectRepository.mockImplementation(async () => void attached.push(repository("1", "web")));
-	const { result } = renderHook(() => useAddNewOrchestratorRepos("org-1"), { wrapper });
-	await expect(result.current("nova", true, ["https://github.com/acme/web", "https://github.com/acme/gone"])).rejects.toThrow("acme/gone");
-	cloud.client.removeProjectRepository.mockResolvedValue({ repositories: [repository("9", "docs")] });
-	await result.current("nova", true, []);
-	expect(cloud.client.removeProjectRepository.mock.calls).toEqual([["org-1", "nova", "web"]]);
-});
-
-it("adds a new Cloud orchestrator's main repository first, then the rest side by side", async () => {
-	cloud.grants = ["a", "b", "c"].map((name) => ({ htmlUrl: `https://github.com/acme/${name}`, githubRepositoryId: name }));
-	cloud.client.listProjectRepositories.mockResolvedValue({ repositories: [] });
-	const pending = new Map<string, () => void>();
-	cloud.client.addProjectRepository.mockImplementation((_org: string, _project: string, id: string) => new Promise<void>((resolve) => pending.set(id, resolve)));
-	const { result } = renderHook(() => useAddNewOrchestratorRepos("org-1"), { wrapper });
-	const added = result.current("p1", true, ["a", "b", "c"].map((name) => `https://github.com/acme/${name}`));
-	await vi.waitFor(() => expect([...pending.keys()]).toEqual(["a"]));
-	pending.get("a")!();
-	await vi.waitFor(() => expect([...pending.keys()]).toEqual(["a", "b", "c"]));
-	pending.get("b")!();
-	pending.get("c")!();
-	await added;
-});
-
-it("adds one at a time again once a retry removes the Cloud orchestrator's only repository", async () => {
-	cloud.grants = ["a", "b", "c"].map((name) => ({ htmlUrl: `https://github.com/acme/${name}`, githubRepositoryId: name }));
-	const url = (name: string) => `https://github.com/acme/${name}`;
-	cloud.client.listProjectRepositories.mockResolvedValueOnce({ repositories: [] });
-	cloud.client.addProjectRepository.mockReset().mockResolvedValue({});
-	const { result } = renderHook(() => useAddNewOrchestratorRepos("org-1"), { wrapper });
-	await result.current("nova", true, [url("a")]);
-	cloud.client.listProjectRepositories.mockResolvedValue({ repositories: [{ githubRepositoryId: "a", name: "a", url: url("a") }] });
-	cloud.client.removeProjectRepository.mockReset().mockResolvedValue({ repositories: [] });
-	const pending = new Map<string, () => void>();
-	cloud.client.addProjectRepository.mockImplementation((_org: string, _project: string, id: string) => new Promise<void>((resolve) => pending.set(id, resolve)));
-	const added = result.current("nova", true, [url("b"), url("c")]);
-	await vi.waitFor(() => expect([...pending.keys()]).toEqual(["b"]));
-	pending.get("b")!();
-	await vi.waitFor(() => expect([...pending.keys()]).toEqual(["b", "c"]));
-	pending.get("c")!();
-	await added;
 });

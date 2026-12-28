@@ -12,7 +12,6 @@ import {
 	isOrchestratorSession,
 	resolveNextNavigationAfterSessionKill,
 	canArchiveWorkerSession,
-	CLOUD_PROJECT_KIND,
 	isScratchpadWorkspace,
 	STANDALONE_WORKSPACE_ID,
 	type WorkspaceSession,
@@ -27,7 +26,6 @@ import {
 	useTerminateSessionState,
 } from "../hooks/useTerminateSession";
 import { OrchestratorReplyIcon, orchestratorReplyLabel } from "./OrchestratorReplyIcon";
-import { CoderWorkspaceTopbarButton } from "./CoderWorkspaceLinkButton";
 import { useAppMenuAction, useSessionMenuAvailable } from "../hooks/useAppMenuCommand";
 import { useSessionShortcut } from "../hooks/useAppShortcut";
 import { noDragStyle, PageTopbarActions } from "./PageTopbar";
@@ -35,7 +33,6 @@ import { Button } from "./ui/button";
 import { TopbarActionError } from "./TopbarActionError";
 import { SessionArchiveDialog, type SessionArchiveChoice } from "./SessionArchiveDialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
-import { SessionOwnerTag } from "./SessionOwnerTag";
 
 // The action cluster a session's tab strip hosts: the orchestrator / board /
 // new-task launchers. The page frame itself is SessionTabsTopbar (PageTopbar.tsx);
@@ -118,7 +115,6 @@ export function SessionTopbarActions({
 			data-compact-actions={compactActions ? "true" : "false"}
 			data-testid="workspace-topbar-actions"
 		>
-			{session ? <SessionOwnerTag session={session} /> : null}
 			{/* While the org runs on the free hour, the minutes it has left. */}
 			{isOrchestrator ? <ProjectTerminationFeedback projectId={projectId} hostId={hostId} /> : null}
 			{/* A worker's way back to its orchestrator leads the row. */}
@@ -152,7 +148,7 @@ export function SessionTopbarActions({
 			    local daemon has never heard of them, so querying it just surfaces
 			    its 404 as a confusing "Unknown session" error (see workspace.ts's
 			    `kind` doc). */}
-			{session && !hostId && project?.kind !== CLOUD_PROJECT_KIND ? (
+			{session && !hostId ? (
 				<SessionOpenEditorShortcut
 					key={`open-workspace-${session.id}`}
 					sessionId={session.id}
@@ -163,13 +159,6 @@ export function SessionTopbarActions({
 			) : null}
 			{/* A bring-your-own Coder session names the workspace it runs in, so
 			    the customer can find it in their own Coder. */}
-			{session?.cloud?.coderWorkspaceUrl ? (
-				<CoderWorkspaceTopbarButton
-					key={`coder-workspace-${session.id}`}
-					url={session.cloud.coderWorkspaceUrl}
-					style={noDragStyle}
-				/>
-			) : null}
 			{archiveTarget ? (
 				<SessionArchiveShortcut
 					key={archiveTarget.id}

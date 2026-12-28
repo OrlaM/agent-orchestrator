@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { History, LoaderCircle, User } from "@/components/app-icons";
-import { useArtifactVersion, useArtifactVersions, useSyncArtifactVersions, type ArtifactVersionSummary, type CloudArtifactVersions } from "../hooks/useArtifactVersions";
+import { useArtifactVersion, useArtifactVersions, useSyncArtifactVersions, type ArtifactVersionSummary } from "../hooks/useArtifactVersions";
 import { AgentAvatar } from "./AgentAvatar";
 import { fileMediaKind } from "../lib/file-media";
 import { cn } from "../lib/utils";
@@ -78,7 +78,6 @@ function VersionItem({
  * opening it records any edit the observer has not picked up yet.
  */
 export function ArtifactHistoryMenu({
-	cloud,
 	fallbackHarness,
 	hostId,
 	onSelect,
@@ -86,8 +85,6 @@ export function ArtifactHistoryMenu({
 	selectedVersion,
 	sessionId,
 }: {
-	/** A cloud session's versions, kept by the control plane. */
-	cloud?: CloudArtifactVersions;
 	/** The session's agent, shown for versions recorded before their own agent was kept. */
 	fallbackHarness: string;
 	hostId?: string;
@@ -99,8 +96,8 @@ export function ArtifactHistoryMenu({
 }) {
 	const { t } = useTranslation();
 	const [showAll, setShowAll] = useState(false);
-	const versions = useArtifactVersions({ cloud, enabled: true, hostId, path, sessionId });
-	const syncVersions = useSyncArtifactVersions({ cloud, hostId, path, sessionId });
+	const versions = useArtifactVersions({ enabled: true, hostId, path, sessionId });
+	const syncVersions = useSyncArtifactVersions({ hostId, path, sessionId });
 	const list = versions.data ?? [];
 	const shown = showAll ? list : list.slice(0, VERSIONS_SHOWN);
 	const currentVersion = list[0]?.version;
@@ -170,7 +167,6 @@ export function ArtifactHistoryMenu({
 export function ArtifactVersionPreview({
 	active = true,
 	artifactOrigin,
-	cloud,
 	hostId,
 	onBack,
 	onRestore,
@@ -184,7 +180,6 @@ export function ArtifactVersionPreview({
 	/** False while the view is hidden: a video pauses then. */
 	active?: boolean;
 	artifactOrigin?: string;
-	cloud?: CloudArtifactVersions;
 	hostId?: string;
 	onBack: () => void;
 	/** Absent when this person only views the file. */
@@ -200,8 +195,8 @@ export function ArtifactVersionPreview({
 	const { t } = useTranslation();
 	const media = fileMediaKind(path);
 	// A media version is loaded by its viewer, so only its row is read here.
-	const query = useArtifactVersion({ cloud, hostId, path, sessionId, version: media ? null : version });
-	const versions = useArtifactVersions({ cloud, enabled: Boolean(media), hostId, path, sessionId });
+	const query = useArtifactVersion({ hostId, path, sessionId, version: media ? null : version });
+	const versions = useArtifactVersions({ enabled: Boolean(media), hostId, path, sessionId });
 	const createdAt = media ? versions.data?.find((item) => item.version === version)?.createdAt : query.data?.createdAt;
 	const markdown = /\.(md|markdown)$/i.test(path);
 	return (

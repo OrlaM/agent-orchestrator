@@ -36,13 +36,6 @@ describe("alreadyLooking", () => {
 		expect(alreadyLooking(false, { watched: true })).toBe(true);
 		expect(alreadyLooking(false, {})).toBe(false);
 	});
-
-	it("alerts while focused for a cloud mention or aside reply about a session not on screen", () => {
-		expect(alreadyLooking(true, { watched: false, alertWhenFocused: true })).toBe(false);
-		expect(alreadyLooking(false, { alertWhenFocused: true })).toBe(false);
-		// The session on screen stays quiet even then.
-		expect(alreadyLooking(true, { watched: true, alertWhenFocused: true })).toBe(true);
-	});
 });
 
 describe("shouldSignalAttention", () => {

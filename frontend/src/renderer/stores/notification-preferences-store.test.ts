@@ -20,7 +20,7 @@ describe("notification-preferences-store", () => {
 	beforeEach(() => {
 		getUiSettings.mockReset().mockResolvedValue({
 			notificationsEnabled: false,
-			notificationFilters: { mutedKinds: ["pr_merged"], mutedSources: ["cloud"] },
+			notificationFilters: { mutedKinds: ["pr_merged"], mutedSources: ["remote:host-b"] },
 		});
 		setUiSettings.mockReset().mockImplementation(async (settings: object) => settings);
 		useNotificationPreferencesStore.setState({ enabled: true, filters: none, loaded: false, saving: false, saveError: false });
@@ -30,7 +30,7 @@ describe("notification-preferences-store", () => {
 		await useNotificationPreferencesStore.getState().load();
 		expect(useNotificationPreferencesStore.getState()).toMatchObject({
 			enabled: false,
-			filters: { mutedKinds: ["pr_merged"], mutedSources: ["cloud"] },
+			filters: { mutedKinds: ["pr_merged"], mutedSources: ["remote:host-b"] },
 			loaded: true,
 		});
 	});
@@ -38,13 +38,13 @@ describe("notification-preferences-store", () => {
 	it("saves a muted kind and machine alongside the master switch", async () => {
 		useNotificationPreferencesStore.setState({ loaded: true });
 		const store = useNotificationPreferencesStore.getState();
-		await store.setKindMuted("automations", true);
+		await store.setKindMuted("pr_merged", true);
 		await useNotificationPreferencesStore.getState().setSourceMuted("remote:host-a", true);
 		expect(setUiSettings).toHaveBeenLastCalledWith({
 			notificationsEnabled: true,
-			notificationFilters: { mutedKinds: ["automations"], mutedSources: ["remote:host-a"] },
+			notificationFilters: { mutedKinds: ["pr_merged"], mutedSources: ["remote:host-a"] },
 		});
-		await useNotificationPreferencesStore.getState().setKindMuted("automations", false);
+		await useNotificationPreferencesStore.getState().setKindMuted("pr_merged", false);
 		expect(useNotificationPreferencesStore.getState().filters).toEqual({ mutedKinds: [], mutedSources: ["remote:host-a"] });
 	});
 
@@ -66,18 +66,18 @@ describe("notification-preferences-store", () => {
 		const saving = useNotificationPreferencesStore.getState().setEnabled(false);
 		await Promise.resolve();
 		expect(setUiSettings).not.toHaveBeenCalled();
-		resolveGet({ notificationsEnabled: true, notificationFilters: { mutedKinds: [], mutedSources: ["cloud"] } });
+		resolveGet({ notificationsEnabled: true, notificationFilters: { mutedKinds: [], mutedSources: ["remote:host-b"] } });
 		await Promise.all([loading, saving]);
-		const saved = { mutedKinds: [], mutedSources: ["cloud"] };
+		const saved = { mutedKinds: [], mutedSources: ["remote:host-b"] };
 		expect(setUiSettings).toHaveBeenCalledWith({ notificationsEnabled: false, notificationFilters: saved });
 		expect(useNotificationPreferencesStore.getState()).toMatchObject({ enabled: false, filters: saved, loaded: true });
 	});
 
 	it("reads the saved settings before an edit made without a load", async () => {
-		await useNotificationPreferencesStore.getState().setKindMuted("automations", true);
+		await useNotificationPreferencesStore.getState().setKindMuted("needs_input", true);
 		expect(setUiSettings).toHaveBeenCalledWith({
 			notificationsEnabled: false,
-			notificationFilters: { mutedKinds: ["pr_merged", "automations"], mutedSources: ["cloud"] },
+			notificationFilters: { mutedKinds: ["pr_merged", "needs_input"], mutedSources: ["remote:host-b"] },
 		});
 	});
 });

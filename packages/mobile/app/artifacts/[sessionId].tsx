@@ -39,7 +39,7 @@ function SessionArtifactsContent() {
 	const { currentHostId } = app;
 	const hostMatches = hostRouteMatches(routeHostId, currentHostId);
 	// The paired machine's daemon, or Orchestrator Cloud for a cloud session.
-	const { backend, cloud, unavailable } = useArtifactsBackend(hostMatches ? sessionId : "");
+	const { backend } = useArtifactsBackend();
 	const t = useTheme();
 	const styles = useThemedStyles(makeStyles);
 	const { width } = useWindowDimensions();
@@ -119,10 +119,10 @@ function SessionArtifactsContent() {
 	}, [reload]);
 
 	if (!hostMatches) return <View style={styles.center}><EmptyState icon={{ ios: "doc.text", android: "description" }} title="These artifacts belong to another machine" message="Open them from that machine's session." action={<Button title="Open board" icon={{ ios: "square.grid.2x2", android: "dashboard" }} onPress={() => router.navigate("/")} />} /></View>;
-	if (unavailable) return <View style={styles.center}><EmptyState icon="cloud" title="Artifacts unavailable" message={unavailable} /></View>;
+
 	// Not for a connection an app switch closed: that one reconnects. A machine
 	// that refused this phone says so rather than spinning (see machineState).
-	const machine = !backend && !cloud ? machineState(app) : "ok";
+	const machine = !backend ? machineState(app) : "ok";
 	if (machine === "rejected") return <View style={styles.center}><MachineRejectedState /></View>;
 	if (machine === "offline") return <View style={styles.center}><MachineOfflineState message="Artifacts load once the app reconnects." /></View>;
 	if (!artifacts && (loading || !backend)) return <View style={styles.center}><ActivityIndicator color={t.accent} /></View>;
@@ -167,8 +167,7 @@ const ArtifactCard = memo(function ArtifactCard({ artifact, backend, sessionId, 
 }) {
 	const styles = useThemedStyles(makeStyles);
 	const age = relativeTime(artifact.updatedAt, now);
-	const visibility = artifact.shareUrl ? (artifact.shareAccess === "restricted" ? "Private" : "Public") : "";
-	const meta = [visibility, age, formatArtifactSize(artifact.size)].filter(Boolean).join(" · ");
+	const meta = [age, formatArtifactSize(artifact.size)].filter(Boolean).join(" · ");
 	const handlePress = useCallback(() => onOpen(artifact), [artifact, onOpen]);
 	const handleMenu = useCallback(() => onMenu?.(artifact), [artifact, onMenu]);
 	return (

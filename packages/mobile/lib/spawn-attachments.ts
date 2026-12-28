@@ -1,5 +1,5 @@
 import type { ComposerImageAsset } from "./chat/composerImages";
-import { attachmentSizeLabel } from "./cloud/attachments";
+
 import { sniffImageMimeType } from "./imageMime";
 
 export type SpawnAttachment = {
@@ -169,4 +169,10 @@ export function joinAttachmentErrors(...parts: readonly (string | undefined)[]):
 /** Images the sheet can draw: a thumbnail in the row, full screen on tap. */
 export function spawnAttachmentPreview(item: SpawnAttachment): string | undefined {
 	return item.previewUri && item.mimeType.trim().toLowerCase().startsWith("image/") ? item.previewUri : undefined;
+}
+
+export function attachmentSizeLabel(bytes: number): string {
+	if (bytes >= 1 << 20) return `${Math.round(bytes / (1 << 20))} MB`;
+	if (bytes >= 1 << 10) return `${Math.round(bytes / (1 << 10))} KB`;
+	return `${bytes} bytes`;
 }

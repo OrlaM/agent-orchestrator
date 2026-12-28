@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const fixtures = vi.hoisted(() => ({
 	hosts: [] as { id: string }[],
-	cloud: false,
 	reloadConfig: vi.fn(async () => null),
 	complete: vi.fn(),
 	alert: vi.fn(),
@@ -48,9 +47,6 @@ vi.mock("../lib/store", () => ({
 	useApp: () => ({ reloadConfig: fixtures.reloadConfig }),
 	useAppSelector: (selector: (s: { reloadConfig: typeof fixtures.reloadConfig }) => unknown) => selector({ reloadConfig: fixtures.reloadConfig }),
 }));
-vi.mock("../lib/cloud/CloudProvider", () => ({
-	useCloud: () => ({ client: { getMe: async () => { if (!fixtures.cloud) throw new Error("no cloud"); return {}; } } }),
-}));
 vi.mock("../lib/ui", () => ({ Button: host("Button"), MASCOT_ASPECT: 1 }));
 vi.mock("../assets/mascot.png", () => ({ default: 1 }));
 vi.mock("../lib/ThemeProvider", () => {
@@ -68,14 +64,12 @@ vi.mock("../lib/tokens", () => ({
 vi.mock("../lib/RouteErrorBoundary", () => ({ RouteErrorBoundary: () => null }));
 
 import OnboardingScreen from "../app/onboarding";
-
-const B = { id: "user_b", email: "b@example.com" };
 let renderer: ReactTestRenderer | undefined;
 
 beforeEach(() => {
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	fixtures.hosts = [];
-	fixtures.cloud = false;
+
 	fixtures.focused = true;
 	fixtures.offerPush = false;
 	for (const mock of [fixtures.reloadConfig, fixtures.complete, fixtures.alert, fixtures.push, fixtures.replace]) mock.mockClear();
@@ -84,11 +78,6 @@ afterEach(() => { act(() => renderer?.unmount()); vi.unstubAllGlobals(); });
 
 async function settle() {
 	for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); });
-}
-async function setFocused(focused: boolean) {
-	fixtures.focused = focused;
-	await act(async () => { for (const listener of fixtures.listeners) listener(); });
-	await settle();
 }
 async function mount() {
 	await act(async () => { renderer = create(<OnboardingScreen />); });

@@ -15,7 +15,6 @@ import { FirstRunOnboarding } from "./FirstRunOnboarding";
 
 const mocks = vi.hoisted(() => ({
 	workspaces: [] as Array<{ id: string; kind: string }>,
-	cloudStatus: "unauthenticated" as string,
 	ghReady: false,
 	agentReady: false,
 	agentChecking: false,
@@ -34,17 +33,6 @@ vi.mock("../../lib/shell-context", () => ({
 
 vi.mock("../../hooks/useWorkspaceQuery", () => ({
 	useWorkspaceQuery: () => ({ data: mocks.workspacesLoaded ? mocks.workspaces : undefined, isSuccess: mocks.workspacesLoaded }),
-	useCloudProjectsQuery: () => ({ isLoading: false }),
-	useSharedCloudWorkspacesQuery: () => ({ isLoading: false }),
-}));
-
-vi.mock("../../hooks/useCloudOrg", () => ({
-	useCloudOrg: () => ({ isLoading: false }),
-}));
-
-vi.mock("../../lib/cloud-session", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../../lib/cloud-session")>()),
-	useCloudSession: () => ({ configured: true, session: null, status: mocks.cloudStatus, signIn: vi.fn(), signOut: vi.fn() }),
 }));
 
 vi.mock("../../hooks/useSystemRequirementsGate", async (importOriginal) => ({
@@ -98,7 +86,6 @@ describe("FirstRunOnboarding flow", () => {
 	beforeEach(() => {
 		window.localStorage.clear();
 		mocks.workspaces = [];
-		mocks.cloudStatus = "unauthenticated";
 		mocks.ghReady = false;
 		mocks.agentReady = false;
 		mocks.agentChecking = false;

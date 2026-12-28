@@ -1,4 +1,4 @@
-import { AoError } from "../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../packages/shared/ao-error";
 import { apiErrorException } from "../lib/api-error-exception";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient, UseQueryOptions } from "@tanstack/react-query";
@@ -8,7 +8,6 @@ import type { LocalFileInspectResult } from "../../shared/local-file";
 import { appI18n } from "../i18n";
 import { apiErrorCode, apiErrorMessage } from "../lib/api-client";
 import { aoBridge } from "../lib/bridge";
-import { cloudCpFetch } from "../lib/cloud-cp/renderer-client";
 import { CHECKED_OUT_BRANCH, buildReviewTarget, defaultChanges, followsDefaultSelection, isLegacyManifest, workspaceSelectionKey } from "../lib/files-review-selection";
 import { clientForSessionHost } from "../lib/host-clients";
 import { sessionUiKey } from "../lib/hosts";
@@ -88,7 +87,7 @@ export type FilesSource =
 	 * `cloud` fetches rawUrl through the cloud control-plane bridge;
 	 * `artifactRoot` is the URL relative links resolve against.
 	 */
-	| { kind: "artifact"; rawUrl?: string; readOnly?: boolean; /** Offers no feedback to the worker, as for an archived session's files. */ noFeedback?: boolean; cloud?: boolean; artifactRoot?: string; onAccessRefused?: () => void; save?: ArtifactSave; savedVersion?: number };
+	| { kind: "artifact"; rawUrl?: string; readOnly?: boolean; /** Offers no feedback to the worker, as for an archived session's files. */ noFeedback?: boolean; artifactRoot?: string; onAccessRefused?: () => void; save?: ArtifactSave; savedVersion?: number };
 
 /** Saves an edit of an artifact file somewhere other than the local daemon, as a cloud session's control plane. */
 export type ArtifactSave = (input: { path: string; content: string; expectedFileFingerprint: string }) => Promise<{ fileFingerprint: string; size: number }>;
@@ -159,7 +158,6 @@ const EXPECTED_WORKSPACE_ANSWERS: ReadonlyMap<string, number> = new Map([
 
 /** A failed workspace read that keeps the daemon's error code, for callers that act on it. */
 export class WorkspaceRequestError extends Error {
-	readonly telemetryCode: string = "WORKSPACE_REQUEST_ERROR";
 	/** Read by error reporting, which skips an expected answer. */
 	readonly expected: boolean;
 	constructor(
@@ -382,14 +380,6 @@ async function fetchSessionPRFile(sessionId: string, number: number, sourceUrl: 
 	return data as WorkspaceFileDetail;
 }
 
-/** Cloud artifact files read as text at once; any other cloud file is read as text when it is small UTF-8 (cloudArtifactText). */
-export const CLOUD_TEXT_ARTIFACT = /\.(md|markdown|mmd|mermaid|txt|log|csv|tsv|json|jsonl|ya?ml|toml|ini|conf|xml|svg|css|js|mjs|ts|tsx|jsx|py|go|rs|sh|sql|diff|patch|html?)$/i;
-
-/** A cloud artifact read refused because the access prefix expired or the user lost access. */
-export class CloudArtifactAccessError extends Error {
-	readonly code: string = "CLOUD_ARTIFACT_ACCESS_ERROR";
-}
-
 // Artifact files live in the session's artifact directory, outside the git
 // workspace, so they have no diff/status and aren't reachable through the
 // workspace-files endpoint. Local preview hostnames can resolve to ::1, where
@@ -399,24 +389,17 @@ export class CloudArtifactAccessError extends Error {
 // A cloud file is read through the cloud bridge, which carries the whole body
 // as text; media and other non-text files are asked for with HEAD only, and a
 // small one is then read as bytes and kept as text when it is UTF-8.
-async function fetchSessionArtifactFile(sessionId: string, path: string, rawUrl: string | undefined, errorMessage: string, cloud = false): Promise<WorkspaceFileDetail> {
+async function fetchSessionArtifactFile(sessionId: string, path: string, rawUrl: string | undefined, errorMessage: string): Promise<WorkspaceFileDetail> {
 	if (!rawUrl) throw new Error(errorMessage);
-	const contentUrl = cloud ? rawUrl : artifactContentUrl(sessionId, path, rawUrl);
+	const contentUrl = artifactContentUrl(sessionId, path, rawUrl);
 	if (!contentUrl) throw new Error(errorMessage);
 	const media = fileMediaKind(path);
-	const headOnly = cloud && (media !== undefined || !CLOUD_TEXT_ARTIFACT.test(path));
-	const response = cloud
-		? await cloudCpFetch(contentUrl, { method: headOnly ? "HEAD" : "GET" })
-		: media ? await probeLocalMedia(contentUrl) : await fetch(contentUrl);
-	if (cloud && (response.status === 401 || response.status === 403)) throw new CloudArtifactAccessError(appI18n.t("artifacts.accessError"));
-	if (cloud && response.status === 404) throw new Error(appI18n.t("artifacts.unavailable"));
+	const response = media ? await probeLocalMedia(contentUrl) : await fetch(contentUrl);
 	if (!response.ok) throw new Error(errorMessage);
 	const headSize = Number(response.headers.get("content-length")) || 0;
-	const sniffed = headOnly && !media ? await cloudArtifactText(contentUrl, headSize) : undefined;
-	const { binary, bytes, content, size, truncated } = sniffed
-		?? (media || headOnly
+	const { binary, bytes, content, size, truncated } = media
 			? { binary: true, bytes: new Uint8Array(), content: "", size: headSize, truncated: false }
-			: await readArtifactTextResponse(response));
+			: await readArtifactTextResponse(response);
 	// Only a complete text file can be edited: the save sends it back whole.
 	const editable = !binary && !truncated;
 	return {
@@ -447,22 +430,6 @@ async function probeLocalMedia(url: string): Promise<Response> {
 	const response = await fetch(url);
 	void response.body?.cancel();
 	return response;
-}
-
-/**
- * A cloud file without a text extension, read as bytes when it is small and
- * kept as text when they are UTF-8; undefined leaves it binary.
- */
-async function cloudArtifactText(url: string, size: number): Promise<{ binary: boolean; bytes: Uint8Array; content: string; size: number; truncated: boolean } | undefined> {
-	if (size <= 0 || size > MAX_ARTIFACT_TEXT_BYTES) return undefined;
-	let bytes: Uint8Array;
-	try {
-		bytes = await aoBridge.cloudArtifact.fetch(url);
-	} catch {
-		return undefined;
-	}
-	const decoded = decodeArtifactText(bytes, false);
-	return decoded.binary ? undefined : { ...decoded, bytes, size: bytes.byteLength, truncated: false };
 }
 
 async function readArtifactTextResponse(response: Response): Promise<{ binary: boolean; bytes: Uint8Array; content: string; size: number; truncated: boolean }> {
@@ -535,14 +502,14 @@ function decodeArtifactText(bytes: Uint8Array, truncated: boolean): { binary: bo
 	}
 }
 
-export function sessionArtifactFileQueryOptions(sessionId: string, path: string, rawUrl: string | undefined, errorMessage = "Unable to load artifact", cloud = false): UseQueryOptions<WorkspaceFileDetail> {
+export function sessionArtifactFileQueryOptions(sessionId: string, path: string, rawUrl: string | undefined, errorMessage = "Unable to load artifact"): UseQueryOptions<WorkspaceFileDetail> {
 	return {
 		queryKey: ["session-artifact-file", rawUrl ?? "", sessionId, path],
-		queryFn: () => fetchSessionArtifactFile(sessionId, path, rawUrl, errorMessage, cloud),
+		queryFn: () => fetchSessionArtifactFile(sessionId, path, rawUrl, errorMessage),
 		// A missing cloud file or a refused link does not change on retry. A
 		// cloud file's URL changes with the file, so a read never goes stale
 		// (and window focus does not carry the file over IPC again).
-		...(cloud ? { retry: false, staleTime: Infinity } : {}),
+		...({}),
 	};
 }
 
@@ -685,7 +652,7 @@ export function sessionSourceFileQueryOptions(
 	if (source.kind === "workspace") return sessionWorkspaceFileQueryOptions(sessionId, path, errorMessage, scope, commitSha, hostId);
 	if (source.kind === "memory") return sessionMemoryFileQueryOptions(sessionId, path, errorMessage, hostId, source.rootId);
 	if (source.kind === "local") return sessionLocalFileQueryOptions(sessionId, path, errorMessage);
-	if (source.kind === "artifact") return sessionArtifactFileQueryOptions(sessionId, path, source.rawUrl, errorMessage, source.cloud);
+	if (source.kind === "artifact") return sessionArtifactFileQueryOptions(sessionId, path, source.rawUrl, errorMessage);
 	return {
 		queryKey: hostId
 			? ["session-source-file", hostId, sessionId, "pull_request", source.url, source.snapshot ?? "", commitSha ?? "", path]

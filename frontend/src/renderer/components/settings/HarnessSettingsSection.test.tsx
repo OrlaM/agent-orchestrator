@@ -15,26 +15,6 @@ import { harnessAutoUpdateStorageKey, useHarnessAutoUpdateStore } from "../../st
 import { TooltipProvider } from "../ui/tooltip";
 import { HarnessSettingsSection } from "./HarnessSettingsSection";
 
-// Cloud sign-in state for the cloud login rows. Signed out by default, which
-// leaves every row on its local-only controls.
-const cloudMocks = vi.hoisted(() => ({
-	cloudEnabled: false,
-	org: undefined as { id: string } | undefined,
-	connections: [] as Array<{ provider: string; label?: string; validationState: string }>,
-}));
-
-vi.mock("../../hooks/useCloudGate", () => ({
-	useCloudGate: () => ({ cloudEnabled: cloudMocks.cloudEnabled, localEnabled: true, client: "" }),
-}));
-
-vi.mock("../../hooks/useCloudOrg", () => ({
-	useCloudOrg: () => ({ org: cloudMocks.org, isLoading: false, error: null, ready: cloudMocks.org !== undefined }),
-}));
-
-vi.mock("../../hooks/useProviderConnections", () => ({
-	useProviderConnections: () => ({ data: cloudMocks.connections, isSuccess: true }),
-}));
-
 // A connected remote host, off by default; the remote diagnostics test turns it on.
 const hostMocks = vi.hoisted(() => {
 	const remoteGET = vi.fn();
@@ -182,7 +162,7 @@ function backToList() {
 	fireEvent.click(screen.getByRole("button", { name: "All harnesses" }));
 }
 
-function renderSection(focusAgentId?: string, selectorAgentId?: string, initialView?: "local" | "cloud", client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function renderSection(focusAgentId?: string, selectorAgentId?: string, initialView?: "local", client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
 	const view = render(
 		<QueryClientProvider client={client}>
 			<TooltipProvider>
@@ -243,9 +223,6 @@ describe("HarnessSettingsSection", () => {
 		await appI18n.changeLanguage("en");
 		terminalFocusRequested.value = false;
 		terminalStateCallback.value = undefined;
-		cloudMocks.cloudEnabled = false;
-		cloudMocks.org = undefined;
-		cloudMocks.connections = [];
 		accountMocks.enabled = false;
 		window.ao!.clipboard.writeText = vi.fn().mockResolvedValue(undefined);
 		vi.spyOn(apiClient, "GET").mockImplementation(async (path) => {
@@ -1799,25 +1776,6 @@ describe("HarnessSettingsSection", () => {
 			hostMocks.remoteGET.mockReset();
 			hostMocks.remotePOST.mockReset();
 		}
-	});
-
-
-
-
-
-
-
-	it("offers no cloud view while the cloud feature is off", async () => {
-		cloudMocks.cloudEnabled = false;
-		cloudMocks.org = { id: "org-1" };
-		cloudMocks.connections = [{ provider: "claude-code", label: "default", validationState: "valid" }];
-		renderSection(undefined, undefined, "cloud");
-
-		const claudeRow = await findListRow("claude-code");
-		// With no Cloud and no remote machine there is nowhere else to pick.
-		expect(screen.queryByRole("button", { name: "Runs on" })).toBeNull();
-		expect(within(claudeRow).queryByRole("button", { name: "Login" })).toBeNull();
-		expect(screen.getByText("Goose")).toBeInTheDocument();
 	});
 
 	it("refreshes local readiness in the background without a Refresh login button", async () => {

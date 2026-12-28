@@ -13,9 +13,6 @@ import { Spinner } from "../../lib/Spinner";
 import { StackRootBack } from "../../lib/StackRootBack";
 import { FreshnessLine } from "../../lib/FreshnessLine";
 import { useApp } from "../../lib/store";
-import { useCloud } from "../../lib/cloud/CloudProvider";
-import { isCloudHost } from "../../lib/cloud/mapping";
-import { useCloudPRSummaries } from "../../lib/cloud/useCloudPRSummaries";
 import { UnpairedState } from "../../lib/UnpairedState";
 import { PR_SUMMARY_REUSE_MS, usePRSummaries } from "../../lib/usePRSummaries";
 import { useRefreshActions } from "../../lib/useRefreshActions";
@@ -79,14 +76,12 @@ function PRList() {
 	const barInset = Platform.OS === "android" ? glassInset : 0;
 	const styles = useThemedStyles(makeStyles);
 	const { hostId: routeHostId, projectId: routeProjectId } = useLocalSearchParams<PRsParams>();
-	const { hostStates, allSessions, configForHost, refreshAll, activeProjectId, cloud } = useApp();
-	const { sessionsLoaded: cloudSessionsLoaded } = useCloud();
+	const { hostStates, allSessions, configForHost, refreshAll, activeProjectId } = useApp();
 	const visibleHosts = useMemo(() => routeHostId ? hostStates.filter((host) => host.hostId === routeHostId) : hostStates, [hostStates, routeHostId]);
 	// Orchestrator Cloud is one more environment beside the paired machines: a
 	// lone machine's project switcher would hide its pull requests.
-	const environmentCount = hostStates.length + (cloud ? 1 : 0);
-	const singleMachine = hostStates.length === 1 && !cloud;
-	const cloudShown = Boolean(cloud) && (!routeHostId || isCloudHost(routeHostId));
+	const environmentCount = hostStates.length + (0);
+	const singleMachine = hostStates.length === 1;
 	const projectFilter = routeHostId ? (routeProjectId ?? "all") : singleMachine ? activeProjectId : "all";
 	const [filter, setFilter] = useState<Filter>("open");
 	const [refreshToken, setRefreshToken] = useState(0);
@@ -95,7 +90,7 @@ function PRList() {
 	// their real counts before either is opened, and their rows at once when
 	// it is. A machine with an empty archive has none to read.
 	const archivedSources = useMemo<ArchivedPRSource[]>(() => visibleHosts.flatMap((host) => {
-		if (isCloudHost(host.hostId) || !host.archive) return [];
+		if (!host.archive) return [];
 		const projectId = projectFilter === "all" ? undefined : projectFilter;
 		const archived = projectId === undefined ? host.archive.total : host.archive.byProject[projectId] ?? 0;
 		return archived > 0 ? [{ hostId: host.hostId, hostName: host.name, appearance: host.appearance, projectId, archived }] : [];
@@ -123,11 +118,11 @@ function PRList() {
 				? { ...row, pr: { ...row.pr, state: "merged" as const } }
 				: row);
 	}, [allSessions, archived.sessions, routeHostId, projectFilter, merges]);
-	const configured = hostStates.length > 0 || Boolean(cloud);
-	const loading = visibleHosts.some((host) => host.loading) || (cloudShown && !cloudSessionsLoaded);
+	const configured = hostStates.length > 0;
+	const loading = visibleHosts.some((host) => host.loading);
 	// A machine's failure fills the page only when nothing answers: with
 	// Orchestrator Cloud listed, an empty filter is just empty.
-	const error = !cloudShown && visibleHosts.every((host) => host.connection !== "open") ? visibleHosts.find((host) => host.error)?.error : null;
+	const error = visibleHosts.every((host) => host.connection !== "open") ? visibleHosts.find((host) => host.error)?.error : null;
 	const toast = useToast();
 	const { show: showToast } = toast;
 	useEffect(() => {
@@ -181,18 +176,6 @@ function PRList() {
 	// Cards read their detail with the last verified connection of their machine,
 	// so it stays through an app switch. Fetches above use only the live one.
 	const summaryConfigFor = useLastVerifiedConfigs(configForHost);
-	// A cloud session's detail comes from Orchestrator Cloud, not a daemon,
-	// stamped with its pull requests' states: one merged or closed in Cloud
-	// reads afresh rather than keeping its open card until the reuse runs out.
-	const cloudSummaryTargets = useMemo(() => {
-		const states = new Map<string, string[]>();
-		for (const { pr, session } of prs) {
-			if (!isCloudHost(session.hostId)) continue;
-			states.set(session.id, [...(states.get(session.id) ?? []), `${pr.number}:${prLifecycle(pr)}`]);
-		}
-		return filtered.flatMap(({ session }) => isCloudHost(session.hostId) ? [{ sessionId: session.id, stamp: (states.get(session.id) ?? []).sort().join(",") }] : []);
-	}, [filtered, prs]);
-	const cloudSummaries = useCloudPRSummaries(cloudSummaryTargets);
 	// The page loads its details as it opens. Coming back to it from a PR or a
 	// worker reloads them once they are old, not on every return.
 	const lastSummaryRefresh = useRef(Date.now());
@@ -200,12 +183,9 @@ function PRList() {
 		if (Date.now() - lastSummaryRefresh.current < PR_SUMMARY_REUSE_MS) return;
 		lastSummaryRefresh.current = Date.now();
 		summaries.reload();
-		cloudSummaries.reload();
 		setRefreshToken((token) => token + 1);
-	}, [summaries.reload, cloudSummaries.reload]));
+	}, [summaries.reload]));
 	const failure = useBoardFailure();
-	// The same condition as ListEmptyComponent's failure view below.
-	const listLoading = (loading && prs.length === 0) || (archivedLoading && filtered.length === 0);
 
 	// No haptic of its own: each platform's refresh control gives the feedback
 	// it gives everywhere, and the Retry buttons that run it too buzz once.
@@ -213,7 +193,6 @@ function PRList() {
 	const { refreshing, onRefresh, retrying, retry } = useRefreshActions(async () => {
 		lastSummaryRefresh.current = Date.now();
 		summaries.reload();
-		cloudSummaries.reload();
 		setRefreshToken((token) => token + 1);
 		await refreshAll();
 	});
@@ -233,11 +212,11 @@ function PRList() {
 				position={groupedRowPosition(index, section.data.length)}
 				now={now}
 				merging={merges.get(prMergeKey(session.hostId, pr.url))?.status === "merging"}
-				summary={isCloudHost(session.hostId) ? cloudSummaries.summaryFor(session.id, pr.number) : config ? summaries.summaryFor(config, session.id, pr.number) : undefined}
+				summary={config ? summaries.summaryFor(config, session.id, pr.number) : undefined}
 				onLinkCopied={linkCopied}
 			/>
 		);
-	}, [cloudSummaries, environmentCount, linkCopied, merges, now, showProject, summaries, summaryConfigFor]);
+	}, [ environmentCount, linkCopied, merges, now, showProject, summaries, summaryConfigFor]);
 
 	if (!configured) {
 		return (

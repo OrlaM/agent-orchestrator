@@ -21,7 +21,7 @@ func TestJSONOutputOnSendAndTheSmallCommands(t *testing.T) {
 		switch r.Method + " " + r.URL.Path {
 		case "POST /api/v1/sessions/api-1/send":
 			sent = true
-			_, _ = w.Write([]byte(`{"ok":true,"sessionId":"api-1","url":"https://orchestrator.inc/open/session/p/api-1"}`))
+			_, _ = w.Write([]byte(`{"ok":true,"sessionId":"api-1","url":"ao://sessions/p/api-1"}`))
 		case "POST /api/v1/sessions/api-1/conversation/steer-or-send":
 			_, _ = w.Write([]byte(`{"outcome":"steered","activityId":"activity-1"}`))
 		case "GET /api/v1/sessions/api-1/history":
@@ -77,7 +77,7 @@ func TestJSONOutputOnSendAndTheSmallCommands(t *testing.T) {
 	}
 
 	if got := run(0, "send", "--session", "api-1", "--message", "run the tests", "--json"); got["sessionId"] != "api-1" || got["wait"] != nil ||
-		got["url"] != "https://orchestrator.inc/open/session/p/api-1" {
+		got["url"] != "ao://sessions/p/api-1" {
 		t.Errorf("send --json = %v", got)
 	}
 	sent = false

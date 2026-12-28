@@ -6,9 +6,8 @@ import { readBotSetup, resetBotSetupCache } from "../../lib/bot-setup";
 import { useUiStore } from "../../stores/ui-store";
 import { TooltipProvider } from "../ui/tooltip";
 
-const { state, navigate, create, createCloud, addRepos, prepare, upgrade, machine, check, chooseDirectories } = vi.hoisted(() => ({
+const { state, navigate, create, addRepos, prepare, machine, check, chooseDirectories } = vi.hoisted(() => ({
 	state: {
-		cloud: true,
 		features: [] as string[],
 		offeringLoading: false,
 		session: "authenticated" as string,
@@ -22,7 +21,6 @@ const { state, navigate, create, createCloud, addRepos, prepare, upgrade, machin
 	},
 	navigate: vi.fn(),
 	create: vi.fn(),
-	createCloud: vi.fn(),
 	addRepos: vi.fn(),
 	prepare: vi.fn(),
 	upgrade: vi.fn(),
@@ -32,7 +30,6 @@ const { state, navigate, create, createCloud, addRepos, prepare, upgrade, machin
 }));
 
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
-vi.mock("../../hooks/useCloudGate", () => ({ useCloudGate: () => ({ cloudEnabled: state.cloud, loading: false }) }));
 vi.mock("../../hooks/useProjectAvatars", () => ({ useProjectAvatars: () => new Map(), projectAvatarKey: (project: { id: string }) => project.id }));
 vi.mock("../../hooks/useWorkspaceQuery", () => ({
 	useWorkspaceQuery: () => ({ data: state.workspaces }),
@@ -43,15 +40,8 @@ vi.mock("../../hooks/useProjectBot", () => ({
 	ORCHESTRATOR_OBJECTIVE_MAX_LENGTH: 16384,
 	// `machine` records which machine each call goes to.
 	useCreateOrchestratorProject: (hostId?: string) => ({ mutateAsync: (input: object) => (machine("create", hostId), create(input)) }),
-	useCreateCloudOrchestrator: () => ({ mutateAsync: createCloud }),
-	useAddNewOrchestratorRepos: (_org?: string, hostId?: string) => (...args: unknown[]) => (machine("repos", hostId), addRepos(...args)),
+	useAddNewOrchestratorRepos: (hostId?: string) => (...args: unknown[]) => (machine("repos", hostId), addRepos(...args)),
 }));
-vi.mock("../../hooks/useCloudOffering", () => ({
-	useCloudOffering: () => ({ ready: true, isLoading: state.offeringLoading, org: { id: "org-1", displayName: "Acme" }, features: state.features }),
-}));
-vi.mock("../../hooks/useCloudOrg", () => ({ useCloudOrg: () => ({ org: { id: "org-1" }, isLoading: false, error: undefined, refetch: async () => ({}) }) }));
-vi.mock("../../lib/cloud-session", () => ({ useCloudSession: () => ({ status: state.session, signIn: state.signIn }) }));
-vi.mock("../../lib/cloud-upgrade", () => ({ openCloudUpgrade: upgrade }));
 vi.mock("../../hooks/useRepoSetup", () => ({ checkRepo: async (path: string, hostId?: string) => (await check(path, hostId), { ready: true }), isRepoFolderRefusal: (code?: string) => code === "REPO_FOLDER_NESTED_REPOS" }));
 vi.mock("../../lib/bridge", async (importOriginal) => {
 	const { aoBridge } = await importOriginal<typeof import("../../lib/bridge")>();
@@ -64,22 +54,6 @@ vi.mock("../../hooks/usePreparedClone", () => ({
 		cleanup: async () => undefined,
 		matches: () => false,
 		current: () => null,
-	}),
-}));
-vi.mock("../bots/CloudRepoSources", () => ({
-	cloudRepoAccount: (urls: string[]) => urls[0]?.split("/")[3],
-	useCloudRepoSources: ({ onRepos }: { onRepos: (urls: string[]) => void }) => ({
-		granted: state.granted,
-		connected: state.connected,
-		connecting: false,
-		connect: () => onRepos(["https://github.com/acme/api"]),
-		openFolder: () => undefined,
-		busy: false,
-		progress: undefined,
-		asking: false,
-		authorization: state.authorizationRequired ? <button type="button">Authorize GitHub</button> : null,
-		needsAuthorization: state.authorizationRequired && !state.anotherAccountWorks,
-		element: null,
 	}),
 }));
 vi.mock("../RemoteDirectoryPicker", () => ({
@@ -104,7 +78,6 @@ describe("NewOrchestratorOnboarding", () => {
 		check.mockReset();
 		window.localStorage.clear();
 		resetBotSetupCache();
-		state.cloud = true;
 		state.features = [];
 		state.offeringLoading = false;
 		state.session = "authenticated";
@@ -116,7 +89,6 @@ describe("NewOrchestratorOnboarding", () => {
 		publishSavedRemoteHosts([]);
 		state.workspaces = [{ id: "web", name: "web-app", path: "/src/web", sessions: [], identity: { name: "Orchestrator 2", color: "blue" } }];
 		create.mockResolvedValue("orchestrator-3");
-		createCloud.mockResolvedValue("cloud-orchestrator");
 	});
 
 	it("asks the objective, then the character, then the repos, and makes it only at the last Continue", async () => {
@@ -153,7 +125,7 @@ describe("NewOrchestratorOnboarding", () => {
 		expect(screen.getByRole("checkbox", { name: "web-app" })).toBeChecked();
 		await next();
 		expect(create).toHaveBeenCalledWith({ name: "QA Engineer", color: "teal.tuner", objective: expect.stringContaining(QA_TEXT), objectiveTemplate: "qa-engineer" });
-		expect(addRepos).toHaveBeenCalledWith("orchestrator-3", false, ["/src/web"]);
+		expect(addRepos).toHaveBeenCalledWith("orchestrator-3", ["/src/web"]);
 		expect(readBotSetup("orchestrator-3")).toEqual({ page: true, repos: { names: ["web-app"], paths: ["/src/web"] }, done: true, starting: true });
 		expect(navigate).toHaveBeenCalledWith({ to: "/orchestrators/$orchestratorId", params: { orchestratorId: "orchestrator-3" } });
 	});
@@ -168,7 +140,7 @@ describe("NewOrchestratorOnboarding", () => {
 		await next();
 		await userEvent.click(screen.getByRole("button", { name: "Add later" }));
 		expect(create).toHaveBeenCalledWith({ name: "Orchestrator 3", color: "green", objective: "Ship the docs site" });
-		expect(addRepos).toHaveBeenCalledWith("orchestrator-3", false, []);
+		expect(addRepos).toHaveBeenCalledWith("orchestrator-3", []);
 		expect(readBotSetup("orchestrator-3")).toEqual({ page: true, repos: { later: true }, done: true, starting: true });
 	});
 
@@ -242,7 +214,7 @@ describe("NewOrchestratorOnboarding", () => {
 		await userEvent.type(screen.getByRole("textbox", { name: "Filter repos" }), "nothing");
 		expect(screen.getByText("No repos match “nothing”.")).toBeInTheDocument();
 		await next();
-		expect(addRepos).toHaveBeenCalledWith("orchestrator-3", false, ["/src/alpha", "/src/zeta"]);
+		expect(addRepos).toHaveBeenCalledWith("orchestrator-3", ["/src/alpha", "/src/zeta"]);
 	});
 
 	it("clones a link added with Clone from URL in its row when Continue is pressed", async () => {
@@ -260,53 +232,7 @@ describe("NewOrchestratorOnboarding", () => {
 		expect(prepare).not.toHaveBeenCalled();
 		await next();
 		expect(prepare).toHaveBeenCalledWith("https://github.com/OrchestratorInc/agent-orchestrator.git", "~/ao/projects", expect.any(Function));
-		expect(addRepos).toHaveBeenCalledWith("orchestrator-3", false, ["/src/web", "/Users/me/ao/projects/agent-orchestrator"]);
-	});
-
-
-
-	it("waits for the Cloud plan to load before offering an upgrade", async () => {
-		state.offeringLoading = true;
-		await start();
-		await next();
-		await next();
-		await userEvent.click(screen.getByRole("radio", { name: "Cloud" }));
-		expect(screen.queryByRole("button", { name: "Upgrade plan" })).toBeNull();
-		expect(screen.getByRole("button", { name: "Add later" })).toBeDisabled();
-	});
-
-	it("makes it in Cloud with the repos picked from GitHub", async () => {
-		state.features = ["orchestrators"];
-		state.connected = false;
-		await start();
-		await next();
-		await next();
-		await userEvent.click(screen.getByRole("radio", { name: "Cloud" }));
-		await userEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
-		expect(screen.getByRole("checkbox", { name: "api" })).toBeChecked();
-		await next();
-		expect(createCloud).toHaveBeenCalledWith({ name: "PR Reviewer", color: "violet.listener", objective: expect.stringContaining("Keep my PR review queue clear"), objectiveTemplate: "pr-reviewer" });
-		expect(addRepos).toHaveBeenCalledWith("cloud-orchestrator", true, ["https://github.com/acme/api"]);
-		expect(create).not.toHaveBeenCalled();
-	});
-
-	it("picks several GitHub repos from one dropdown with the keyboard, and lists them under the ways to add", async () => {
-		state.features = ["orchestrators"];
-		state.granted = ["acme/api", "acme/docs", "acme/web", "other/site"].map((fullName) => ({ url: `https://github.com/${fullName}`, fullName, owner: fullName.split("/")[0]!, isPrivate: false }));
-		await start();
-		await next();
-		await next();
-		await userEvent.click(screen.getByRole("radio", { name: "Cloud" }));
-		await userEvent.click(screen.getByRole("button", { name: "Add repositories" }));
-		// api, then web past docs; other/site is another account's, so it can't join them.
-		await userEvent.keyboard("{Enter}{ArrowDown}{ArrowDown}{Enter}{ArrowDown}{Enter}");
-		expect(screen.getAllByRole("option", { selected: true }).map((option) => option.getAttribute("aria-label"))).toEqual(["acme/api", "acme/web"]);
-		expect(screen.getByRole("option", { name: "other/site" })).toHaveAttribute("aria-disabled", "true");
-		await userEvent.keyboard("{Escape}");
-		const add = screen.getByRole("button", { name: "Add a local folder" });
-		expect(add.compareDocumentPosition(screen.getByRole("checkbox", { name: "api" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		await next();
-		expect(addRepos).toHaveBeenCalledWith("cloud-orchestrator", true, ["https://github.com/acme/api", "https://github.com/acme/web"]);
+		expect(addRepos).toHaveBeenCalledWith("orchestrator-3", ["/src/web", "/Users/me/ao/projects/agent-orchestrator"]);
 	});
 
 	it("adds several folders at once, keeps the good ones, and says which can't join", async () => {
@@ -326,31 +252,7 @@ describe("NewOrchestratorOnboarding", () => {
 		chooseDirectories.mockResolvedValue([]);
 		await userEvent.click(screen.getByRole("button", { name: "Add a local folder" }));
 		await next();
-		expect(addRepos).toHaveBeenCalledWith("orchestrator-3", false, ["/src/web", "/a/api", "/b/api"]);
-	});
-
-	it("asks to authorize GitHub in place of Add repositories, only for Cloud", async () => {
-		state.features = ["orchestrators"];
-		state.authorizationRequired = true;
-		await start();
-		await next();
-		await next();
-		expect(screen.queryByRole("button", { name: "Authorize GitHub" })).toBeNull();
-		await userEvent.click(screen.getByRole("radio", { name: "Cloud" }));
-		expect(screen.queryByRole("button", { name: "Add repositories" })).toBeNull();
-		expect(screen.getByRole("button", { name: "Authorize GitHub" })).toBeInTheDocument();
-	});
-
-	it("keeps Add repositories beside Authorize GitHub while another account works", async () => {
-		state.features = ["orchestrators"];
-		state.authorizationRequired = true;
-		state.anotherAccountWorks = true;
-		await start();
-		await next();
-		await next();
-		await userEvent.click(screen.getByRole("radio", { name: "Cloud" }));
-		expect(screen.getByRole("button", { name: "Add repositories" })).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Authorize GitHub" })).toBeInTheDocument();
+		expect(addRepos).toHaveBeenCalledWith("orchestrator-3", ["/src/web", "/a/api", "/b/api"]);
 	});
 
 	const toReposOn = async (label: string) => {
@@ -381,7 +283,7 @@ describe("NewOrchestratorOnboarding", () => {
 		await userEvent.click(screen.getByRole("button", { name: "Clone from URL" }));
 		await userEvent.type(screen.getByRole("textbox", { name: "Repository URL" }), "https://github.com/acme/docs.git{Enter}");
 		await next();
-		expect(addRepos).toHaveBeenCalledWith("orchestrator-3", false, ["/srv/api", "/srv/picked", "/home/me/ao/projects/docs"]);
+		expect(addRepos).toHaveBeenCalledWith("orchestrator-3", ["/srv/api", "/srv/picked", "/home/me/ao/projects/docs"]);
 		expect(machine.mock.calls).toEqual([["clone", "box-b"], ["create", "box-b"], ["repos", "box-b"]]);
 		expect(window.localStorage.getItem("ao.clone.lastDestinationParent.box-b")).toBe("~/ao/projects");
 		expect(readBotSetup("box-b:orchestrator-3")).toMatchObject({ done: true });
@@ -396,7 +298,7 @@ describe("NewOrchestratorOnboarding", () => {
 		await userEvent.click(screen.getByRole("option", { name: "This computer" }));
 		expect(screen.queryByRole("checkbox", { name: "api" })).toBeNull();
 		await next();
-		expect(addRepos).toHaveBeenCalledWith("orchestrator-3", false, ["/src/web"]);
+		expect(addRepos).toHaveBeenCalledWith("orchestrator-3", ["/src/web"]);
 		expect(machine).toHaveBeenCalledWith("create", undefined);
 	});
 

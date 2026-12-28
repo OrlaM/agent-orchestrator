@@ -1,6 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Directory, File, Paths } from "expo-file-system";
-import { isCloudHost } from "./cloud/mapping";
 import { loadHosts } from "./hosts";
 import type { SpawnAttachment } from "./spawn-attachments";
 import { SPAWN_DRAFT_KEEP_MS } from "./spawnDraftKeep";
@@ -229,7 +228,7 @@ async function readDraft(now: number, context: SpawnDraftContext): Promise<Spawn
 	const owner = stored.owner ?? { hostId: null, accountId: null };
 	const { accountId, hostIds } = await context();
 	const accountGone = owner.accountId !== null && owner.accountId !== accountId;
-	const machineGone = owner.hostId !== null && !isCloudHost(owner.hostId) && !hostIds.includes(owner.hostId);
+	const machineGone = (owner.hostId !== null) && !hostIds.includes(owner.hostId);
 	if (accountGone || machineGone) {
 		await removeDraft().catch(() => {});
 		return null;

@@ -46,7 +46,7 @@ beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); stored.clear
 afterEach(() => { act(() => renderer?.unmount()); renderer = undefined; vi.unstubAllGlobals(); });
 
 type OptionWrite = (id: string, value: { value: string } | { enabled: boolean }) => Promise<ChatConfigOption[]>;
-function render(over: { snapshot?: ConversationSnapshot; disabled?: boolean; models?: ChatModel[]; onSettings?: () => Promise<void>; ultracodeKey?: string; cloud?: boolean; options?: ChatConfigOption[]; onOption?: OptionWrite } = {}) {
+function render(over: { snapshot?: ConversationSnapshot; disabled?: boolean; models?: ChatModel[]; onSettings?: () => Promise<void>; ultracodeKey?: string; options?: ChatConfigOption[]; onOption?: OptionWrite } = {}) {
 	const onSettings = vi.fn(over.onSettings ?? (() => Promise.resolve()));
 	const onOption = vi.fn<OptionWrite>(over.onOption ?? (() => Promise.resolve([])));
 	// The slider's side as EffortSliderHost has it: subscribed to the
@@ -59,7 +59,7 @@ function render(over: { snapshot?: ConversationSnapshot; disabled?: boolean; mod
 		composerRenders += 1;
 		// The composer's own arrangement: every save goes through its held settings.
 		const held = useHeldSettings(current, options, onSettings, onOption);
-		effort = useChatEffort({ snapshot: held.snapshot, models: over.models ?? models, options: held.options, disabled: over.disabled, onSettings: held.onSettings, onOption: held.onOption, ultracodeKey: over.ultracodeKey, cloud: over.cloud });
+		effort = useChatEffort({ snapshot: held.snapshot, models: over.models ?? models, options: held.options, disabled: over.disabled, onSettings: held.onSettings, onOption: held.onOption, ultracodeKey: over.ultracodeKey });
 		permissions = useChatPermissions({ snapshot: held.snapshot, models: over.models ?? models, options: held.options, disabled: over.disabled, onSettings: held.onSettings, onOption: held.onOption });
 		return <SliderHost chat={effort} />;
 	}
@@ -255,15 +255,6 @@ describe("chat effort", () => {
 			render({ models: claude, snapshot: claudeChat() });
 			expect(effort.choices.map((choice) => choice.label)).toEqual(["Low", "High", "Extra high", "Max"]);
 			expect(effort.ultracode).toEqual({ on: false, toggle: expect.any(Function) });
-		});
-
-		it("is not offered to another agent, nor in an Orchestrator Cloud chat", () => {
-			render({ models: claude, snapshot: snapshot({ harness: "codex", settings: { model: "opus", approvalMode: "auto" } }) });
-			expect(effort.ultracode).toBeUndefined();
-			expect(effort.sendsUltracode()).toBe(false);
-			render({ models: claude, snapshot: claudeChat("high"), cloud: true });
-			expect(effort.ultracode).toBeUndefined();
-			expect(effort.sendsUltracode()).toBe(false);
 		});
 
 		// A model with no Extra High kept Ultracode out of reach when it was a

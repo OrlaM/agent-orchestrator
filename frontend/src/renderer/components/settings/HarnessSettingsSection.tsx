@@ -12,7 +12,7 @@ import { LocalHarnessContent } from "./harness/LocalHarnessContent";
 import { SettingsOptionMenu } from "./SettingsOptionMenu";
 import { SettingsSection } from "./SettingsSection";
 
-export type HarnessView = "local" | "cloud";
+export type HarnessView = "local";
 
 /** The picker's value for Cloud; daemon host ids (`h_…`) never take this form. */
 

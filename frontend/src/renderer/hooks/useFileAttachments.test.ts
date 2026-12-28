@@ -404,21 +404,6 @@ describe("useFileAttachments", () => {
 		expect(result.current.attachments[0]?.data).toBeTruthy();
 	});
 
-	it("holds files to a smaller limit when one is given, as AO Cloud's 25 MiB", async () => {
-		const { result } = renderHook(() => useFileAttachments({ maxAttachmentBytes: 25 * mb }));
-		await act(async () => {
-			// Fine for the daemon, which takes any size; over Cloud's 25 MiB.
-			await result.current.addFiles([file("big.bin", 25 * mb + 1, "application/octet-stream")]);
-		});
-		expect(result.current.attachments).toHaveLength(0);
-		expect(result.current.error).toBe("Each file must be under 25 MB.");
-		const small = renderHook(() => useFileAttachments({ maxAttachmentBytes: 1024 }));
-		await act(async () => {
-			await small.result.current.addFiles([file("fits.txt", 1024), file("over.txt", 1025)]);
-		});
-		expect(small.result.current.attachments.map((attachment) => attachment.name)).toEqual(["fits.txt"]);
-	});
-
 	it("uploads each file on its own: one that fails says why in the control plane's words, the rest attach", async () => {
 		const prepareAttachments = vi.fn(async ([attachment]: FileAttachment[]) => {
 			if (attachment!.name !== "fits.txt") throw new Error("A session can hold at most 200 attachments.");

@@ -384,10 +384,6 @@ describe("archivedSessionHref", () => {
 		expect(archivedSessionHref(worker(), "host-1").params.hostId).toBe("host-1");
 	});
 
-	it("opens a session shared from another organization in that organization", () => {
-		const shared = worker({ cloudShare: { orgId: "org-2" } as DashboardSession["cloudShare"] });
-		expect(archivedSessionHref(shared, "cloud").params).toMatchObject({ orgId: "org-2", archived: "1" });
-	});
 });
 
 describe("archivedRouteSession", () => {

@@ -24,10 +24,6 @@ vi.mock("./ThemeProvider", () => {
 });
 
 import { WorkerRowActions } from "./worker-row-actions";
-
-// The rail draws system symbols; find one by its Material name.
-const glyph = (renderer: ReactTestRenderer, android: string) =>
-	renderer.root.find((node) => (node.type as unknown) === "SymbolView" && node.props.name?.android === android);
 const control = (renderer: ReactTestRenderer, label: string) =>
 	renderer.root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === label);
 function mount(pinned = false) {

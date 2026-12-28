@@ -43,7 +43,7 @@ describe("parseAppLink", () => {
 });
 
 describe("planAppLink", () => {
-	const exists = (id: string) => id === "app" ? { cloud: false } : id === "cloud-app" ? { cloud: true } : undefined;
+	const exists = (id: string) => id === "app" ? { } : id === "cloud-app" ? { } : undefined;
 
 	it("maps section names to pages", () => {
 		expect(planAppLink(parseAppLink("ao://settings/Agents")!)).toEqual({ open: "settings", section: "harness" });
@@ -58,10 +58,7 @@ describe("planAppLink", () => {
 		expect(planAppLink(parseAppLink("ao://settings/nope#a")!)).toEqual({ open: "settings", notice: expect.stringContaining("\"nope\"") });
 		expect(planAppLink(parseAppLink("ao://projects/app/settings/nope")!, exists)).toEqual({ open: "projectSettings", projectId: "app", notice: expect.stringContaining("\"nope\"") });
 		expect(planAppLink(parseAppLink("ao://projects/gone/settings")!, exists)).toEqual({ open: "/", notice: expect.stringContaining("\"gone\" no longer exists") });
-		// A page only Cloud projects have, or one a remote host's project lacks.
 		expect(planAppLink(parseAppLink("ao://projects/app/settings/sharing")!, exists)).toEqual({ open: "projectSettings", projectId: "app", notice: expect.stringContaining("\"sharing\"") });
-		expect(planAppLink(parseAppLink("ao://projects/cloud-app/settings/sharing")!, exists)).toEqual({ open: "projectSettings", projectId: "cloud-app", section: "sharing" });
-		expect(planAppLink(parseAppLink("ao://projects/cloud-app/settings/secrets")!, exists)).toEqual({ open: "projectSettings", projectId: "cloud-app", section: "secrets" });
 		expect(planAppLink(parseAppLink("ao://projects/app/settings/secrets")!, exists)).toEqual({ open: "projectSettings", projectId: "app", notice: expect.stringContaining("\"secrets\"") });
 		expect(planAppLink(parseAppLink("ao://projects/app/settings/scripts")!, exists, true)).toEqual({ open: "projectSettings", projectId: "app", notice: expect.stringContaining("\"scripts\"") });
 		// Projects could not be listed: the link is trusted.

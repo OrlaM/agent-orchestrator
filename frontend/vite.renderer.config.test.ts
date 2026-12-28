@@ -85,33 +85,6 @@ describe("packaged renderer CSP", () => {
 	});
 });
 
-describe("VITE_AO_TEAMS at build time", () => {
-	afterEach(() => {
-		vi.unstubAllEnvs();
-		vi.resetModules();
-	});
-
-	const loadConfig = async () => (await import("./vite.renderer.config")).default as { define?: Record<string, string> };
-
-	it.each([
-		[undefined, ""],
-		["", ""],
-		["on", "on"],
-		[" ON ", "on"],
-		["off", "off"],
-	])("bakes %j into the renderer as %j", async (raw, baked) => {
-		vi.resetModules();
-		if (raw === undefined) vi.stubEnv("VITE_AO_TEAMS", undefined as unknown as string);
-		else vi.stubEnv("VITE_AO_TEAMS", raw);
-		expect((await loadConfig()).define?.["import.meta.env.VITE_AO_TEAMS"]).toBe(JSON.stringify(baked));
-	});
-
-	it("stops the build on any other value", async () => {
-		vi.resetModules();
-		vi.stubEnv("VITE_AO_TEAMS", "true");
-		await expect(loadConfig()).rejects.toThrow(/VITE_AO_TEAMS must be "on" or "off"/);
-	});
-});
 
 // dev:web and the e2e suite once proxied to the installed app's daemon on
 // 127.0.0.1:3001 by default and read the user's real data (#9600).

@@ -1517,12 +1517,6 @@ describe("messages an outside tool relayed", () => {
 		expect(slash!.querySelector("img")).toBeNull();
 	});
 
-	it("leaves a named AO Cloud automation to its own row", () => {
-		renderOrchestrator([{ ...automation("t1", 1, ask), senderLabel: "Orchestrator", senderDisplayName: "Orchestrator" }, reply("t1", 2, "Ok.")], vi.fn(), [], "worker");
-
-		expect(screen.queryByTestId("agent-message")).not.toBeInTheDocument();
-	});
-
 	it("keeps a message an AO session sent as that session's, whatever its text says", () => {
 		renderOrchestrator([{ ...automation("t1", 1, `[via Grok Bot] ${ask}`), senderSessionId: "proj-404" }, reply("t1", 2, "Ok.")], vi.fn(), [], "worker");
 

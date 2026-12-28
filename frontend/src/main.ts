@@ -1,6 +1,4 @@
-import { AoError } from "../../packages/shared/telemetry/ao-error";
-import { parseSharedArtifactLink } from "../../packages/shared/artifacts/shared-artifact-link";
-import { openSharedArtifact, SHARED_ARTIFACT_VIEWER_ORIGINS } from "./main/shared-artifact-window";
+import { AoError } from "../../packages/shared/ao-error";
 import { installDevRendererFraming } from "./main/dev-frame-ancestors";
 import { installShellDownloadGuard } from "./main/shell-downloads";
 import type { SideCloseRequest, SideCloseState } from "./shared/side-close";
@@ -37,7 +35,6 @@ import {
 	systemPreferences,
 	WebContentsView,
 	webContents,
-	webFrameMain,
 	type WebContents,
 	type OpenDialogOptions,
 } from "electron";
@@ -64,9 +61,8 @@ import { cliShadowEnabled } from "./shared/cli-shadow";
 import { registerDictationIpc } from "./main/dictation";
 import { launchCommand } from "./main/launch-command";
 import { createLaunchTiming } from "./main/launch-timing";
-import type { LaunchTimingStart } from "./shared/performance-telemetry";
 import { readNativeAppIcon } from "./main/native-app-icon";
-import { blocksRenderFrameNavigation, cloudArtifactPrefix, createCloudArtifactFrameRegistry } from "./main/render-frame-guard";
+import { blocksRenderFrameNavigation } from "./main/render-frame-guard";
 import { agentPageRequestAllowed, nearestAgentPage, shellRequestAllowed } from "./main/render-frame-network";
 import { isAgentPageUrl } from "./shared/agent-page-url";
 import {
@@ -111,7 +107,6 @@ import { appShortcutDelivery, attachAppShortcuts, attachShellReloadGuard } from 
 import { relayScrollPhases } from "./main/scroll-phase";
 import {
 	KEYBOARD_SHORTCUTS_HELP_CHANNEL,
-	OPEN_SETTINGS_SHORTCUT_CHANNEL,
 	APP_SHORTCUT_PRESSED_CHANNEL,
 	QUIT_CONFIRM_REQUEST_CHANNEL,
 	QUIT_CONFIRM_RESULT_CHANNEL,
@@ -137,7 +132,6 @@ import { createDesktopQuitController, hideWindowsForQuit } from "./main/desktop-
 import { requestDesktopShutdown } from "./main/desktop-shutdown";
 import { createDesktopAttention, type DesktopAttention } from "./main/desktop-attention";
 import { createQuitConfirmController } from "./main/quit-confirm";
-import { notificationHeldOut, type NotificationShowResult } from "./shared/notification-holdout";
 import {
 	TRAY_RENDERER_READY_CHANNEL,
 	TRAY_SET_ATTENTION_STATE_CHANNEL,
@@ -284,10 +278,9 @@ import { createLocalHostIdentity } from "./main/remote-request";
 import { RemoteRegistry } from "./main/remote-registry";
 import { startRemoteProxy } from "./main/remote-proxy";
 import { createLoopbackTunnels } from "./main/loopback-tunnel";
-import { captureMainError, reportDaemonFailure, ExpectedIpcError, installIpcErrorCapture, } from "./main/main-error-capture";
+import { ExpectedIpcError } from "./main/expected-ipc-error";
 
 // Every ipcMain.handle registered from here on reports unexpected throws.
-installIpcErrorCapture(ipcMain);
 
 // Globals injected at compile time by @electron-forge/plugin-vite.
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
@@ -397,8 +390,6 @@ const trustedShellWebContents = new Map<number, WebContents>();
 // Launch start per shell page for ao.launches.timed, handed out once so a reload
 // does not report a launch. The first shell window is a cold launch; later
 // ones (reopened from the Dock) start when the window was requested.
-const shellLaunchStarts = new Map<number, LaunchTimingStart>();
-let shellWindowsCreated = 0;
 let windowRequestedAt = 0;
 let mainWindow: BaseWindow | null = null;
 let trayController: TrayController | null = null;
@@ -421,7 +412,6 @@ let pendingFolderPath: string | null = null;
 let pendingSessionDeepLink: string | null = null;
 // Billing return (ao-app://billing) that arrived with no shell to take it —
 // flushed on the TRAY_RENDERER_READY handshake like pendingSessionDeepLink.
-let pendingBillingSection: string | null = null;
 let daemonProcess: ChildProcess | null = null;
 // Set once this instance owns the single-instance lock; a no-op before that.
 let lifecycleLog: LifecycleRecord = () => undefined;
@@ -703,8 +693,8 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 // Only the app's single instance claims (or, for a loopback dev build,
-// releases) the ao-app:// deep-link protocol used by WorkOS auth callbacks and
-// billing returns: a second launch that is about to exit must not change it.
+// releases) the ao-app:// deep-link protocol used by session and project
+// links: a second launch that is about to exit must not change it.
 // See registerAppProtocol. Must run before app.whenReady().
 if (!app.requestSingleInstanceLock()) {
 	app.exit(0);
@@ -882,11 +872,6 @@ function showWhenRendererLoaded(
 	const fallback = setTimeout(show, WINDOW_SHOW_FALLBACK_MS);
 	contents.once("did-finish-load", show);
 	contents.once("did-fail-load", show);
-	// -3 (ERR_ABORTED) is a navigation replaced by another, not a failure.
-	contents.on("did-fail-load", (_event, errorCode, _description, _url, isMainFrame) => {
-		if (isMainFrame && errorCode !== -3) captureMainError({ category: "window", reason: "did_fail_load", detail: `code:${errorCode}` });
-	});
-	contents.on("unresponsive", () => captureMainError({ category: "window", reason: "unresponsive" }));
 }
 
 /** Shows a window, through its pending first show when it has one, so the saved maximize/fullscreen still applies. */
@@ -977,7 +962,6 @@ app.once("will-quit", () => {
 let onDaemonReady: (() => void) | undefined;
 
 function setDaemonStatus(nextStatus: DaemonStatus): void {
-	reportDaemonFailure(daemonStatus, nextStatus);
 	const becameReady = nextStatus.state === "ready"
 		&& (daemonStatus.state !== "ready" || nextStatus.port !== daemonStatus.port || nextStatus.pid !== daemonStatus.pid);
 	if (nextStatus.state !== "ready" || daemonStatus.state !== "ready" || nextStatus.port !== daemonStatus.port || nextStatus.pid !== daemonStatus.pid) daemonAttachmentGeneration++;
@@ -1268,22 +1252,9 @@ async function createWindowInternal(): Promise<void> {
 	const shellWebContents = getShellWebContents();
 	if (!shellWebContents) throw new Error("Orchestrator shell WebContents was not created");
 	trustedShellWebContents.set(shellWebContents.id, shellWebContents);
-	shellLaunchStarts.set(
-		shellWebContents.id,
-		shellWindowsCreated++ === 0
-			? { kind: "cold", startedAtMs: processStartedAt, ...(firstRunAtLaunch ? { firstRun: true } : {}) }
-			: { kind: "warm", startedAtMs: windowRequestedAt },
-	);
-	// The start belongs to the first document. A reload that lands before that
-	// page read it must not report a launch, so later documents get none.
-	let shellDocuments = 0;
-	shellWebContents.on("did-navigate", () => {
-		if (++shellDocuments > 1) shellLaunchStarts.delete(shellWebContents.id);
-	});
 	relayScrollPhases(shellWebContents);
 	shellWebContents.once("destroyed", () => {
 		trustedShellWebContents.delete(shellWebContents.id);
-		shellLaunchStarts.delete(shellWebContents.id);
 		quitConfirm.reset();
 		applyAppMenuAvailability({});
 	});
@@ -1326,37 +1297,17 @@ async function createWindowInternal(): Promise<void> {
 		}
 	});
 
-	const cloudArtifactFrames = createCloudArtifactFrameRegistry();
-	shellWebContents.on("did-navigate", () => cloudArtifactFrames.clear());
-	shellWebContents.once("destroyed", () => cloudArtifactFrames.clear());
-
 	shellWebContents.on("will-frame-navigate", (event) => {
 		if (event.isMainFrame || !event.frame) return;
 		// The app moving its own frame (to the daemon's new port, or to an
 		// artifact's inline origin) is not the page navigating away.
 		const app = shellWebContents.mainFrame;
 		if (event.initiator?.processId === app.processId && event.initiator.routingId === app.routingId) {
-			cloudArtifactFrames.pin(event.frame.frameTreeNodeId, event.frame.name);
 			return;
 		}
 		if (blocksRenderFrameNavigation(event.frame.url, event.url, (url) => remoteRegistry.isRenderUrl(url))) event.preventDefault();
 	});
 
-	// A cloud artifact frame's page can open another file of its session; the
-	// renderer follows it (the file's name, a refused link) by its URL.
-	shellWebContents.on("did-frame-navigate", (_event, url, httpResponseCode, _statusText, isMainFrame, frameProcessId, frameRoutingId) => {
-		if (isMainFrame) return;
-		try {
-			if (cloudArtifactPrefix(new URL(url)) === undefined) return;
-		} catch {
-			return;
-		}
-		const frame = webFrameMain.fromId(frameProcessId, frameRoutingId);
-		if (!frame || frame.parent !== shellWebContents.mainFrame) return;
-		const frameName = cloudArtifactFrames.resolve(frame.frameTreeNodeId);
-		if (!frameName) return;
-		shellWebContents.send("cloudArtifact:frameNavigated", { url, status: httpResponseCode, frameName });
-	});
 
 	const blockedPageHosts = new Set<string>();
 	shellWebContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
@@ -1521,7 +1472,7 @@ async function createWindowInternal(): Promise<void> {
 		clearBrowserProfileData: clearElectronBrowserProfileData,
 		openInUserBrowser: (url) => userBrowser.open(url),
 		describeUserBrowser: () => userBrowser.describe(),
-		openSessionLink: (url) => void handleCloudDeepLinkAndFocus(url),
+		openSessionLink: (url) => void handleDeepLinkAndFocus(url),
 		prepareBrowserPartition: (partition) =>
 			applyBrowserIdentity(session.fromPartition(partition), {
 				chromeVersion: process.versions.chrome,
@@ -2529,13 +2480,11 @@ async function repairDevAcpRuntime(): Promise<void> {
 		});
 		child.once("error", (err) => {
 			console.error("[ao] ACP runtime rebuild failed to start:", err);
-			captureMainError({ category: "acp_runtime", reason: "rebuild", error: err });
 			resolve();
 		});
 		child.once("exit", (code) => {
 			if (code !== 0) {
 				console.error(`[ao] ACP runtime rebuild exited with ${code}`);
-				captureMainError({ category: "acp_runtime", reason: "rebuild", ...(typeof code === "number" ? { detail: `code:${code}` } : {}) });
 			}
 			resolve();
 		});
@@ -4431,8 +4380,8 @@ const taggedToasts = createTaggedToasts<ElectronNotification>();
 
 ipcMain.handle(
 	"notifications:show",
-	(_event, notification: { id: string; title: string; body?: string; type?: string; watched?: boolean; tag?: string; alertWhenFocused?: boolean }): NotificationShowResult => {
-		const none: NotificationShowResult = { toasted: false, heldOut: false };
+	(_event, notification: { id: string; title: string; body?: string; type?: string; watched?: boolean; tag?: string; alertWhenFocused?: boolean }): { toasted: boolean } => {
+		const none: { toasted: boolean } = { toasted: false };
 		if (!notification.id || !mainWindow || !allowedWhileNotificationsOff(notification.type, notificationsEnabled)) return none;
 		// "Already looking" = the window has focus, or the renderer reports the
 		// prompt itself is on screen (`watched`). Visual signals are skipped then.
@@ -4442,7 +4391,6 @@ ipcMain.handle(
 		// Holdout (off for every type): a held-out install gets no toast, sound
 		// or bounce, only the in-app row. Decided where a toast would show.
 		const wouldToast = (!looking || showsWhileLooking(notification.type)) && shouldToast(notification, ElectronNotification.isSupported());
-		if (wouldToast && notificationHeldOut(notification.type, undefined)) return { toasted: false, heldOut: true };
 		// On Linux the sound ignores that guess: Wayland gives apps no reliable
 		// visibility, so a window parked on another workspace still reports
 		// focused/visible and would otherwise stay silent. macOS and Windows
@@ -4482,7 +4430,7 @@ ipcMain.handle(
 			taggedToasts.show(notification.tag, toast);
 			toast.show();
 		}
-		const result: NotificationShowResult = { toasted: wouldToast, heldOut: false };
+		const result: { toasted: boolean } = { toasted: wouldToast };
 
 		// Dock (macOS) / taskbar (Windows/Linux) attention signal. On macOS every
 		// notification bounces the dock — urgency is carried by the bounce type,
@@ -4636,13 +4584,9 @@ ipcMain.on(TRAY_RENDERER_READY_CHANNEL, (event) => {
 		pendingSessionDeepLink = null;
 	}
 
-	if (pendingBillingSection && event.sender === getShellWebContents()) {
-		event.sender.send(OPEN_SETTINGS_SHORTCUT_CHANNEL, pendingBillingSection);
-		pendingBillingSection = null;
-	}
 });
 
-function focusCloudWindow(): void {
+function focusWindow(): void {
 	const window = BaseWindow.getAllWindows()[0];
 	if (!window) return;
 	if (window.isMinimized()) window.restore();
@@ -4650,43 +4594,9 @@ function focusCloudWindow(): void {
 	window.focus();
 }
 
-// A shared session's link (ao-app://share/<code>, or ao-app://share/<orgId>/<token>
-// from before codes) the renderer has not taken yet: one that arrived before
-// the window was ready waits here. The renderer parses and checks it.
-let pendingShareLink: string | undefined;
-
-ipcMain.handle("cloud:takePendingShareLink", () => {
-	const link = pendingShareLink;
-	pendingShareLink = undefined;
-	return link ?? null;
-});
-
-// Published artifacts' viewer URLs from ao-app://shared-artifact, already
-// checked by parseSharedArtifactLink, kept in arrival order until the renderer
-// takes them one by one. Bounded, so a flood of links cannot grow it forever.
-const MAX_PENDING_SHARED_ARTIFACTS = 20;
-const pendingSharedArtifacts: string[] = [];
-
-ipcMain.handle("cloud:takePendingSharedArtifact", () => pendingSharedArtifacts.shift() ?? null);
-
-// The renderer's fallback: openSharedArtifact accepts only a published
-// artifact's page on a known viewer origin, and its window has no preload or
-// credentials.
-ipcMain.handle("cloud:openSharedArtifactWindow", (_event, viewerUrl: unknown) => {
-	if (typeof viewerUrl === "string") openSharedArtifact(viewerUrl);
-});
-
-function isShareDeepLink(raw: string): boolean {
-	try {
-		const url = new URL(raw);
-		return url.protocol === "ao-app:" && url.hostname === "share";
-	} catch {
-		return false;
-	}
-}
 
 // ao://sessions/… links, from anywhere on the OS. The gate validates them,
-// then they join the ao-app://sessions/… path in handleCloudDeepLinkAndFocus
+// then they join the ao-app://sessions/… path in handleDeepLinkAndFocus
 // (queued until the shell is ready, resolved by the shell). A rejected link
 // only says so.
 async function handleSessionSchemeLink(raw: string): Promise<void> {
@@ -4698,10 +4608,9 @@ async function handleSessionSchemeLink(raw: string): Promise<void> {
 		if (app.isReady() && windowRequestedAt > 0 && BaseWindow.getAllWindows().length === 0) {
 			void createWindow().catch((error) => console.error("failed to recreate main window:", error));
 		}
-		await handleCloudDeepLinkAndFocus(verdict.url);
+		await handleDeepLinkAndFocus(verdict.url);
 		return;
 	}
-	focusCloudWindow();
 	await dialog.showMessageBox({
 		type: "error",
 		title: "Can't open AO link",
@@ -4709,80 +4618,9 @@ async function handleSessionSchemeLink(raw: string): Promise<void> {
 	});
 }
 
-async function handleCloudDeepLinkAndFocus(url: string): Promise<void> {
-	// A published artifact's "Open on orchestrator": the Artifacts page opens it,
-	// or hands it back to openSharedArtifact's isolated window when it cannot.
-	// Only a page on a known viewer: any other site is not an Orchestrator artifact.
-	const artifact = parseSharedArtifactLink(url, SHARED_ARTIFACT_VIEWER_ORIGINS);
-	if (artifact) {
-		await app.whenReady();
-		if (getShellWebContents()) {
-			// Focused by name: a shared-artifact window left open would otherwise
-			// be the first window and take focus. A shell still loading shows
-			// itself once ready, so it is left hidden until then.
-			if (!mainWindow || !windowsAwaitingFirstShow.has(mainWindow)) focusMainWindow();
-		} else {
-			// A replacement shell shows itself, and so takes focus, once its
-			// renderer has loaded (showWhenRendererLoaded).
-			try {
-				await createWindow();
-			} catch (error) {
-				// With no shell to take it, the link opens in its own window.
-				console.error("AO: could not reopen the window for a shared artifact", error);
-				openSharedArtifact(artifact);
-				return;
-			}
-		}
-		// Held until the renderer takes it: a page that has loaded may not have
-		// subscribed yet, so the send only tells a listening host to take it now.
-		if (!pendingSharedArtifacts.includes(artifact)) {
-			// Past the bound, a new link opens in its own window rather than being lost.
-			if (pendingSharedArtifacts.length >= MAX_PENDING_SHARED_ARTIFACTS) {
-				openSharedArtifact(artifact);
-				return;
-			}
-			pendingSharedArtifacts.push(artifact);
-		}
-		const contents = getShellWebContents();
-		if (contents && !contents.isDestroyed() && !contents.isLoading()) contents.send("cloud:openSharedArtifact", artifact);
-		return;
-	}
-	// macOS keeps the app (and tray) alive after the close button —
-	// window-all-closed does not quit — and a link clicked then fires open-url
-	// without activate, so nothing else recreates the shell. Hidden utility
-	// windows can linger, so the window list is not the test: recreate when
-	// there is no shell to deliver to. The queued links below flush once its
-	// fresh shell mounts. Windows with the tray stays alive the same way;
-	// Linux quits on the last window closing.
+function handleDeepLinkAndFocus(url: string): void {
 	if (!getShellWebContents()) void createWindow();
-	focusCloudWindow();
-	// A shared cloud session: the renderer redeems it and opens the session.
-	if (isShareDeepLink(url)) {
-		const contents = getShellWebContents();
-		if (contents && !contents.isDestroyed() && !contents.isLoading()) contents.send("cloud:openShareLink", url);
-		else pendingShareLink = url;
-		return;
-	}
-	// Stripe Checkout and the Customer Portal return here (via the control
-	// plane's /billing/return page): open Settings on Billing, which re-reads
-	// the plan when it mounts. Queue while the shell is missing or still
-	// loading — flushed on renderer ready like the other pending links.
-	if (isBillingDeepLink(url)) {
-		const contents = getShellWebContents();
-		if (contents && !contents.isDestroyed() && !contents.isLoading()) {
-			contents.send(OPEN_SETTINGS_SHORTCUT_CHANNEL, "billing");
-		} else {
-			pendingBillingSection = "billing";
-		}
-		return;
-	}
-	// ao-app://sessions/… from external tools: forward the canonical URL to the
-	// shell, which re-reads it as its in-app ao:// form and resolves it against
-	// its workspace lists with the same session-links path as ao:// links
-	// (navigate, toast when the session is gone). The canonical form lowercases
-	// the scheme and strips query/hash/trailing slashes the ao:// parser would
-	// reject. Queue it while the renderer is still mounting (cold start) —
-	// flushed on renderer ready, same handshake as pendingFolderPath below.
+	focusWindow();
 	const normalized = normalizeSessionDeepLink(url) ?? normalizeProjectDeepLink(url);
 	if (normalized) {
 		const contents = getShellWebContents()?.isDestroyed() ? null : getShellWebContents();
@@ -4801,14 +4639,7 @@ async function handleCloudDeepLinkAndFocus(url: string): Promise<void> {
 	}
 }
 
-function isBillingDeepLink(raw: string): boolean {
-	try {
-		const url = new URL(raw);
-		return url.protocol === "ao-app:" && url.hostname === "billing";
-	} catch {
-		return false;
-	}
-}
+
 
 // macOS: the OS sends the ao-app:// URL via the open-url event when the app is
 // already running. If the app is not running, the URL is passed in process.argv
@@ -4819,7 +4650,7 @@ app.on("open-url", (event, url) => {
 		void handleSessionSchemeLink(url);
 		return;
 	}
-	void handleCloudDeepLinkAndFocus(url);
+	void handleDeepLinkAndFocus(url);
 });
 
 app.on("second-instance", (_event, argv) => {
@@ -4830,7 +4661,7 @@ app.on("second-instance", (_event, argv) => {
 	}
 	const deepLink = argv.find((value) => value.startsWith("ao-app://"));
 	if (deepLink) {
-		void handleCloudDeepLinkAndFocus(deepLink);
+		void handleDeepLinkAndFocus(deepLink);
 		return;
 	}
 	// A folder dropped on the taskbar icon/shortcut while already running.
@@ -5146,7 +4977,7 @@ app.whenReady().then(async () => {
 	// process.argv entry (e.g. ao-app://callback?token=...).
 	const deepLinkArg = process.argv.find((a) => a.startsWith("ao-app://"));
 	if (deepLinkArg) {
-		void handleCloudDeepLinkAndFocus(deepLinkArg);
+		void handleDeepLinkAndFocus(deepLinkArg);
 	}
 
 	// Windows/Linux cold launch from an ao:// link; macOS delivers it as open-url.

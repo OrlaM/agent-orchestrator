@@ -24,7 +24,6 @@ import { useEdgeFade } from "../../hooks/useEdgeFade";
 import { cn } from "../../lib/utils";
 import { AgentAvatar } from "../AgentAvatar";
 import { artifactFileIcon } from "../artifact-file-icon";
-import { PersonAvatar, TeamTile } from "../teams/TeamVisuals";
 import { Pressable } from "../ui/pressable";
 import { WorkspaceEntryIcon } from "../WorkspaceEntryIcon";
 import { ComposerFeatureIcon } from "./composerFeatures";
@@ -188,11 +187,6 @@ function MenuRow({ id, item, kind, active, onPick }: { id: string; item: Suggest
 function rowIcon(item: Suggestion, kind: TriggerKind): ReactNode {
 	if (item.back) return <ChevronLeft className={ICON} />;
 	if (item.icon) return iconFor(item.icon);
-	if (item.mention) {
-		return item.mention.kind === "person"
-			? <PersonAvatar name={item.mention.name} size="xs" />
-			: <TeamTile name={item.mention.name} size="xs" />;
-	}
 	if (item.reference) {
 		return item.reference.kind === "session"
 			? <AgentAvatar className="size-icon-sm!" decorative provider={item.reference.provider} />

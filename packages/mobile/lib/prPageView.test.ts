@@ -85,14 +85,6 @@ describe("PR checks view", () => {
 		expect(view.bar).toEqual({ passed: 1, failed: 0, running: 2, other: 0, total: 3 });
 	});
 
-	it("says only failures are listed when Cloud sends no full list", () => {
-		const view = prChecksView(pr({ ci: { state: "failing", failingChecks: [{ name: "build", status: "failed" }] } }));
-		expect(view.bar).toBeUndefined();
-		expect(view.note).toBeUndefined();
-		expect(view.failingOnly).toBe(true);
-		expect(view.named.map((c) => c.name)).toEqual(["build"]);
-	});
-
 	it("has nothing to say when no checks are known", () => {
 		const view = prChecksView(pr({ ci: { state: "unknown", failingChecks: [] } }));
 		expect(view.bar).toBeUndefined();
@@ -123,11 +115,10 @@ describe("PR merge line", () => {
 
 describe("PR details state", () => {
 	it("follows desktop's details status", () => {
-		expect(prDetailsState(pr(), { cloud: false })).toBe("loaded");
-		expect(prDetailsState(pr({ detailsObservedAt: undefined }), { cloud: false })).toBe("pending");
-		expect(prDetailsState(pr({ detailsObservedAt: undefined }), { cloud: false, failed: true })).toBe("unavailable");
-		expect(prDetailsState(pr({ detailsObservedAt: undefined }), { cloud: true })).toBe("unsupported");
-		expect(prDetailsState(pr({ detailsObservedAt: undefined, provider: "gitlab" }), { cloud: false })).toBe("unsupported");
+		expect(prDetailsState(pr(), { })).toBe("loaded");
+		expect(prDetailsState(pr({ detailsObservedAt: undefined }), { })).toBe("pending");
+		expect(prDetailsState(pr({ detailsObservedAt: undefined }), { failed: true })).toBe("unavailable");
+		expect(prDetailsState(pr({ detailsObservedAt: undefined, provider: "gitlab" }), { })).toBe("unsupported");
 	});
 });
 

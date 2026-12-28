@@ -66,10 +66,6 @@ vi.mock("../lib/host-clients", async (importOriginal) => ({
 	clientForSessionHost: () => ({ GET: (...args: unknown[]) => getMock(...args), POST: (...args: unknown[]) => postMock(...args) }),
 }));
 
-vi.mock("../hooks/useCloudCp", () => ({
-	useCloudCp: () => ({ client: {}, ready: false, baseUrl: "" }),
-}));
-
 
 function makeSession(overrides: Partial<WorkspaceSession> = {}): WorkspaceSession {
 	return {
@@ -959,36 +955,6 @@ describe("SessionQuickDetailsPanel", () => {
 		expect(useUiStore.getState().inspectorSessions["sess-1"]?.isOpen).not.toBe(true);
 	});
 
-	it("opens a Cloud session's PR in the sidebar's PR view, as a local one", () => {
-		useUiStore.setState({ developerMode: true });
-		const session = makeSession({
-			cloud: { orgId: "org-1" } as WorkspaceSession["cloud"],
-			prs: [{
-				url: "https://github.com/org/repo/pull/141",
-				number: 141,
-				state: "open",
-				ci: "failing",
-				review: "none",
-				mergeability: "unstable",
-				reviewComments: false,
-				updatedAt: "2026-11-23T08:15:00Z",
-			}],
-		});
-		renderWithProviders(
-			<SessionQuickDetailsPanel
-				onOpenInspectorView={vi.fn()}
-				orchestrator={false}
-				session={session}
-				subagentsAvailable={false}
-			/>,
-		);
-		openExternalMock.mockClear();
-		fireEvent.click(screen.getByTestId("quick-details-pr-row"));
-		expect(openExternalMock).not.toHaveBeenCalled();
-		expect(useUiStore.getState().inspectorSessions["sess-1"]?.isOpen).toBe(true);
-		expect(useUiStore.getState().inspectorSessions["sess-1"]?.openTabs).toContain("pr:https://github.com/org/repo/pull/141");
-	});
-
 	it("right-clicking a ready PR's row offers open, Merge, copy and Close, words only", async () => {
 		useUiStore.setState({ developerMode: true });
 		const queryClient = makeQueryClient();
@@ -1210,23 +1176,6 @@ describe("SessionQuickDetailsPanel", () => {
 		expect(await actionRows({ state: "closed" })).toEqual(["Open", "Open on GitHub", "Reopen pull request", "Copy link", "Copy branch name"]);
 		expect(await actionRows({ state: "merged" })).toEqual(["Open", "Open on GitHub", "Copy link", "Copy branch name"]);
 		expect(await actionRows({ mergeQueue: { state: "queued", position: 2 } } as Partial<SessionPRSummary>)).toEqual(["Open", "Open on GitHub", "Copy link", "Copy branch name", "Close pull request"]);
-	});
-
-	it("a Cloud PR row's menu opens its PR view as well as the provider", async () => {
-		renderWithProviders(
-			<SessionQuickDetailsPanel
-				onOpenInspectorView={vi.fn()}
-				orchestrator={false}
-				session={makeSession({ cloud: { orgId: "org-1" } as WorkspaceSession["cloud"] })}
-				subagentsAvailable={false}
-			/>,
-		);
-		fireEvent.contextMenu(screen.getByTestId("quick-details-pr-row"));
-		const menu = await screen.findByRole("menu");
-		// Without the PR summary there is no branch to copy.
-		expect(menuRows(menu)).toEqual([["Open", "O"], ["Open on GitHub", "G"], ["Copy link", "C"]]);
-		fireEvent.click(within(menu).getByRole("menuitem", { name: "Copy link" }));
-		expect(writeTextMock).toHaveBeenLastCalledWith("https://github.com/org/repo/pull/42");
 	});
 
 	it("triggers archive from the actions menu without turning off global quick details", () => {

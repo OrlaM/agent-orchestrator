@@ -34,7 +34,7 @@ export function canLeaveSharedProject(shared: WorkspaceSummary["shared"]): boole
 }
 
 function sameWorkspace(workspace: WorkspaceSummary, target: LeaveShareTarget): boolean {
-	return workspace.shared !== undefined && workspace.id === target.projectId && workspace.cloudOrgId === target.orgId;
+	return workspace.shared !== undefined && workspace.id === target.projectId;
 }
 
 /**

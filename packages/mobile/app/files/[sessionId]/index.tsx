@@ -68,7 +68,7 @@ function SessionFilesContent() {
 	const appMachine = useAppSelector(machineState);
 	const sessionBranch = useAppSelector((state) => state.sessions.find((session) => session.id === id)?.branch);
 	// The paired machine's daemon, or Orchestrator Cloud for a cloud session.
-	const { backend, cloud, signedOut, unreachable } = useFilesBackend();
+	const { backend } = useFilesBackend();
 	const hostMatches = hostRouteMatches(routeHostId, currentHostId);
 	const t = useTheme();
 	const styles = useThemedStyles(makeStyles);
@@ -156,9 +156,9 @@ function SessionFilesContent() {
 	if (!hostMatches) return <View style={styles.center}><EmptyState icon="monitor" title="These files belong to another machine" message="Open them from that machine's session." action={<Button title="Open board" icon="workers" onPress={() => router.dismissTo("/")} />} /></View>;
 	// A cold start (a deep link, a notification) lands before the saved pairing
 	// loads; that is not "offline" yet.
-	if (signedOut) return <View style={styles.center}><EmptyState icon="cloud" title="Signed out of Orchestrator Cloud" message="Sign in from Settings to see this session's files." /></View>;
-	if (unreachable) return <View style={styles.center}><EmptyState icon="cloud" title="Can't reach Orchestrator Cloud" message={unreachable.message} action={<Button title="Retry" icon="refresh" onPress={unreachable.retry} />} /></View>;
-	if (!backend && (appLoading || cloud)) return <View style={styles.center}><Spinner size="large" accessibilityLabel="Connecting" /></View>;
+
+
+	if (!backend && (appLoading)) return <View style={styles.center}><Spinner size="large" accessibilityLabel="Connecting" /></View>;
 	// Not for a connection an app switch closed: that one reconnects. A machine
 	// that refused this phone says so rather than spinning (see machineState).
 	const machine = !backend ? appMachine : "ok";

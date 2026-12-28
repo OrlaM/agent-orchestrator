@@ -1,6 +1,5 @@
 import { useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
-import { useCloudSessionOrg } from "./cloud/sessionOrg";
 import {
 	cancelSessionReview,
 	changePRState,
@@ -34,15 +33,9 @@ import {
 	type SessionPRSummary,
 	type SessionReviews,
 } from "./api";
-import { cloudAgentLabel } from "./cloud/agents";
 import { formatReviewSummaryMessage } from "./reviewFeedback";
 import type { ReviewPolicyKey } from "./review-actions-sheet.types";
 import { defaultReviewerHarness, inheritedReviewerConfig, reviewerChoices, reviewerSwitchSelection } from "./reviewerControls";
-import { useCloud } from "./cloud/CloudProvider";
-import { cloudErrorMessage } from "./cloud/errors";
-import { cloudSessionRow, isCloudHost } from "./cloud/mapping";
-import { cloudPRSummary, cloudSessionReviews } from "./cloud/pullRequests";
-import type { CloudClient } from "./cloud/client";
 import type { ServerConfig } from "./config";
 import { useApp } from "./store";
 import { SEND_MESSAGE_MAX_BYTES } from "../../shared/review/review-messages";
@@ -57,7 +50,6 @@ import { SEND_MESSAGE_MAX_BYTES } from "../../shared/review/review-messages";
 export type ReviewBackend = {
 	/** Changes when the machine, its credential, or the Cloud account does. */
 	key: string;
-	cloud: boolean;
 	reviews(sessionId: string): Promise<SessionReviews>;
 	pullRequests(sessionId: string): Promise<SessionPRSummary[]>;
 	/** An archived worker the board no longer lists. */
@@ -124,7 +116,6 @@ export type ReviewSettings = {
 export function daemonReviewBackend(config: ServerConfig): ReviewBackend {
 	return {
 		key: JSON.stringify([config.hostId, config.host, config.httpPort, config.secure, config.password]),
-		cloud: false,
 		messageMaxBytes: SEND_MESSAGE_MAX_BYTES,
 		reviews: (sessionId) => getSessionReviews(config, sessionId),
 		pullRequests: (sessionId) => getSessionPR(config, sessionId),
@@ -175,92 +166,8 @@ export function daemonReviewBackend(config: ServerConfig): ReviewBackend {
 	};
 }
 
-/** The control plane's refusals in its own words, as the rest of the cloud screens show them. */
-function inCloudWords<A extends unknown[], R>(run: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
-	return async (...args) => {
-		try {
-			return await run(...args);
-		} catch (cause) {
-			throw new Error(cloudErrorMessage(cause), { cause });
-		}
-	};
-}
-
-export function cloudReviewBackend(client: CloudClient, orgId: string, guest = false): ReviewBackend {
-	return {
-		key: JSON.stringify(["cloud", client.baseUrl, orgId, guest]),
-		cloud: true,
-		...(guest ? {
-			guest: true,
-			requestMerge: inCloudWords(async (sessionId: string, pr: Pick<SessionPRSummary, "number" | "url">) => {
-				await client.requestPullRequestMerge(orgId, sessionId, pr.number, pr.url);
-			}),
-			mergeRequested: async (sessionId: string, prUrl: string) => {
-				const { session } = await client.getSession(orgId, sessionId);
-				const { mergeRequests } = await client.listProjectMergeRequests(orgId, session.projectId);
-				return mergeRequests.some((request) => request.status === "pending" && request.pullRequest.url === prUrl);
-			},
-		} : {}),
-		reviews: inCloudWords(async (sessionId) => cloudSessionReviews(await client.getSessionReviewState(orgId, sessionId))),
-		pullRequests: inCloudWords(async (sessionId) => (await client.listSessionPullRequests(orgId, sessionId)).pullRequests.map(cloudPRSummary)),
-		worker: async (sessionId) => {
-			try {
-				return cloudSessionRow((await client.getSession(orgId, sessionId)).session);
-			} catch {
-				return null;
-			}
-		},
-		trigger: inCloudWords(async (sessionId) => ({ created: (await client.triggerSessionReviews(orgId, sessionId)).created })),
-		cancel: inCloudWords(async (sessionId) => { await client.cancelSessionReviews(orgId, sessionId); }),
-		sendToWorker: inCloudWords(async (sessionId, text) => { await client.sendMessage(orgId, sessionId, { text }); }),
-		sendRun: inCloudWords(async (sessionId, run) => { await client.sendReviewToWorker(orgId, sessionId, run.id); }),
-		merge: inCloudWords(async (sessionId, pr) => {
-			if (!pr.headSha) throw new Error(`PR #${pr.number} has no head commit yet; refresh and try again.`);
-			await client.mergePullRequest(orgId, sessionId, pr.number, pr.url, pr.headSha);
-			return { queued: false };
-		}),
-		// The reviewers the control plane can run for this session, and its
-		// settings. The control plane names the reviewer it would use when the
-		// session names none.
-		settings: inCloudWords(async (sessionId) => {
-			const [{ session }, state] = await Promise.all([client.getSession(orgId, sessionId), client.getSessionReviewState(orgId, sessionId)]);
-			const selected = session.reviewerHarness || "";
-			const ids = [...new Set([...(state.availableReviewerHarnesses ?? []), ...(selected ? [selected] : [])])];
-			const available = new Set(state.availableReviewerHarnesses ?? []);
-			return {
-				reviewers: ids.map((id) => ({ id, label: cloudAgentLabel(id), selectable: available.has(id) })),
-				selectedReviewer: selected,
-				defaultReviewer: state.reviewerHarness || session.harness,
-				reviewerConfig: {},
-				inheritedConfig: {},
-				policies: {
-					autoReviewEnabled: session.autoReviewEnabled === true,
-					autoInjectReview: session.autoInjectReview ?? true,
-					autoInjectCI: session.autoInjectCI ?? true,
-				},
-			};
-		}),
-		setReviewer: inCloudWords(async (sessionId, harness) => { await client.updateSessionPreferences(orgId, sessionId, { reviewerHarness: harness }); }),
-		setPolicy: inCloudWords(async (sessionId, key, value) => { await client.updateSessionPreferences(orgId, sessionId, { [key]: value }); }),
-	};
-}
-
-/**
- * The review backend for the host this screen is scoped to, or null until it
- * can be reached; `signedOut` when it is Cloud and nobody is signed in, which
- * no amount of waiting fixes.
- */
-export function useReviewBackend(): { backend: ReviewBackend | null; signedOut: boolean } {
-	const { config, currentHostId } = useApp();
-	const { client, status } = useCloud();
-	const cloud = isCloudHost(currentHostId);
-	// The session's own organization: one shared from another lives there.
-	const { sessionId } = useLocalSearchParams<{ sessionId?: string }>();
-	const where = useCloudSessionOrg(typeof sessionId === "string" ? sessionId : undefined);
-	const orgId = where.orgId;
-	const guest = where.shared;
-	// Apart, so a machine's backend never changes with the Cloud account's state.
-	const daemon = useMemo(() => !cloud && config ? daemonReviewBackend(config) : null, [cloud, config]);
-	const remote = useMemo(() => cloud && orgId ? cloudReviewBackend(client, orgId, guest) : null, [client, cloud, guest, orgId]);
-	return { backend: cloud ? remote : daemon, signedOut: cloud && status === "signed-out" };
+export function useReviewBackend() {
+	const { config } = useApp();
+	const backend = useMemo(() => config ? daemonReviewBackend(config) : null, [config]);
+	return { backend };
 }

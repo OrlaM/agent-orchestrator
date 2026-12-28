@@ -39,7 +39,7 @@ func TestLendRefusesAgentToken(t *testing.T) {
 	}
 	state := &authState{agents: registry}
 	state.setHash(mobilebridge.HashPassword("secret12"))
-	lan := NewLANManager(http.NotFoundHandler(), state, 0, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	lan := NewLANManager(http.NotFoundHandler(), state, 0, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	lan.SetLender(acceptingLender())
 	req := httptest.NewRequest(http.MethodGet, lendPath+"?macHostId=h&macName=Mac", http.NoBody)
 	req.RemoteAddr = "192.168.1.50:5555"

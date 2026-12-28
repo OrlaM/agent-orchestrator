@@ -50,8 +50,6 @@ type DragOverTestEvent = {
 
 const {
 	checkUpdateMock,
-	cloudGateState,
-	cloudSessionState,
 	dragEnds,
 	dragOvers,
 	dragStarts,
@@ -69,14 +67,6 @@ const {
 	trustedApi,
 } = vi.hoisted(
 	() => ({
-		cloudGateState: { cloudEnabled: true, localEnabled: true, client: "" },
-		cloudSessionState: {
-			configured: false,
-			session: null as null | { user: { email: string; displayName?: string; avatarUrl?: string } },
-			status: "unauthenticated" as "authenticated" | "loading" | "unauthenticated",
-			signIn: vi.fn(),
-			signOut: vi.fn().mockResolvedValue(undefined),
-		},
 		dragEnds: new Map<string, (event: { active: { id: string }; over: { id: string } | null }) => void>(),
 		dragOvers: new Map<string, (event: DragOverTestEvent) => void>(),
 		dragStarts: new Map<string, (event: { active: { id: string } }) => void>(),
@@ -139,29 +129,6 @@ vi.mock("../hooks/useSessionRename", async (importOriginal) => {
 		},
 	};
 });
-vi.mock("../lib/cloud-session", () => ({ useCloudSession: () => cloudSessionState }));
-vi.mock("../hooks/useCloudGate", () => ({ useCloudGate: () => cloudGateState }));
-// Moving a Cloud session here needs its creator and a Cloud that can push its branch.
-const cloudMove = vi.hoisted(() => ({ features: ["session.branch"] as string[] }));
-vi.mock("../hooks/useCloudMeUserId", () => ({ useCloudMeUserId: () => "user-me" }));
-vi.mock("../hooks/useCloudOffering", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("../hooks/useCloudOffering")>();
-	return { ...actual, useCloudOffering: (...args: Parameters<typeof actual.useCloudOffering>) => ({ ...actual.useCloudOffering(...args), features: cloudMove.features }) };
-});
-// Local (dev-only) cloud sign-in is off in these tests; mock it like its cloud
-// siblings so the sign-in row never fires a real settings fetch.
-vi.mock("../hooks/useCloudLocalAuth", () => ({
-	useCloudLocalAuth: () => ({
-		available: false,
-		cpUrl: "",
-		register: async () => {
-			throw new Error("useCloudLocalAuth is mocked");
-		},
-		login: async () => {
-			throw new Error("useCloudLocalAuth is mocked");
-		},
-	}),
-}));
 
 vi.mock("../lib/platform", () => ({
 	isLinuxPlatform: () => false,
@@ -286,7 +253,7 @@ type CloneProjectHandler = (input: {
 	signal?: AbortSignal;
 }) => Promise<void>;
 type InitializeProjectHandler = (path: string) => Promise<void>;
-type RemoveProjectHandler = (projectId: string, cloud: boolean) => void;
+type RemoveProjectHandler = (projectId: string) => void;
 type ImportValidationResult = components["schemas"]["ImportValidationResult"];
 type RepoGitStatus = components["schemas"]["RepoGitStatus"];
 
@@ -416,14 +383,6 @@ beforeEach(() => {
 	dragStarts.clear();
 	document.documentElement.style.removeProperty("--ao-sidebar-w");
 	trustedApi.current = false;
-	cloudGateState.cloudEnabled = true;
-	cloudGateState.localEnabled = true;
-	cloudGateState.client = "";
-	cloudSessionState.configured = false;
-	cloudSessionState.session = null;
-	cloudSessionState.status = "unauthenticated";
-	cloudSessionState.signIn.mockReset();
-	cloudSessionState.signOut.mockReset().mockResolvedValue(undefined);
 	useUiStore.setState({
 		developerMode: false,
 		prView: false,
@@ -1047,12 +1006,9 @@ describe("Sessions view menu (group by, density)", () => {
 		expect(screen.getByTestId("rail-devices-menu").closest("[data-sidebar-rail-footer]")).not.toBeNull();
 	});
 
-	it("groups destinations with Search and keeps the account, Devices, bell and Settings in the footer", async () => {
+	it("groups destinations with Search and keeps Devices, bell and Settings in the footer", async () => {
 		const user = userEvent.setup();
 		useUiStore.setState({ developerMode: true, notificationsRevamp: true });
-		cloudSessionState.configured = true;
-		cloudSessionState.status = "authenticated";
-		cloudSessionState.session = { user: { displayName: "Alex", email: "alex@example.com" } };
 		renderSidebar({ workspaces: [project] });
 		expect(document.querySelector("[data-sidebar-brand]")).toBeNull();
 		const toolbar = document.querySelector<HTMLElement>('[data-slot="sidebar-header"] [data-sidebar-nav-strip]')!;
@@ -1064,7 +1020,6 @@ describe("Sessions view menu (group by, density)", () => {
 		expect(buttons.at(-1)).toHaveAccessibleName("Search");
 
 		const footer = document.querySelector<HTMLElement>("[data-sidebar-footer-expanded]")!;
-		expect(within(footer).getByTestId("footer-app-menu")).toHaveTextContent("Alex");
 		expect(within(footer).getByRole("button", { name: /^Devices/ })).toBeInTheDocument();
 		expect(within(footer).getByRole("button", { name: "Notifications" })).toBeInTheDocument();
 		expect(footer.querySelector('[data-sidebar-settings="true"]')).toHaveAccessibleName("Settings");

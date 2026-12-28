@@ -1,4 +1,4 @@
-import { isAgentPageUrl, isCloudRenderPageUrl, isOwnPageRequest } from "../shared/agent-page-url";
+import { isAgentPageUrl, isOwnPageRequest } from "../shared/agent-page-url";
 
 /** A frame as the request guard walks it: its URL, and the frame around it. */
 export type GuardedFrame = { url: string; parent: GuardedFrame | null };
@@ -11,7 +11,7 @@ export type GuardedFrame = { url: string; parent: GuardedFrame | null };
  */
 export function nearestAgentPage(frame: GuardedFrame | null | undefined, isRemoteRender: (url: string) => boolean = () => false): string | undefined {
 	for (let current = frame; current; current = current.parent) {
-		if (isAgentPageUrl(current.url) || isCloudRenderPageUrl(current.url) || isRemoteRender(current.url)) return current.url;
+		if (isAgentPageUrl(current.url) || isRemoteRender(current.url)) return current.url;
 	}
 	return undefined;
 }

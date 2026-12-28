@@ -1,4 +1,4 @@
-import { AoError } from "../../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../../packages/shared/ao-error";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AudioLines, ChevronRight, Download, Laptop, Search } from "@/components/app-icons";

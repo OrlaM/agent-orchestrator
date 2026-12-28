@@ -8,7 +8,6 @@
 // groupSessions.
 import type { DashboardPR, DashboardSession, KanbanColumn } from "./api";
 import { compareArchived } from "./archive/archiveOrder";
-import { isCloudHost } from "./cloud/mapping";
 import { relativeTime } from "./notificationView";
 import { prLifecycle, type PRLifecycle, type Tone } from "./prView";
 import { attentionOf, sessionTitle } from "./sessionStatus";
@@ -174,7 +173,6 @@ function time(value: string | null | undefined): number {
 
 // Desktop sidebar's order (last message); Cloud sends no message time, so it uses the last update.
 export function boardOrderAt(session: DashboardSession): string {
-	if (isCloudHost(orderHostId(session))) return session.updatedAt || session.lastActivityAt || session.createdAt || "";
 	return session.lastInteractionAt
 		|| session.lastUserMessageAt
 		|| (session.needsResume ? session.lastActivityAt : "")
@@ -278,11 +276,6 @@ export function groupSessions(
 	// order a paging daemon serves its archive in, so both kinds of machine agree.
 	archived.sort(compareArchived);
 	return { pinned, sections, archived };
-}
-
-// Do not import hostedRows here: its orchestrator presentation depends on us.
-function orderHostId(session: DashboardSession): string {
-	return "hostId" in session && typeof session.hostId === "string" ? session.hostId : "";
 }
 
 /**

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { ArtifactRow, SharedArtifactLink } from "../lib/artifacts";
+import type { ArtifactRow } from "../lib/artifacts";
 
 export type ArtifactViewMode = "gallery" | "list";
 
@@ -44,8 +44,6 @@ type ArtifactsViewState = ArtifactViewPreferences & {
 	 * which the Artifacts page opens in its preview once, then clears. Never
 	 * saved.
 	 */
-	openSharedArtifact: SharedArtifactLink | null;
-	requestOpenSharedArtifact: (artifact: SharedArtifactLink | null) => void;
 	/**
 	 * An artifact picked elsewhere (the command palette), which the Artifacts
 	 * page opens in its preview once, then clears. Never saved.
@@ -74,8 +72,6 @@ function changed(state: ArtifactViewPreferences, change: Partial<ArtifactViewPre
 
 export const useArtifactsViewStore = create<ArtifactsViewState>((set) => ({
 	...readPreferences(),
-	openSharedArtifact: null,
-	requestOpenSharedArtifact: (artifact) => set({ openSharedArtifact: artifact }),
 	openArtifact: null,
 	requestOpenArtifact: (request) => set({ openArtifact: request }),
 	setView: (view) => set((state) => changed(state, { view })),

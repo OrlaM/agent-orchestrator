@@ -60,7 +60,6 @@ export default function ConnectRoute() {
 					// Opened from Pair a machine (it parks a result), a new pairing,
 					// a re-pair or an edit, the same as a scan.
 					if (resultKey) {
-						const fromOnboarding = from === "onboarding";
 					}
 
 					const done = takeSheetResult<void>(resultKey);

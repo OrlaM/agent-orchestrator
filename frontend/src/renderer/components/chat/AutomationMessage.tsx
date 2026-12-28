@@ -60,7 +60,7 @@ import { FileChip } from "./ChatFileIcon";
 import { ChatMarkdown, FileReference, SessionLabelLink, useChatBrowserOpen, useWorkspaceFile } from "./ChatMarkdown";
 import { formatMessageTimestamp, humanBubbleClass, MessageTimestamp, QueuedNote } from "./ChatTimelineItems";
 import { cachedBy, Folded } from "./WorkerUpdates";
-import { readCloudFeedbackText, samePullRequest, type FailedCheck, type PullRequestAutomation, type PullRequestRef, type ReviewComment } from "../../../../../packages/shared/chat/pull-request-automation";
+import { samePullRequest, type FailedCheck, type PullRequestAutomation, type PullRequestRef, type ReviewComment } from "../../../../../packages/shared/chat/pull-request-automation";
 
 export type { FailedCheck, PullRequestRef, ReviewComment };
 
@@ -446,7 +446,7 @@ function readNotice(text: string): Automation | null {
 export function readAutomation(text: string): Automation | null {
 	const trimmed = text.trim();
 	// AO Cloud's own wording, for its feedback brought back by a session moved here.
-	return readUserAction(trimmed) ?? readReviewDone(trimmed) ?? readPullRequestNudge(trimmed) ?? readCloudFeedbackText(trimmed) ?? readNotice(trimmed);
+	return (readUserAction(trimmed) ?? readReviewDone(trimmed) ?? readPullRequestNudge(trimmed)) ?? readNotice(trimmed);
 }
 
 // A message an agent sent is the agent's, whatever its text says. A pull request

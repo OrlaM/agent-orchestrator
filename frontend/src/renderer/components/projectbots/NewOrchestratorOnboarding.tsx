@@ -3,8 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useCloudOffering } from "../../hooks/useCloudOffering";
-import { ORCHESTRATOR_OBJECTIVE_MAX_LENGTH, useAddNewOrchestratorRepos, useCreateCloudOrchestrator, useCreateOrchestratorProject } from "../../hooks/useProjectBot";
+import { ORCHESTRATOR_OBJECTIVE_MAX_LENGTH, useAddNewOrchestratorRepos, useCreateOrchestratorProject } from "../../hooks/useProjectBot";
 import { useRemoteWorkspaces, useWorkspaceQuery } from "../../hooks/useWorkspaceQuery";
 import { apiErrorMessage } from "../../lib/api-client";
 import { BOT_CHARACTERS, BOT_CHARACTER_LABEL_KEYS, type BotCharacter, type BotColor, DEFAULT_BOT_CHARACTER, botLookToken, parseBotLook } from "../../lib/bot-palette";
@@ -167,14 +166,11 @@ export function NewOrchestratorOnboarding() {
 	const localProjects = useWorkspaceQuery().data ?? [];
 	const remoteProjects = useRemoteWorkspaces().data ?? [];
 	const projects = [...localProjects, ...remoteProjects];
-	const [repos, setRepos] = useState<RepoDraft>({ cloud: false, cloudPicked: [] });
+	const [repos, setRepos] = useState<RepoDraft>({ });
 	// The self-hosted machine it is made on; unset for this computer and Cloud.
-	const hostId = repos.cloud ? undefined : repos.hostId;
-	const offering = useCloudOffering();
-	const cloudOrgId = offering.org?.id;
+	const hostId = repos.hostId;
 	const createLocal = useCreateOrchestratorProject(hostId);
-	const createCloud = useCreateCloudOrchestrator(cloudOrgId);
-	const addRepos = useAddNewOrchestratorRepos(cloudOrgId, hostId);
+	const addRepos = useAddNewOrchestratorRepos(hostId);
 	const [step, setStep] = useState<OnboardingStep>("objective");
 	// The first step picks a template, Start from scratch to begin with; the next step edits its objective.
 	const [objectiveId, setObjectiveId] = useState<OrchestratorObjectiveId>("own");
@@ -194,7 +190,7 @@ export function NewOrchestratorOnboarding() {
 	const suggestedName = objective ? uniqueOrchestratorName(t(objective.title), taken) : nextOrchestratorName(taken, (n) => t("projectBots.create.defaultName", { n }));
 	const [name, setName] = useState<string>();
 	// An orchestrator made by an earlier Continue whose repos then failed to join: Continue only adds them again.
-	const [made, setMade] = useState<{ id: string; cloud: boolean; name: string }>();
+	const [made, setMade] = useState<{ id: string; name: string }>();
 	// Once made it keeps the name it was made with: its own name now counts as taken for the suggestion.
 	const shownName = made?.name ?? name ?? suggestedName;
 	const [freeColor] = useState<BotColor>(() => nextOrchestratorColor(projects.flatMap((project) => (project.identity ? [project.identity.color] : []))));
@@ -218,23 +214,23 @@ export function NewOrchestratorOnboarding() {
 	const [error, setError] = useState<string>();
 	useEffect(() => setError(undefined), [step]);
 
-	const create = useCallback(async (cloud: boolean, picked: readonly PickedRepo[]) => {
+	const create = useCallback(async (picked: readonly PickedRepo[]) => {
 		setError(undefined);
 		setCreating(true);
 		try {
 			// Placement and Back are locked once it is made, so a retry always finds it here.
 			let projectId = made?.id;
 			if (!projectId) {
-				projectId = await (cloud ? createCloud : createLocal).mutateAsync({
+				projectId = await (createLocal).mutateAsync({
 					name: shownName.trim(),
 					color: look,
 					objective: objectiveText,
 					...(objective ? { objectiveTemplate: objective.id } : {}),
 				});
-				setMade({ id: projectId, cloud, name: shownName.trim() });
+				setMade({ id: projectId, name: shownName.trim() });
 				useSidebarViewStore.getState().touchOrchestrator(sessionUiKey(projectId, hostId), Date.now(), { ensureListed: true });
 			}
-			await addRepos(projectId, cloud, picked.map((repo) => repo.path));
+			await addRepos(projectId, picked.map((repo) => repo.path));
 			writeBotSetup(projectBotViewId({ id: projectId, hostId }), {
 				page: true,
 				repos: picked.length ? { names: picked.map((repo) => repo.name), paths: picked.map((repo) => repo.path) } : { later: true },
@@ -248,7 +244,7 @@ export function NewOrchestratorOnboarding() {
 		} finally {
 			setCreating(false);
 		}
-	}, [addRepos, close, createCloud, createLocal, hostId, look, made, navigate, objective, objectiveText, shownName, t]);
+	}, [addRepos, close, createLocal, hostId, look, made, navigate, objective, objectiveText, shownName, t]);
 
 	if (step === "repos") {
 		return (

@@ -112,7 +112,6 @@ function heldFiles(slot: LiveSlot<FilesBackend>, first: FilesBackend, key: strin
 	const git = view.git;
 	return {
 		key: view.view ? `${key}|${JSON.stringify(view.view)}` : key,
-		cloud: view.cloud,
 		...(view.view ? { view: view.view } : {}),
 		manifest: (sessionId, signal) => on((live) => live.manifest(sessionId, signal), signal),
 		// A cancelled call stops waiting and is never sent (the screen that asked for it closed).
@@ -139,7 +138,6 @@ export function holdArtifactsBackend(slot: LiveSlot<ArtifactsBackend>, first: Ar
 	const on = <R,>(fn: (live: ArtifactsBackend) => Promise<R>, signal?: AbortSignal | null) => onLive(slot, fn, signal);
 	return {
 		key,
-		cloud: first.cloud,
 		canChange: first.canChange,
 		list: (sessionId, signal) => on((live) => live.list(sessionId, signal), signal),
 		text: (sessionId, path, signal) => on((live) => live.text(sessionId, path, signal), signal),

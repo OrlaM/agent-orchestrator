@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { ArrowUp, Check } from "@/components/app-icons";
 import { apiErrorException } from "../../lib/api-error-exception";
 import { apiErrorMessage } from "../../lib/api-client";
-import { CloudCpError } from "../../lib/cloud-cp/errors";
 import { clientForSessionHost } from "../../lib/host-clients";
 import { cn } from "../../lib/utils";
 import { artifactCommentsHost } from "../../stores/artifact-comments-store";
@@ -48,14 +47,9 @@ export function daemonSessionSender(sessionId: string, hostId: string | undefine
 	};
 }
 
-/** Cloud answers a message it refused with a 4xx; anything else may have reached the agent. */
-function cloudMaybeSent(error: unknown): boolean {
-	return error instanceof CloudCpError && (error.status < 400 || error.status >= 500);
-}
-
 /** What a failed send says: one that may have reached the agent says to look before sending again. */
 export function sendErrorMessage(error: unknown, t: TFunction): string {
-	return error instanceof MaybeSentError || cloudMaybeSent(error) ? t("artifactComments.local.maybeSent") : apiErrorMessage(error, t("remote.sendFailed"));
+	return error instanceof MaybeSentError ? t("artifactComments.local.maybeSent") : apiErrorMessage(error, t("remote.sendFailed"));
 }
 
 // Kept per session while the app runs: closing the preview or leaving full screen keeps the text.

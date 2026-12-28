@@ -94,7 +94,6 @@ func (m *Manager) discussionFeedbackNudges(ctx context.Context, rec domain.Sessi
 			out = append(out, pendingNudge{
 				key: prefix + sig, sig: "commented:" + sig,
 				msg: formatCommentedReviewMessage(review), maxAttempts: reviewMaxNudge,
-				fb: feedbackFacts{eventAt: review.SubmittedAt},
 			})
 		}
 	}
@@ -130,7 +129,6 @@ func (m *Manager) discussionFeedbackNudges(ctx context.Context, rec domain.Sessi
 		out = append(out, pendingNudge{
 			key: prefix + sig, sig: "conversation:" + sig,
 			msg: formatConversationCommentMessage(comment), maxAttempts: reviewMaxNudge,
-			fb: feedbackFacts{eventAt: comment.CreatedAt},
 		})
 	}
 	return out, held, nil

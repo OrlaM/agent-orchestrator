@@ -39,7 +39,6 @@ export function composerChipClass(kind: ComposerChipKind): string {
 export type ComposerChipSources = {
 	skills?: readonly ChatSkill[];
 	sessionHostId?: string;
-	sessionSourceKind?: "cloud";
 	openSession?: (href: string) => void;
 	markdownFileSource?: MarkdownFilePreviewSource;
 };
@@ -100,8 +99,8 @@ export function ComposerChip({ kind, value, label, text, provider, className, ..
  * A sent session link's chip face: its agent's logo once the session list has
  * it, and its words, or the session's title for a bare link.
  */
-export function LinkedSessionChipFace({ href, label, sourceHostId, sourceKind }: { href: string; label: string; sourceHostId?: string; sourceKind?: "cloud" }) {
-	const source = useSessionLinkSource(sourceHostId, sourceKind);
+export function LinkedSessionChipFace({ href, label, sourceHostId }: { href: string; label: string; sourceHostId?: string }) {
+	const source = useSessionLinkSource(sourceHostId);
 	const target = parseSessionLink(href);
 	const session = target
 		? source.workspaces.find((workspace) => workspace.id === target.projectId)?.sessions.find((candidate) => candidate.id === target.sessionId)
@@ -133,7 +132,6 @@ function useChipPreview(kind: ComposerChipKind, value: string, label: string, hr
 			<SessionLinkPreviewCard
 				href={href}
 				sourceHostId={sources.sessionHostId}
-				sourceKind={sources.sessionSourceKind}
 				onOpen={open && (() => open(href))}
 			/>
 		);

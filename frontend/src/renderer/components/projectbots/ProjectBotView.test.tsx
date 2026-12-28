@@ -1,4 +1,4 @@
-import { render, renderHook, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +9,6 @@ const { state, navigate, setBot, refetch, ensureEnabled } = vi.hoisted(() => ({
 		workspace: undefined as object | undefined,
 		ensure: { data: undefined as object | undefined, error: null as object | null },
 		hosts: [] as object[],
-		cloudLoading: false,
 	},
 	navigate: vi.fn(),
 	setBot: vi.fn(),
@@ -20,7 +19,6 @@ vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
 vi.mock("../../hooks/useOrchestratorMode", () => ({ useOrchestratorMode: () => "v2" }));
 vi.mock("../../hooks/useRemoteHosts", () => ({ useRemoteHosts: () => ({ hosts: state.hosts }) }));
 vi.mock("../../hooks/useWorkspaceQuery", () => ({
-	useCloudWorkspacesLoading: () => state.cloudLoading,
 	useWorkspaceQuery: () => ({ data: state.workspace ? [state.workspace] : [], isLoading: false }),
 	useRemoteHostWorkspacesQuery: () => ({ data: state.workspace ? [state.workspace] : [], isLoading: false }),
 }));
@@ -50,7 +48,7 @@ vi.mock("../bots/BotChatSurface", async (importOriginal) => ({
 vi.mock("../bots/BotCharacterPicker", () => ({ BotCharacterPicker: () => <span>characters</span> }));
 vi.mock("../bots/BotColorPicker", () => ({ BotColorPicker: () => <span>colours</span> }));
 
-import { ProjectBotView, useProjectWorkspace } from "./ProjectBotView";
+import { ProjectBotView } from "./ProjectBotView";
 
 const bot = { name: "Ops", color: "blue", objective: "", setUp: true, nameSet: false };
 
@@ -64,17 +62,6 @@ describe("ProjectBotView", () => {
 		state.workspace = { id: "ao", name: "ao", path: "/code/ao", sessions: [], identity: bot };
 		state.ensure = { data: undefined, error: null };
 		state.hosts = [];
-		state.cloudLoading = false;
-	});
-
-	it("is still loading a project not found while the Cloud projects are read", () => {
-		const lookup = () => renderHook(() => useProjectWorkspace("ao")).result.current.loading;
-		state.cloudLoading = true;
-		expect(lookup()).toBe(false);
-		state.workspace = undefined;
-		expect(lookup()).toBe(true);
-		state.cloudLoading = false;
-		expect(lookup()).toBe(false);
 	});
 
 	it("shows the bots' page, setting the orchestrator up until it is ready", () => {
@@ -139,7 +126,7 @@ describe("ProjectBotView after ready", () => {
 });
 
 describe("ProjectBotView for a guest of a project shared from another organization", () => {
-	const shared = { id: "ao", name: "ao", path: "", kind: "cloud", cloudOrgId: "org-1", cloudOrchestratorMode: "v2", shared: { wholeProject: {} }, identity: { ...bot, setUp: false } };
+	const shared = { id: "ao", name: "ao", path: "", kind: "cloud", shared: { wholeProject: {} }, identity: { ...bot, setUp: false } };
 
 	beforeEach(() => {
 		vi.clearAllMocks();

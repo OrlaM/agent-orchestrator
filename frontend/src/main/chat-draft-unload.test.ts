@@ -280,7 +280,7 @@ describe("native Chat draft unload confirmation", () => {
 		expect(h.showDialog).toHaveBeenCalledTimes(3);
 		expect(h.state().agentQuitCleanupInProgress).toBe(true);
 
-		h.resetQuitConfirmationWithRisks(["persistence-failed", "unsaved-files"]);
+		h.resetQuitConfirmationWithRisks(["persistence-failed", "pending-attachments"]);
 		h.finishPhase1();
 		h.finishPhase2();
 		expect(h.flushRequests).toEqual([1, 2, 3]);

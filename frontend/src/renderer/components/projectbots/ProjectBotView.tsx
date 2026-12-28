@@ -1,20 +1,18 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useOrchestratorMode } from "../../hooks/useOrchestratorMode";
 import { type OrchestratorTarget, orchestratorTargetKey, useEnsureChatOrchestrator, useProjectRepos, useSetOrchestratorIdentity, type OrchestratorIdentityView } from "../../hooks/useProjectBot";
 import { useRemoteHosts } from "../../hooks/useRemoteHosts";
-import { useCloudWorkspacesLoading, useRemoteHostWorkspacesQuery, useWorkspaceQuery } from "../../hooks/useWorkspaceQuery";
+import { useRemoteHostWorkspacesQuery, useWorkspaceQuery } from "../../hooks/useWorkspaceQuery";
 import { apiErrorMessage } from "../../lib/api-client";
 import { newestActiveOrchestrator, type WorkspaceSummary } from "../../types/workspace";
 import { BotChatSurface, BotNotice, BotSettingUp } from "../bots/BotChatSurface";
 import { BotOpsProvider, projectBotView, useProjectBotOps } from "../bots/bot-ops";
-import { CloudMark } from "../CloudMark";
 import { Button } from "../ui/button";
 
 /** Where a project's orchestrator lives: its host's daemon, this machine's, or Orchestrator Cloud. */
-export function orchestratorTargetOf(workspace: Pick<WorkspaceSummary, "kind" | "cloudOrgId"> | undefined, hostId?: string): OrchestratorTarget {
-	return workspace?.kind === "cloud" && workspace.cloudOrgId ? { cloudOrgId: workspace.cloudOrgId } : { hostId };
+export function orchestratorTargetOf(hostId?: string): OrchestratorTarget {
+	return { hostId };
 }
 
 /**
@@ -24,13 +22,12 @@ export function orchestratorTargetOf(workspace: Pick<WorkspaceSummary, "kind" | 
 export function useProjectWorkspace(projectId: string, hostId?: string): { workspace?: WorkspaceSummary; loading: boolean } {
 	const local = useWorkspaceQuery({ enabled: !hostId });
 	const remote = useRemoteHostWorkspacesQuery(hostId ?? "", { enabled: Boolean(hostId) });
-	const cloudLoading = useCloudWorkspacesLoading(!hostId);
 	const list = hostId ? remote.data : local.data;
 	const workspace = list?.find((item) => item.id === projectId);
 	return {
 		workspace,
 		// The Cloud projects arrive after this machine's: one not found yet may be among them.
-		loading: hostId ? remote.isLoading : local.isLoading || (!workspace && cloudLoading),
+		loading: hostId ? remote.isLoading : local.isLoading,
 	};
 }
 
@@ -72,15 +69,14 @@ export function ProjectBotView({ projectId, hostId, panelOpen, onPanelOpenChange
 	const host = hostId ? hosts.find((item) => item.hostId === hostId) : undefined;
 	const offline = Boolean(hostId) && host?.status !== "connected";
 	const bot = workspace?.identity;
-	const mode = useOrchestratorMode();
-	const target = orchestratorTargetOf(workspace, hostId);
+	const target = orchestratorTargetOf(hostId);
 	// A guest can't start the orchestrator, only join the one that is running.
 	const guest = Boolean(workspace?.shared);
-	const ensure = useEnsureChatOrchestrator(projectId, target, Boolean(bot) && !offline && !guest, mode === "v2" && workspace?.cloudOrchestratorMode === "v1");
+	const ensure = useEnsureChatOrchestrator(projectId, target, Boolean(bot) && !offline && !guest);
 	useMarkOrchestratorSetUp(offline || guest ? undefined : bot, projectId, target);
 	const guestHomeId = guest ? newestActiveOrchestrator(workspace?.sessions.filter((session) => session.mode === "chat") ?? [])?.id ?? "" : "";
 	// Until ensure-chat answers, the orchestrator it would answer with: the newest live one, already in Chat.
-	const listedHome = target.cloudOrgId ? undefined : newestActiveOrchestrator(workspace?.sessions ?? []);
+	const listedHome = newestActiveOrchestrator(workspace?.sessions ?? []);
 	const listedHomeId = listedHome?.mode === "chat" ? listedHome.id : "";
 	const homeId = guest
 		? guestHomeId
@@ -109,9 +105,6 @@ export function ProjectBotView({ projectId, hostId, panelOpen, onPanelOpenChange
 
 	if (!workspace) return loading ? <BotNotice>{t("projectBots.loading")}</BotNotice> : null;
 	if (!bot) {
-		// A control plane without orchestrators, or a host whose daemon predates
-		// V2, lists its projects without a bot.
-		if (target.cloudOrgId) return <BotNotice alert>{t("projectBots.cloudTooOld")}</BotNotice>;
 		return <BotNotice alert>{t("projectBots.hostTooOld", { host: host?.label ?? hostId ?? "" })}</BotNotice>;
 	}
 	if (offline) return <BotNotice alert>{t("projectBots.hostOffline", { host: host?.label ?? hostId ?? "" })}</BotNotice>;
@@ -157,7 +150,7 @@ function ProjectOrchestrator({ workspace, bot, target, hostLabel, homeId, noHome
 	panelOpen: boolean;
 	onPanelOpenChange: (open: boolean) => void;
 }) {
-	const { t } = useTranslation();
+	const { } = useTranslation();
 	const ops = useProjectBotOps(workspace, target, homeId || undefined, hostLabel);
 	const repos = useProjectRepos(workspace.id, target, !workspace.shared).data ?? [];
 	const view = projectBotView(workspace, bot, repos, homeId || undefined);
@@ -167,12 +160,7 @@ function ProjectOrchestrator({ workspace, bot, target, hostLabel, homeId, noHome
 				key={view.id}
 				bot={view}
 				hostId={target.hostId}
-				headerBadge={target.cloudOrgId ? (
-					<span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-muted px-1.5 text-xs text-muted-foreground">
-						<CloudMark />
-						{t("projectBots.cloudBadge")}
-					</span>
-				) : hostLabel ? <span className="shrink-0 rounded-md bg-muted px-1.5 text-xs text-muted-foreground">{hostLabel}</span> : null}
+				headerBadge={hostLabel ? <span className="shrink-0 rounded-md bg-muted px-1.5 text-xs text-muted-foreground">{hostLabel}</span> : null}
 				noHome={noHome}
 				noHomeFailed={noHomeFailed}
 				panelOpen={panelOpen}

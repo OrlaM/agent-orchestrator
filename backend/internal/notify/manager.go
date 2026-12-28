@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
-	"github.com/aoagents/agent-orchestrator/backend/internal/notifytelemetry"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -54,7 +53,6 @@ type Manager struct {
 	clock     func() time.Time
 	newID     func() string
 	owner     func(context.Context, domain.SessionID) (domain.SessionID, string)
-	telemetry *notifytelemetry.Recorder
 	onRepeat  func(domain.NotificationRecord)
 	hidden    func(context.Context, domain.SessionID) bool
 	// orchestrator is set after the manager already receives intents.
@@ -73,14 +71,13 @@ type Deps struct {
 	// display name. Any other session owns its own.
 	Owner func(context.Context, domain.SessionID) (domain.SessionID, string)
 	// Telemetry emits ao.notifications.sent (channel in_app). Nil sends nothing.
-	Telemetry *notifytelemetry.Recorder
 	// Hidden reports a session the user must not be notified about, such as a routine worker.
 	Hidden func(context.Context, domain.SessionID) bool
 }
 
 // New constructs a write-side notification manager.
 func New(d Deps) *Manager {
-	m := &Manager{store: d.Store, publisher: d.Publisher, barrier: d.Barrier, clock: d.Clock, newID: d.NewID, owner: d.Owner, telemetry: d.Telemetry, hidden: d.Hidden}
+	m := &Manager{store: d.Store, publisher: d.Publisher, barrier: d.Barrier, clock: d.Clock, newID: d.NewID, owner: d.Owner, hidden: d.Hidden}
 	if m.barrier == nil {
 		m.barrier = &sync.Mutex{}
 	}
@@ -157,7 +154,6 @@ func (m *Manager) NotifyRecord(ctx context.Context, intent Intent) (domain.Notif
 		return rec, false, nil
 	}
 	// In-app notifications are never held out.
-	m.telemetry.Sent(ctx, created, notifytelemetry.ChannelInApp, false)
 	if m.publisher == nil {
 		return created, true, nil
 	}

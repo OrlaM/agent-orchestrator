@@ -1,5 +1,4 @@
 import { Image } from "expo-image";
-import { isCloudHost } from "../cloud/mapping";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackHandler, Image as RNImage, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type ScrollViewInstance, type TextInputInstance, type ViewInstance } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -752,9 +751,8 @@ const makeStyles = (t: Theme) =>
  * Reads a target's newest reply and whether its harness sees images itself. A
  * Cloud session's reply comes from its own chat (images go up as files there).
  */
-export function shareContextLoader(configFor: (hostId: string) => ServerConfig | null, cloudReply?: (sessionId: string) => Promise<string>) {
+export function shareContextLoader(configFor: (hostId: string) => ServerConfig | null) {
 	return async (target: ShareTarget) => {
-		if (isCloudHost(target.hostId)) return { lastReply: cloudReply ? await cloudReply(targetSessionId(target)) : "", takesImages: false };
 		const cfg = configFor(target.hostId);
 		if (!cfg) return { lastReply: "", takesImages: false };
 		const page = await getConversationPage(cfg, targetSessionId(target));

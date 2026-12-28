@@ -75,9 +75,6 @@ vi.mock("./usePRSummaries", () => ({ PR_SUMMARY_REUSE_MS: 60_000, usePRSummaries
 vi.mock("./ui", () => ({ Button: "Button", EmptyState: "EmptyState" }));
 // A still clock: a ticking one would redraw every card and hide what these tests count.
 vi.mock("./useNow", () => ({ MINUTE_MS: 60_000, useNow: () => 0 }));
-const cloudLookup = vi.hoisted(() => ({ summaryFor: () => undefined, reload: () => {} }));
-vi.mock("./cloud/CloudProvider", () => ({ useCloud: () => ({ sessionsLoaded: true }) }));
-vi.mock("./cloud/useCloudPRSummaries", () => ({ useCloudPRSummaries: () => cloudLookup }));
 
 import PRsScreen from "../app/prs/index";
 import { prMergeKey, resetPRMerges, trackPRMerge } from "./prMergeTracker";
@@ -290,25 +287,6 @@ it("leaves by the back button instead of carrying the board's items", () => {
 	expect(buttons.map((button) => button.props.accessibilityLabel)).toEqual(["Back"]);
 	act(() => buttons[0].props.onPress());
 	expect(fixture.router.back).toHaveBeenCalledTimes(1);
-});
-
-// Seen on the Pixel: with Cloud answering and its only pull request merged,
-// the Open filter showed the paired Mac's "rejected the password" full-screen.
-it("keeps the plain empty state when a machine fails but Orchestrator Cloud answers", () => {
-	const withCloud = fixture as typeof fixture & { cloud?: object };
-	fixture.allSessions = [];
-	fixture.hostStates = fixture.hostStates.slice(0, 1).map((host) => ({ ...host, sessions: [], connection: "closed", error: "Your machine rejected the password", errorStatus: 401 }));
-	const emptyTitle = () => renderer!.root.findByType("SectionList" as never).props.ListEmptyComponent.props.title;
-	try {
-		act(() => { renderer = create(<PRsScreen />); });
-		expect(emptyTitle()).not.toBe("No pull requests");
-		act(() => renderer!.unmount());
-		withCloud.cloud = { orgId: "org" };
-		act(() => { renderer = create(<PRsScreen />); });
-		expect(emptyTitle()).toBe("No pull requests");
-	} finally {
-		delete withCloud.cloud;
-	}
 });
 
 // The poll carries live workers only, so a PR merged or closed by a session

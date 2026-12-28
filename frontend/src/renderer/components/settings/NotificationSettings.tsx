@@ -1,14 +1,11 @@
 import { forwardRef, useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
-	AtSign,
 	Bell,
 	CalendarClock,
 	CheckCheck,
 	ChevronLeft,
 	ChevronRight,
-	CircleAlert,
-	Cloud,
 	GitMerge,
 	GitPullRequest,
 	GitPullRequestArrow,
@@ -17,11 +14,8 @@ import {
 	MessageSquareDiff,
 	MessageSquareDot,
 	Server,
-	Users,
 	type AppIcon,
 } from "@/components/app-icons";
-import { useCloudGate } from "../../hooks/useCloudGate";
-import { useNotificationPreferences as useMentionPreferences } from "../../hooks/useNotificationPreferences";
 import { useOrchestratorNotifications } from "../../hooks/useOrchestratorNotifications";
 import type { MessageKey } from "../../i18n/messages";
 import {
@@ -47,20 +41,10 @@ const KIND_COPY: Record<NotificationKindId, { icon: AppIcon; label: MessageKey; 
 		label: "settings.notifications.kind.needsInput",
 		description: "settings.notifications.kind.needsInput.description",
 	},
-	agent_completed: {
-		icon: CheckCheck,
-		label: "settings.notifications.kind.agentCompleted",
-		description: "settings.notifications.kind.agentCompleted.description",
-	},
 	turn_finished: {
 		icon: CheckCheck,
 		label: "settings.notifications.kind.turnFinished",
 		description: "settings.notifications.kind.turnFinished.description",
-	},
-	agent_failed: {
-		icon: CircleAlert,
-		label: "settings.notifications.kind.agentFailed",
-		description: "settings.notifications.kind.agentFailed.description",
 	},
 	pr_opened: {
 		icon: GitPullRequest,
@@ -82,11 +66,6 @@ const KIND_COPY: Record<NotificationKindId, { icon: AppIcon; label: MessageKey; 
 		label: "settings.notifications.kind.readyToMerge",
 		description: "settings.notifications.kind.readyToMerge.description",
 	},
-	merge_requests: {
-		icon: Users,
-		label: "settings.notifications.kind.mergeRequests",
-		description: "settings.notifications.kind.mergeRequests.description",
-	},
 	pr_merged: {
 		icon: GitMerge,
 		label: "settings.notifications.kind.prMerged",
@@ -96,16 +75,6 @@ const KIND_COPY: Record<NotificationKindId, { icon: AppIcon; label: MessageKey; 
 		icon: GitPullRequestClosed,
 		label: "settings.notifications.kind.prClosed",
 		description: "settings.notifications.kind.prClosed.description",
-	},
-	automations: {
-		icon: CalendarClock,
-		label: "settings.notifications.kind.automations",
-		description: "settings.notifications.kind.automations.description",
-	},
-	sharing: {
-		icon: Users,
-		label: "settings.notifications.kind.sharing",
-		description: "settings.notifications.kind.sharing.description",
 	},
 	other: {
 		icon: Bell,
@@ -240,7 +209,7 @@ function OrchestratorNotificationsSection() {
  * of Settings › Notifications, as a team opens in place of Teams, with the way
  * back on top.
  */
-export function ManageNotificationsPage({ onBack, onMentions }: { onBack: () => void; onMentions: () => void }) {
+export function ManageNotificationsPage({ onBack }: { onBack: () => void; }) {
 	const { t } = useTranslation();
 	const filters = useNotificationPreferencesStore((state) => state.filters);
 	// Each save writes every preference, so the switches wait until the saved
@@ -253,11 +222,7 @@ export function ManageNotificationsPage({ onBack, onMentions }: { onBack: () => 
 	// Kinds only the Notifications revamp sends get no switch without it.
 	const revamp = useNotificationsRevampEnabled();
 	const kinds = NOTIFICATION_KINDS.filter(({ id }) => revamp || !REVAMP_NOTIFICATION_KINDS.includes(id));
-	const { cloudEnabled } = useCloudGate();
-	// Mentions and comment replies keep their own switches in AO Cloud, on the
-	// Notifications page under this one; this page points back there instead
-	// of repeating them.
-	const mentions = useMentionPreferences(cloudEnabled);
+
 	const remoteHosts = useSyncExternalStore(subscribeSavedRemoteHosts, savedRemoteHosts, savedRemoteHosts);
 	const backRef = useRef<HTMLButtonElement>(null);
 	// Opening a page puts focus on its way back, so the keyboard starts here.
@@ -268,7 +233,6 @@ export function ManageNotificationsPage({ onBack, onMentions }: { onBack: () => 
 	const machines: { source: NotificationSource; icon: AppIcon; label: string }[] = [
 		{ source: "local", icon: Laptop, label: t("settings.notifications.thisComputer") },
 		...remoteHosts.map((host) => ({ source: remoteNotificationSource(host.hostId), icon: Server, label: host.label })),
-		...(cloudEnabled ? [{ source: "cloud" as const, icon: Cloud, label: t("settings.notifications.cloud") }] : []),
 	];
 
 	return (
@@ -306,15 +270,6 @@ export function ManageNotificationsPage({ onBack, onMentions }: { onBack: () => 
 						</SettingsRow>
 					);
 				})}
-				{mentions.available ? (
-					<NavigationRow
-						icon={AtSign}
-						label={mentions.preferences?.asideReplies !== undefined ? t("settings.notifications.mentionsAndAsides") : t("settings.notifications.mentions")}
-						description={t("settings.notifications.mentionsElsewhere")}
-						onClick={onMentions}
-						data-notification-mentions-link=""
-					/>
-				) : null}
 			</SettingsSection>
 			<SettingsSection title={t("settings.notifications.machines")} description={t("settings.notifications.machinesDescription")} grouped>
 				{machines.map((machine) => (

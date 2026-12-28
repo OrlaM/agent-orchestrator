@@ -70,7 +70,6 @@ func TestServeReusesRunningDaemon(t *testing.T) {
 
 func TestServeStartsDetachedDaemonAndWaitsForReady(t *testing.T) {
 	cfg := setConfigEnv(t)
-	t.Setenv("AO_TELEMETRY_REMOTE", "off")
 	srv := fakeServeDaemon(t, 5151)
 	port := serverPort(t, srv.URL)
 	var got processStartConfig
@@ -98,9 +97,6 @@ func TestServeStartsDetachedDaemonAndWaitsForReady(t *testing.T) {
 	}
 	if env["AO_PORT"] != "4123" {
 		t.Fatalf("AO_PORT = %q, want the --port value", env["AO_PORT"])
-	}
-	if _, present := env["AO_TELEMETRY_REMOTE"]; present {
-		t.Fatalf("unexpected AO_TELEMETRY_REMOTE in child environment: %q", env["AO_TELEMETRY_REMOTE"])
 	}
 	res := decodeServeResult(t, out)
 	if res.Status != "ready" || res.PID != 5151 || res.Port != port || res.Reused {
