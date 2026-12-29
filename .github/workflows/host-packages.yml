@@ -48,12 +48,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            target: darwin-arm64
-            file: "Mach-O 64-bit executable arm64"
-          - os: macos-15-intel
-            target: darwin-x64
-            file: "Mach-O 64-bit executable x86_64"
+          # macOS targets are disabled: this fork gets no macOS runners. Uncomment to re-enable.
+          # - os: macos-latest
+          #   target: darwin-arm64
+          #   file: "Mach-O 64-bit executable arm64"
+          # - os: macos-15-intel
+          #   target: darwin-x64
+          #   file: "Mach-O 64-bit executable x86_64"
           # Native, not cross-built: tmux compiles from source and Node is
           # per-arch. 22.04 is the desktop build's glibc baseline.
           - os: ubuntu-22.04
