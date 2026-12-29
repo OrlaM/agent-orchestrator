@@ -17,7 +17,6 @@ import type { AgentReadinessSnapshot } from "../../hooks/useAgentReadinessQuery"
 import { apiClient, apiErrorMessage } from "../../lib/api-client";
 import { stripAnsi } from "../../lib/ansi";
 import { aoBridge } from "../../lib/bridge";
-import { apiErrorCode, finishOnboardingAction, installJobOutcome, onboardingActionWatched, startOnboardingAction } from "../../lib/onboarding-telemetry";
 import { ManualCommand } from "../InstallDependencyDialog";
 import { installPercent } from "../settings/harness/describe-harness";
 import { closeAuthTerminal, type AuthTerminalWorkflow } from "../settings/harness/HarnessAuthTerminalPanel";
@@ -70,7 +69,6 @@ const IDLE: InstallView = { busy: false, ended: false };
 /** The job each agent install from Your tools started (its startedAt), kept
  * outside the page so Back and returning still reports how it ended, not an
  * older job's end. */
-const startedAgentJobs = new Map<string, string>();
 
 /** Agents: plans and jobs shared with Settings > Harness (the jobs query polls
  * while one runs). `onInstalled` runs once for each install this page started
@@ -97,13 +95,6 @@ export function useAgentInstalls(onInstalled: (agentId: string) => void) {
 	};
 
 	useEffect(() => {
-		for (const [agentId, startedAt] of startedAgentJobs) {
-			const job = jobs.data?.find((candidate) => candidate.target === agentId);
-			const end = job && (job.startedAt ?? "") === startedAt ? installJobOutcome(job.status, job.failureCause, job.method) : null;
-			if (!end) continue;
-			startedAgentJobs.delete(agentId);
-			finishOnboardingAction("agent_install", end.outcome, { target: agentId, reason: end.reason, failureCause: end.failureCause, installMethod: end.installMethod });
-		}
 		for (const agentId of attempted) {
 			const job = jobs.data?.find((candidate) => candidate.target === agentId);
 			const key = `${agentId}:${job?.startedAt ?? ""}`;
@@ -118,8 +109,6 @@ export function useAgentInstalls(onInstalled: (agentId: string) => void) {
 		setPending((current) => new Set(current).add(agentId));
 		setErrors((current) => ({ ...current, [agentId]: undefined }));
 		setAttempted((current) => new Set(current).add(agentId));
-		startedAgentJobs.delete(agentId);
-		startOnboardingAction("agent_install", { target: agentId, step: "tools" });
 		try {
 			// No method: the daemon takes the recommended one that works here.
 			const { data, error } = await trackInstallRequest(apiClient.POST("/api/v1/agents/{agent}/install", {
@@ -127,16 +116,13 @@ export function useAgentInstalls(onInstalled: (agentId: string) => void) {
 				body: { operation: "install" },
 			}));
 			if (error || !data) {
-				finishOnboardingAction("agent_install", "failed", { target: agentId, reason: "start_failed", errorCode: apiErrorCode(error) });
 				setErrors((current) => ({ ...current, [agentId]: apiErrorMessage(error, t("settings.harness.startFailed")) }));
 				return;
 			}
-			startedAgentJobs.set(agentId, data.startedAt ?? "");
 			queryClient.setQueryData<InstallJob[]>(installJobsQueryKey, (current) => upsertInstallJob(current, data));
 			// Polling starts from the next fetch, which sees the running job.
 			void queryClient.invalidateQueries({ queryKey: installJobsQueryKey });
 		} catch (error) {
-			finishOnboardingAction("agent_install", "failed", { target: agentId, reason: "request_failed" });
 			setErrors((current) => ({ ...current, [agentId]: error instanceof Error ? error.message : t("settings.harness.startFailed") }));
 		} finally {
 			setPending((current) => {
@@ -309,6 +295,8 @@ export async function verifyAgentSignIn(queryClient: QueryClient, agentIds: stri
 }
 
 /** The GitHub CLI: a system install, started and then polled until it ends. */
+let pendingGhInstall = false;
+
 export function useGhInstall(onInstalled: () => void) {
 	const { t } = useTranslation();
 	const [job, setJob] = useState<InstallJob | undefined>();
@@ -328,8 +316,7 @@ export function useGhInstall(onInstalled: () => void) {
 		setJob(next);
 		if (isActiveInstallJob(next)) return false;
 		window.clearInterval(timer.current);
-		const end = installJobOutcome(next.status, next.failureCause, next.method);
-		if (end) finishOnboardingAction("gh_install", end.outcome, { target: "gh", reason: end.reason, failureCause: end.failureCause, installMethod: end.installMethod });
+		pendingGhInstall = false;
 		if (next.status === "succeeded") onInstalledRef.current();
 		return true;
 	}, []);
@@ -344,7 +331,6 @@ export function useGhInstall(onInstalled: () => void) {
 			// A blip is tried again on the next tick; a daemon gone for good ends the wait.
 			if (++misses < POLL_GIVE_UP_AFTER) return;
 			window.clearInterval(timer.current);
-			finishOnboardingAction("gh_install", "failed", { target: "gh", reason: "lost_contact" });
 			setJob(undefined);
 			setError(t("firstRun.installDidNotFinish"));
 		};
@@ -370,9 +356,7 @@ export function useGhInstall(onInstalled: () => void) {
 		void apiClient.GET("/api/v1/system/install/{target}", { params: { path: { target: "gh" } } })
 			.then(({ data }) => {
 				if (!current || !data || lookedUpAt !== generation.current) return;
-				// An install started here before the page was left (Back) is still
-				// followed to its end, whether or not analytics is on.
-				if (onboardingActionWatched("gh_install", "gh")) {
+				if (pendingGhInstall || isActiveInstallJob(data)) {
 					if (!settle(data)) watch();
 					return;
 				}
@@ -387,21 +371,21 @@ export function useGhInstall(onInstalled: () => void) {
 	const start = async () => {
 		if (starting.current || isActiveInstallJob(job)) return;
 		starting.current = true;
+		pendingGhInstall = true;
 		generation.current += 1;
 		setPending(true);
 		setError(undefined);
-		startOnboardingAction("gh_install", { target: "gh", step: "tools" });
 		try {
 			const { data, error: startError } = await apiClient.POST("/api/v1/system/install/{target}", { params: { path: { target: "gh" } } });
 			if (startError || !data) {
-				finishOnboardingAction("gh_install", "failed", { target: "gh", reason: "start_failed", errorCode: apiErrorCode(startError) });
+				pendingGhInstall = false;
 				setError(apiErrorMessage(startError, t("settings.harness.startFailed")));
 				return;
 			}
 			if (settle(data)) return;
 			watch();
 		} catch (startError) {
-			finishOnboardingAction("gh_install", "failed", { target: "gh", reason: "request_failed" });
+			pendingGhInstall = false;
 			setError(startError instanceof Error ? startError.message : t("settings.harness.startFailed"));
 		} finally {
 			starting.current = false;

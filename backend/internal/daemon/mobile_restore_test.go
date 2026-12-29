@@ -50,6 +50,9 @@ func TestRestoreEnabledStartsListener(t *testing.T) {
 	if err := restoreMobileOnBoot(path, bs); err != nil {
 		t.Fatalf("restoreMobileOnBoot: %v", err)
 	}
+	if state, err := mobilebridge.Load(path); err != nil || !state.NoPublicTunnel {
+		t.Fatalf("old pairing implicitly enabled a tunnel: %v", err)
+	}
 	if !lan.started {
 		t.Fatal("expected LAN listener started from persisted enabled state")
 	}

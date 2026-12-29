@@ -9,7 +9,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock("./api-client", () => ({
 	getApiBaseUrl: () => h.base,
-	reportingFetch: (request: Request) => h.fetch(request),
+	daemonFetch: (request: Request) => h.fetch(request),
 }));
 vi.mock("./host-clients", () => ({
 	baseUrlForHost: (hostId: string) => h.hosts.get(hostId),

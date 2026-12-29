@@ -1,12 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
-import { AoError } from "../../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../../packages/shared/ao-error";
 import type { components } from "../../../api/schema";
-import { useCloudCp } from "../../hooks/useCloudCp";
-import { useCloudGitHubAppRepositories } from "../../hooks/useCloudGitHubAppRepositories";
 import { type OrchestratorIdentityView, type OrchestratorTarget, projectReposQueryKey, type ProjectRepo, useProjectRepos, useSetOrchestratorIdentity } from "../../hooks/useProjectBot";
-import { cloudProjectsQueryKey, workspaceQueryKeyForHost } from "../../hooks/useWorkspaceQuery";
-import { sameRepository } from "../../lib/cloud-project-repos";
+import { workspaceQueryKeyForHost } from "../../hooks/useWorkspaceQuery";
 import { clientForSessionHost } from "../../lib/host-clients";
 import { addProjectFolder, type RepoAddFailure, throwRepoFailures } from "../../lib/repo-add";
 import type { WorkspaceSession, WorkspaceSummary } from "../../types/workspace";
@@ -55,7 +52,6 @@ export type BotOps = {
 	 * Orchestrator Cloud (cloudOrgId). The repo screens offer their sources by it.
 	 */
 	repoKind?: "folder" | "github";
-	cloudOrgId?: string;
 	/**
 	 * The self-hosted machine the bot runs on, when not this one: its repos are
 	 * folders there, so they are picked from that machine's folders and checked
@@ -145,26 +141,17 @@ export function projectRepoView(repo: ProjectRepo): BotViewRepo {
 export function useProjectBotOps(workspace: WorkspaceSummary, target: OrchestratorTarget = {}, homeSessionId?: string, hostLabel?: string, { routines: readRoutines = true }: { routines?: boolean } = {}): BotOps {
 	const projectId = workspace.id;
 	const hostId = target.hostId;
-	const cloudOrgId = target.cloudOrgId;
 	const queryClient = useQueryClient();
 	const setBot = useSetOrchestratorIdentity(projectId, target);
 	// The control plane answers a guest's reads of these with a refusal.
 	const readOnly = Boolean(workspace.shared);
 	const repos = useProjectRepos(projectId, target, !readOnly);
-	const { client: cloudClient, userId } = useCloudCp(Boolean(cloudOrgId));
-	const granted = useCloudGitHubAppRepositories(cloudOrgId, Boolean(cloudOrgId) && !readOnly);
 	// Kept per account: the next person to sign in here may not be allowed to read them.
-	const routinesScope = cloudOrgId ? `cloud:${cloudOrgId}:${userId}` : (hostId ?? "local");
+	const routinesScope = (hostId ?? "local");
 	const routinesKey = ["project-routines", routinesScope, projectId];
 	const routines = useQuery({
 		queryKey: routinesKey,
 		queryFn: async (): Promise<ProjectRoutine[]> => {
-			if (cloudOrgId) {
-				const { routines } = await cloudClient.listProjectRoutines(cloudOrgId, projectId);
-				const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
-				// Its schedule is in the zone it was set up in, named when that is not this computer's.
-				return routines.map((r) => ({ ...r, scheduleText: r.timezone === here ? r.scheduleText : `${r.scheduleText} (${r.timezone})` }));
-			}
 			const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/projects/{id}/routines", { params: { path: { id: projectId } } });
 			if (error) throw error;
 			// Routines Orchestrator set up for the objective are how the orchestrator works; the user sees what they bring, not them.
@@ -173,7 +160,7 @@ export function useProjectBotOps(workspace: WorkspaceSummary, target: Orchestrat
 		refetchInterval: PROJECT_ROUTINES_REFRESH_MS,
 		retry: false,
 		// A guest can't read them, and only a V2 orchestrator has any in Cloud.
-		enabled: readRoutines && (!cloudOrgId || (!readOnly && workspace.cloudOrchestratorMode === "v2")),
+		enabled: readRoutines,
 	});
 	// Every routine with a pause still saving: the mutation itself only names the latest.
 	const [pausing, setPausing] = useState<readonly string[]>([]);
@@ -181,10 +168,6 @@ export function useProjectBotOps(workspace: WorkspaceSummary, target: Orchestrat
 	const pauseRoutine = useMutation({
 		mutationKey: pauseKey,
 		mutationFn: async ({ routineId, paused }: { routineId: string; paused: boolean }) => {
-			if (cloudOrgId) {
-				await cloudClient.pauseProjectRoutine(cloudOrgId, projectId, routineId, paused);
-				return;
-			}
 			const { error } = await clientForSessionHost(hostId).POST("/api/v1/projects/{id}/routines/{routineId}/pause", {
 				params: { path: { id: projectId, routineId } },
 				body: { paused },
@@ -217,43 +200,6 @@ export function useProjectBotOps(workspace: WorkspaceSummary, target: Orchestrat
 			// Every new repo is tried, so one that fails leaves the others in. Nothing is removed unless they all joined.
 			const failures: RepoAddFailure[] = [];
 			let tried = 0;
-			if (cloudOrgId) {
-				const current = repos.data ?? [];
-				const sourceOf = (repo: ProjectRepo) => repo.sourcePath || repo.repo;
-				try {
-					// Added first, then removed: a repo that replaces the main one
-					// joins before the main one leaves, so the project is never empty
-					// on the way.
-					let grants = granted.data ?? (await granted.refetch()).data ?? [];
-					for (const url of paths) {
-						if (current.some((repo) => sameRepository(sourceOf(repo), url))) continue;
-						tried += 1;
-						try {
-							let grant = grants.find((repo) => sameRepository(repo.htmlUrl, url));
-							if (!grant) {
-								// A repository made a moment ago (an uploaded folder) is not in the list this render holds: read it again.
-								grants = (await granted.refetch()).data ?? [];
-								grant = grants.find((repo) => sameRepository(repo.htmlUrl, url));
-							}
-							if (!grant) throw new AoError("CLOUD_REPO_NOT_GRANTED", `Orchestrator can't see ${url} on GitHub. Give the Orchestrator GitHub App access to it, then add it again.`);
-							await cloudClient.addProjectRepository(cloudOrgId, projectId, grant.githubRepositoryId);
-						} catch (error) {
-							failures.push({ repo: url, error });
-						}
-					}
-					throwRepoFailures(failures, tried);
-					for (const repo of current) {
-						if (paths.some((url) => sameRepository(sourceOf(repo), url))) continue;
-						await cloudClient.removeProjectRepository(cloudOrgId, projectId, repo.name);
-					}
-				} finally {
-					await Promise.all([
-						queryClient.invalidateQueries({ queryKey: cloudProjectsQueryKey }),
-						queryClient.invalidateQueries({ queryKey: projectReposQueryKey(projectId, target) }),
-					]);
-				}
-				return;
-			}
 			const client = clientForSessionHost(hostId);
 			const current = repos.data ?? [];
 			// Repos the daemon matched to a wanted folder under another spelling of its path: they stay.
@@ -292,7 +238,7 @@ export function useProjectBotOps(workspace: WorkspaceSummary, target: Orchestrat
 		return {
 			...(readOnly ? { readOnly } : {}),
 			saveRepos: (paths: string[]) => save.mutateAsync(paths),
-			...(cloudOrgId ? { repoKind: "github" as const, cloudOrgId } : {}),
+			...({}),
 			...(hostId ? { host: { id: hostId, label: hostLabel || hostId } } : {}),
 			savingRepos: save.isPending,
 			reposError: save.error,
@@ -310,5 +256,5 @@ export function useProjectBotOps(workspace: WorkspaceSummary, target: Orchestrat
 				pausing,
 			},
 		};
-	}, [cloudOrgId, homeSessionId, hostId, hostLabel, pauseRoutine, pausing, readOnly, routines.data, routines.isError, save, setBot, workspace.sessions]);
+	}, [ homeSessionId, hostId, hostLabel, pauseRoutine, pausing, readOnly, routines.data, routines.isError, save, setBot, workspace.sessions]);
 }

@@ -209,7 +209,7 @@ export function FileContentPane({
 		return subscribeWorkspaceFileChanges(sessionId, queryClient, hostId);
 	}, [path, source.kind, commitSha, sessionId, queryClient, hostId]);
 	const mediaArtifact = source.kind === "artifact" && Boolean(fileMediaKind(path ?? ""));
-	const followsArtifactEvents = mediaArtifact && !source.cloud && !hostId;
+	const followsArtifactEvents = mediaArtifact && !hostId;
 	useEffect(() => {
 		if (!followsArtifactEvents || !active) return;
 		return subscribeArtifactFileChanges(sessionId, queryClient);

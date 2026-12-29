@@ -148,15 +148,6 @@ describe("composer tab", () => {
 		expect(container).toBeEmptyDOMElement();
 	});
 
-	it("renders nothing for unsupported readings or sessions", () => {
-		queryMock.mockReturnValue({ data: readingOf(reading.tasks, "unavailable") });
-		const { container, rerender } = render(<SessionBackgroundTasks session={session} />);
-		expect(container).toBeEmptyDOMElement();
-		queryMock.mockReturnValue({ data: reading });
-		rerender(<SessionBackgroundTasks session={{ ...session, cloud: { orgId: "org" } as WorkspaceSession["cloud"] }} />);
-		expect(container).toBeEmptyDOMElement();
-	});
-
 	it("reads a remote chat's tasks from its own host", () => {
 		render(<SessionBackgroundTasks session={session} hostId="another-host" />);
 		expect(queryMock).toHaveBeenLastCalledWith(session.id, true, false, "another-host");

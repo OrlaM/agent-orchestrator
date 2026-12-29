@@ -189,7 +189,6 @@ var schemaNames = map[string]string{ //nolint:gosec // Public OpenAPI type names
 	"ControllersBackgroundTasksResponse":                   "BackgroundTasksResponse",
 	"ControllersBackgroundTaskOutputResponse":              "BackgroundTaskOutputResponse",
 	"ControllersListBackgroundTasksResponse":               "ListBackgroundTasksResponse",
-	"ControllersTelemetryIdentityResponse":                 "TelemetryIdentityResponse",
 	"ControllersAgentAccountIDParam":                       "AgentAccountIDParam",
 	"ControllersAgentLoginActionRequest":                   "AgentLoginActionRequest",
 	"ControllersAgentAccountLoginIDParam":                  "AgentAccountLoginIDParam",
@@ -231,26 +230,12 @@ var schemaNames = map[string]string{ //nolint:gosec // Public OpenAPI type names
 	"ControllersSettingsResponse":                          "SettingsResponse",
 	"ControllersDesktopWorkspaceLocationResponse":          "DesktopWorkspaceLocationResponse",
 	"ControllersDesktopArtifactLocationResponse":           "DesktopArtifactLocationResponse",
-	"ControllersCloudSuggestionSignals":                    "CloudSuggestionSignals",
-	"ControllersCloudSuggestionConfig":                     "CloudSuggestionConfig",
-	"ControllersCloudSuggestionSessionState":               "CloudSuggestionSessionState",
-	"ControllersCloudSuggestionStateRequest":               "CloudSuggestionStateRequest",
-	"ControllersCloudSuggestionRequest":                    "CloudSuggestionRequest",
-	"ControllersCloudSuggestionRequestView":                "CloudSuggestionRequestView",
-	"ControllersCloudSuggestionSubmitResponse":             "CloudSuggestionSubmitResponse",
-	"ControllersCloudAdviceResponse":                       "CloudAdviceResponse",
-	"ControllersCloudSuggestionRequestsResponse":           "CloudSuggestionRequestsResponse",
-	"ControllersCloudSuggestionOutcomeRequest":             "CloudSuggestionOutcomeRequest",
 	"ControllersUpdateSessionInterfaceRequest":             "UpdateSessionInterfaceRequest",
 	"ControllersUpdateChatHibernationRequest":              "UpdateChatHibernationRequest",
 	"ControllersUpdateVersionRefreshRequest":               "UpdateVersionRefreshRequest",
 	"ControllersUpdateComputerUseRequest":                  "UpdateComputerUseRequest",
 	"ControllersUpdateCommitAttributionRequest":            "UpdateCommitAttributionRequest",
 	"ControllersUpdateSkillSharingRequest":                 "UpdateSkillSharingRequest",
-	"ControllersLocalSkillResponse":                        "LocalSkillResponse",
-	"ControllersLocalSkillsResponse":                       "LocalSkillsResponse",
-	"ControllersPackSkillRequest":                          "PackSkillRequest",
-	"ControllersUnreadableLocalSkill":                      "UnreadableLocalSkill",
 	"ControllersUpdateCanvasRequest":                       "UpdateCanvasRequest",
 	"ControllersUpdateNotificationsRevampRequest":          "UpdateNotificationsRevampRequest",
 	"ControllersUpdateOrchestratorNotificationsRequest":    "UpdateOrchestratorNotificationsRequest",
@@ -543,15 +528,6 @@ var schemaNames = map[string]string{ //nolint:gosec // Public OpenAPI type names
 	"ControllersArtifactSnapshotPartHashesResponse":       "ArtifactSnapshotPartHashesResponse",
 	"ControllersArtifactSnapshotPresignedPart":            "ArtifactSnapshotPresignedPart",
 	"ControllersUploadArtifactSnapshotRequest":            "UploadArtifactSnapshotRequest",
-	"ControllersShareLinkRecord":                          "ShareLinkRecord",
-	"ControllersShareLinksResponse":                       "ShareLinksResponse",
-	"ControllersSetShareLinkRequest":                      "SetShareLinkRequest",
-	"ControllersShareLinkAccessRequest":                   "ShareLinkAccessRequest",
-	"ControllersAdoptShareLinkRequest":                    "AdoptShareLinkRequest",
-	"ControllersShareLinkState":                           "ShareLinkState",
-	"ControllersSyncShareLinksRequest":                    "SyncShareLinksRequest",
-	"ControllersRecordSnapshotShareRequest":               "RecordSnapshotShareRequest",
-	"ControllersShareLinkIDParam":                         "ShareLinkIDParam",
 	"ControllersRegisterArtifactsResponse":                "RegisterArtifactsResponse",
 	"ControllersPRFileQuery":                              "PRFileQuery",
 	"ControllersPRFileRevisionQuery":                      "PRFileRevisionQuery",
@@ -1159,7 +1135,6 @@ func operations() []operation {
 	ops = append(ops, browserOperations()...)
 	ops = append(ops, deviceOperations()...)
 	ops = append(ops, paneOperations()...)
-	ops = append(ops, cloudSuggestionOperations()...)
 	ops = append(ops, shellTerminalOperations()...)
 	ops = append(ops, repoSetupOperations()...)
 	ops = append(ops, connectorOperations()...)
@@ -1170,7 +1145,6 @@ func operations() []operation {
 	ops = append(ops, identityOperations()...)
 	ops = append(ops, endpointsOperations()...)
 	ops = append(ops, hostUpdateOperations()...)
-	ops = append(ops, telemetryIdentityOperations()...)
 	ops = append(ops, linkPreviewOperations()...)
 	ops = append(ops, prPreviewOperations()...)
 	ops = append(ops, sessionSearchOperations()...)
@@ -1337,21 +1311,6 @@ func hostUpdateOperations() []operation {
 			resps: []respUnit{
 				{http.StatusOK, controllers.RemoteHostUpdateCheckResponse{}},
 				{http.StatusConflict, envelope.APIError{}},
-				{http.StatusNotImplemented, envelope.APIError{}},
-			},
-		},
-	}
-}
-
-// telemetryIdentityOperations declares the phone's telemetry identity sync.
-// Authenticated and outside /api/v1/mobile for the same reason as endpoints.
-func telemetryIdentityOperations() []operation {
-	return []operation{
-		{
-			method: http.MethodGet, path: "/api/v1/telemetry/identity", id: "getTelemetryIdentity", tag: "identity",
-			summary: "Report the desktop telemetry identity and opt-out so a paired phone can adopt it",
-			resps: []respUnit{
-				{http.StatusOK, controllers.TelemetryIdentityResponse{}},
 				{http.StatusNotImplemented, envelope.APIError{}},
 			},
 		},
@@ -1788,65 +1747,6 @@ func paneOperations() []operation {
 	}
 }
 
-// cloudSuggestionOperations serve `ao cloud advise` and `ao cloud suggest`
-// to agents and the matching state and request routes to the desktop app.
-// They sit under /api/v1/desktop, which the mobile LAN listener never serves.
-func cloudSuggestionOperations() []operation {
-	agentErrors := []respUnit{
-		{http.StatusBadRequest, envelope.APIError{}},
-		{http.StatusForbidden, envelope.APIError{}},
-		{http.StatusNotFound, envelope.APIError{}},
-		{http.StatusConflict, envelope.APIError{}},
-		{http.StatusInternalServerError, envelope.APIError{}},
-		{http.StatusNotImplemented, envelope.APIError{}},
-	}
-	return []operation{
-		{
-			method: http.MethodGet, path: "/api/v1/desktop/cloud-suggestions/sessions/{sessionId}/advice", id: "getCloudSuggestionAdvice", tag: "sessions",
-			summary:    "Whether moving this session's work to Orchestrator Cloud would help, from the desktop app's latest view of this computer",
-			pathParams: []any{controllers.SessionIDParam{}, controllers.CloudAdviceQuery{}, controllers.BrowserCapabilityHeader{}},
-			resps:      append([]respUnit{{http.StatusOK, controllers.CloudAdviceResponse{}}}, agentErrors...),
-		},
-		{
-			method: http.MethodPost, path: "/api/v1/desktop/cloud-suggestions/sessions/{sessionId}/requests", id: "requestCloudSuggestion", tag: "sessions",
-			summary:    "Ask the desktop app to suggest Orchestrator Cloud; it still applies every gate and cap",
-			pathParams: []any{controllers.SessionIDParam{}, controllers.BrowserCapabilityHeader{}},
-			reqBody:    controllers.CloudSuggestionRequest{},
-			resps:      append([]respUnit{{http.StatusAccepted, controllers.CloudSuggestionSubmitResponse{}}}, agentErrors...),
-		},
-		{
-			method: http.MethodPut, path: "/api/v1/desktop/cloud-suggestions/state", id: "reportCloudSuggestionState", tag: "sessions",
-			summary: "Report the desktop app's view of this computer and its suggestion verdicts",
-			reqBody: controllers.CloudSuggestionStateRequest{},
-			resps: []respUnit{
-				{http.StatusNoContent, nil},
-				{http.StatusBadRequest, envelope.APIError{}},
-				{http.StatusNotImplemented, envelope.APIError{}},
-			},
-		},
-		{
-			method: http.MethodGet, path: "/api/v1/desktop/cloud-suggestions/requests", id: "listCloudSuggestionRequests", tag: "sessions",
-			summary: "List the cloud suggestion requests waiting for the desktop app",
-			resps: []respUnit{
-				{http.StatusOK, controllers.CloudSuggestionRequestsResponse{}},
-				{http.StatusNotImplemented, envelope.APIError{}},
-			},
-		},
-		{
-			method: http.MethodPost, path: "/api/v1/desktop/cloud-suggestions/requests/{requestId}/outcome", id: "resolveCloudSuggestionRequest", tag: "sessions",
-			summary:    "Record what became of a cloud suggestion request",
-			pathParams: []any{controllers.CloudSuggestionRequestIDParam{}},
-			reqBody:    controllers.CloudSuggestionOutcomeRequest{},
-			resps: []respUnit{
-				{http.StatusOK, controllers.CloudSuggestionRequestView{}},
-				{http.StatusBadRequest, envelope.APIError{}},
-				{http.StatusNotFound, envelope.APIError{}},
-				{http.StatusNotImplemented, envelope.APIError{}},
-			},
-		},
-	}
-}
-
 func deviceOperations() []operation {
 	sessionErrors := []respUnit{
 		{http.StatusBadRequest, envelope.APIError{}},
@@ -2083,17 +1983,6 @@ func usageOperations() []operation {
 			},
 		},
 		{
-			method: http.MethodPost, path: "/api/v1/usage/report/cloud", id: "getUsageCloudReport", tag: "usage",
-			summary: "Price and bucket Cloud usage read from the control plane like local usage, for the usage page",
-			reqBody: controllers.UsageCloudReportRequest{},
-			resps: []respUnit{
-				{http.StatusOK, controllers.UsageReportResponse{}},
-				{http.StatusBadRequest, envelope.APIError{}},
-				{http.StatusInternalServerError, envelope.APIError{}},
-				{http.StatusNotImplemented, envelope.APIError{}},
-			},
-		},
-		{
 			method: http.MethodPut, path: "/api/v1/usage/limit-history", id: "setUsageLimitHistory", tag: "usage",
 			summary: "Turn keeping limit readings, and reading limits in the background, on or off",
 			reqBody: controllers.UsageLimitHistoryRequest{},
@@ -2280,41 +2169,6 @@ func shellTerminalOperations() []operation {
 				{http.StatusInternalServerError, envelope.APIError{}},
 				{http.StatusNotImplemented, envelope.APIError{}},
 			},
-		},
-		{
-			method: http.MethodGet, path: "/api/v1/settings/cloud-skills/local", id: "listLocalSkills", tag: "settings",
-			summary: "List the user's own skills on this computer as AO Cloud would store them, and this computer's id",
-			resps: []respUnit{
-				{http.StatusOK, controllers.LocalSkillsResponse{}},
-				{http.StatusInternalServerError, envelope.APIError{}},
-				{http.StatusNotImplemented, envelope.APIError{}},
-			},
-		},
-		{
-			method: http.MethodGet, path: "/api/v1/settings/cloud-skills/local/{folder}/bundle", id: "getLocalSkillBundle", tag: "settings",
-			summary:    "Pack one of the user's own skills as a gzipped tar for AO Cloud, leaving out files that look like secrets",
-			pathParams: []any{controllers.LocalSkillFolderParam{}},
-			resps: []respUnit{
-				{http.StatusOK, ""},
-				{http.StatusNotFound, envelope.APIError{}},
-				{http.StatusUnprocessableEntity, envelope.APIError{}},
-				{http.StatusInternalServerError, envelope.APIError{}},
-				{http.StatusNotImplemented, envelope.APIError{}},
-			},
-			contentTypes: map[int]string{http.StatusOK: "application/gzip"},
-		},
-		{
-			method: http.MethodPost, path: "/api/v1/settings/cloud-skills/pack", id: "packChosenSkill", tag: "settings",
-			summary: "Pack a skill folder or .zip the person picked as a gzipped tar for AO Cloud, with the same rules as their own skills",
-			reqBody: controllers.PackSkillRequest{},
-			resps: []respUnit{
-				{http.StatusOK, ""},
-				{http.StatusBadRequest, envelope.APIError{}},
-				{http.StatusUnprocessableEntity, envelope.APIError{}},
-				{http.StatusInternalServerError, envelope.APIError{}},
-				{http.StatusNotImplemented, envelope.APIError{}},
-			},
-			contentTypes: map[int]string{http.StatusOK: "application/gzip"},
 		},
 		{
 			method: http.MethodPatch, path: "/api/v1/settings/notifications-revamp", id: "updateNotificationsRevamp", tag: "settings",
@@ -3902,14 +3756,6 @@ func agentOperations() []operation {
 func mobileOperations() []operation {
 	return []operation{
 		{
-			method: http.MethodPost, path: "/api/v1/remote-host/account-token", id: "issueRemoteHostAccountToken", tag: "mobile",
-			summary: "Issue a host-scoped account credential using the pairing password or a device token",
-			resps: []respUnit{
-				{http.StatusOK, controllers.RemoteHostAccountTokenResponse{}},
-				{http.StatusForbidden, envelope.APIError{}},
-			},
-		},
-		{
 			method: http.MethodPost, path: "/api/v1/remote-host/devices", id: "pairRemoteHostDevice", tag: "mobile",
 			summary:         "Exchange a one-time pairing code, or the pairing password, for this device's own token",
 			reqBody:         controllers.PairDeviceRequest{},
@@ -5244,53 +5090,6 @@ func sessionOperations() []operation {
 				{http.StatusConflict, envelope.APIError{}},
 				{http.StatusNotImplemented, envelope.APIError{}},
 			},
-		},
-		{
-			method: http.MethodPost, path: "/api/v1/sessions/{sessionId}/artifact-snapshots/{snapshotId}/share-record", id: "recordArtifactSnapshotShare", tag: "sessions",
-			summary:    "Record that a snapshot was published as a share link, as the desktop records its own publish",
-			pathParams: []any{controllers.SessionIDParam{}, controllers.ArtifactSnapshotParam{}},
-			reqBody:    controllers.RecordSnapshotShareRequest{},
-			resps: []respUnit{
-				{http.StatusNoContent, nil},
-				{http.StatusBadRequest, envelope.APIError{}},
-				{http.StatusNotFound, envelope.APIError{}},
-				{http.StatusNotImplemented, envelope.APIError{}},
-			},
-		},
-		{
-			method: http.MethodGet, path: "/api/v1/share-links", id: "listShareLinkRecords", tag: "sessions",
-			summary: "List which share link each artifact file was published to",
-			resps:   []respUnit{{http.StatusOK, controllers.ShareLinksResponse{}}, {http.StatusNotImplemented, envelope.APIError{}}},
-		},
-		{
-			method: http.MethodPut, path: "/api/v1/share-links", id: "setShareLinkRecord", tag: "sessions",
-			summary: "Record the share link one artifact file was published to",
-			reqBody: controllers.SetShareLinkRequest{},
-			resps:   []respUnit{{http.StatusNoContent, nil}, {http.StatusBadRequest, envelope.APIError{}}, {http.StatusNotImplemented, envelope.APIError{}}},
-		},
-		{
-			method: http.MethodPost, path: "/api/v1/share-links/access", id: "setShareLinkRecordAccess", tag: "sessions",
-			summary: "Record who a share link opens for now",
-			reqBody: controllers.ShareLinkAccessRequest{},
-			resps:   []respUnit{{http.StatusNoContent, nil}, {http.StatusBadRequest, envelope.APIError{}}, {http.StatusNotImplemented, envelope.APIError{}}},
-		},
-		{
-			method: http.MethodPost, path: "/api/v1/share-links/adopt", id: "adoptShareLinkRecord", tag: "sessions",
-			summary: "Move a file's share link record to another key, unless that key has one",
-			reqBody: controllers.AdoptShareLinkRequest{},
-			resps:   []respUnit{{http.StatusNoContent, nil}, {http.StatusBadRequest, envelope.APIError{}}, {http.StatusNotImplemented, envelope.APIError{}}},
-		},
-		{
-			method: http.MethodPost, path: "/api/v1/share-links/sync", id: "syncShareLinkRecords", tag: "sessions",
-			summary: "Bring share link records up to date with the person's list of links",
-			reqBody: controllers.SyncShareLinksRequest{},
-			resps:   []respUnit{{http.StatusNoContent, nil}, {http.StatusBadRequest, envelope.APIError{}}, {http.StatusNotImplemented, envelope.APIError{}}},
-		},
-		{
-			method: http.MethodDelete, path: "/api/v1/share-links/{shareId}", id: "forgetShareLinkRecords", tag: "sessions",
-			summary:    "Drop every record of a share link after it is unpublished",
-			pathParams: []any{controllers.ShareLinkIDParam{}},
-			resps:      []respUnit{{http.StatusNoContent, nil}, {http.StatusBadRequest, envelope.APIError{}}, {http.StatusNotImplemented, envelope.APIError{}}},
 		},
 		{
 			method: http.MethodPost, path: "/api/v1/sessions/{sessionId}/artifact-registrations", id: "registerSessionArtifacts", tag: "sessions",

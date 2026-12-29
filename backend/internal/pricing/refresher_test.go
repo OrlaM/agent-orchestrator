@@ -400,3 +400,31 @@ func assertActivationVersions(t *testing.T, got []ProviderActivation, want map[s
 		}
 	}
 }
+
+func TestRefresherWithoutTransportActivatesLocalCatalogAndFinishes(t *testing.T) {
+	cache := NewCache(t.TempDir())
+	fixture := testCandidate(t, testBaseModels("0.1"))
+	catalog, err := ParseCatalog(fixture.manifest, fixture.providers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.Install(t.Context(), catalog); err != nil {
+		t.Fatal(err)
+	}
+	var activated, ready bool
+	r, err := NewRefresher(RefreshConfig{
+		Cache: cache, Manager: NewManager(nil),
+		OnActivate:          func(_ context.Context, a []ProviderActivation) { activated = len(a) > 0 },
+		AfterInitialAttempt: func(context.Context) { ready = activated },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	r.Wait()
+	if !ready {
+		t.Fatal("local pricing callbacks missing or out of order")
+	}
+}

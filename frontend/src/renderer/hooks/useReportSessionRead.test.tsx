@@ -77,15 +77,6 @@ describe("useReportSessionRead", () => {
 		expect(localPost).toHaveBeenCalledTimes(2);
 	});
 
-	it("leaves read, reply-less and Cloud sessions alone", async () => {
-		renderHook(() => useReportSessionRead(unread({ unread: false })));
-		renderHook(() => useReportSessionRead(unread({ replyAt: undefined })));
-		renderHook(() => useReportSessionRead(unread({ cloud: { orgId: "org" } as WorkspaceSession["cloud"] })));
-		renderHook(() => useReportSessionRead(undefined));
-		await settle();
-		expect(localPost).not.toHaveBeenCalled();
-	});
-
 	it("waits until the person is at this desktop", async () => {
 		bridge.attended = false;
 		renderHook(() => useReportSessionRead(unread()));

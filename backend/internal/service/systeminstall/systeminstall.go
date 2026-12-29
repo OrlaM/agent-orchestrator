@@ -25,7 +25,6 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
-	"github.com/aoagents/agent-orchestrator/backend/internal/observe/sentryobs"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -492,9 +491,6 @@ type Service struct {
 	// idleCoordinator stops and resumes a harness's sessions around such a run.
 	idleCoordinator IdleUpdateCoordinator
 	// telemetry receives update and version-move events; nil drops them.
-	telemetry ports.EventSink
-	// updateLevels remembers the level each running update was started under.
-	updateLevels map[Target]UpdateWhileRunning
 	// updateObserver marks sessions an update left on the replaced release.
 	updateObserver HarnessUpdateObserver
 	// deferredCleanups are Homebrew formulas whose old keg is kept until the
@@ -920,30 +916,12 @@ func (s *Service) StartAgentOperation(ctx context.Context, target Target, method
 		// Sessions are checked once the plan is final: whether an update may run
 		// alongside them depends on the method that owns the installed copy.
 		withSessions, err := s.gateRunningSessions(ctx, target, operation, plan)
-		var active *HarnessActiveError
-		switch {
-		case errors.Is(err, errUpdateWhenIdle) && !plan.Unsupported:
-			s.emitHarnessUpdate(target, UpdateWhileRunningIdle, "waiting", 0)
-			// Wait for idle sessions without holding the harness meanwhile.
+		if errors.Is(err, errUpdateWhenIdle) && !plan.Unsupported {
 			return s.startIdleUpdate(ctx, plan, baseline)
-		case errors.As(err, &active):
-			result := "refused_sessions"
-			if active.Starting {
-				result = "refused_starting"
-			}
-			s.emitHarnessUpdate(target, active.Level, result, active.Count())
 		}
 		if err != nil {
 			return Job{}, err
 		}
-		// effectiveUpdateLevel takes s.mu itself, so it runs before the lock.
-		level := s.effectiveUpdateLevel(plan.UpdateWhileRunning)
-		s.mu.Lock()
-		if s.updateLevels == nil {
-			s.updateLevels = make(map[Target]UpdateWhileRunning)
-		}
-		s.updateLevels[target] = level
-		s.mu.Unlock()
 		plan.keepPreviousRelease = withSessions
 	}
 
@@ -1592,7 +1570,6 @@ func (s *Service) runAgentOperation(parent context.Context, plan Plan, operation
 	if err := s.transitionAgentJob(job, StatusVerifying, out.String(), "", ""); err != nil {
 		// AO's own state write failed; network and user-environment install
 		// failures are expected and are not reported.
-		sentryobs.CaptureBackground(parent, err, "systeminstall", "agent_install", map[string]string{"agent": string(job.Target), "reason": "persist"})
 		s.finishAgentJob(job, StatusFailed, "", fmt.Sprintf("persist verifying state: %v", err), "")
 		return
 	}
@@ -1678,13 +1655,8 @@ func lastOutputLine(output string) string {
 // the update command's last line: self-updaters can exit 0 without replacing
 // the binary ("already up to date", "update manually", "restart to finish"),
 // and a failed update quotes it so the user sees which.
-// errVerifierMissing reports a wiring bug: an agent install ran without the
-// adapter-backed verifier.
-var errVerifierMissing = errors.New("systeminstall: adapter-backed install verifier is not configured")
-
 func (s *Service) runAgentVerification(ctx context.Context, job *Job, baseline *installedBaseline, updaterReport string) {
 	if s.verifier == nil {
-		sentryobs.CaptureBackground(ctx, errVerifierMissing, "systeminstall", "agent_install", map[string]string{"agent": string(job.Target), "reason": "verify"})
 		s.finishAgentJob(job, StatusFailed, "", "adapter-backed install verifier is not configured", "")
 		return
 	}
@@ -1747,8 +1719,6 @@ func (s *Service) finishAgentJob(job *Job, status Status, output, errorMessage, 
 	}
 	job.FinishedAt = &now
 	job.UpdatedAt = &now
-	level, wasUpdate := s.updateLevels[job.Target]
-	delete(s.updateLevels, job.Target)
 	delete(s.updateAdvisories, job.Target)
 	delete(s.updateAdvisoryCalls, job.Target)
 	// The next advisory re-derives the owner of whatever binary now runs.
@@ -1764,9 +1734,6 @@ func (s *Service) finishAgentJob(job *Job, status Status, output, errorMessage, 
 		job.FailureCause = FailureOther
 		s.mu.Unlock()
 		return
-	}
-	if wasUpdate {
-		s.emitHarnessUpdate(target, level, string(status), 0)
 	}
 	if status == StatusSucceeded && callback != nil {
 		callback(target)

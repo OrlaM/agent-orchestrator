@@ -41,7 +41,6 @@ agent-orchestrator/
     mobile/             # React Native (Expo) mobile companion app
     product-ui/         # Presentation components, compiled by the desktop app
     shared/             # TypeScript shared by desktop and mobile
-    cloud-client/       # Typed client for contracts/cloud
     ao*/                # Legacy npm CLI packages (frozen)
   scripts/              # Installers and CI helpers
   docs/                 # Architecture, ADRs, CLI docs, status
@@ -260,7 +259,7 @@ npm run frontend:typecheck
 The Expo app lives in `packages/mobile/`. Its
 [README](../packages/mobile/README.md) covers prerequisites, turning on Connect
 Mobile on the desktop, building the dev client for a device or simulator,
-pairing, over-the-air updates, and store releases.
+pairing and local builds.
 
 ## Running end-to-end
 

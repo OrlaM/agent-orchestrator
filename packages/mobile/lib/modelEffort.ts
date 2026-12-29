@@ -62,11 +62,11 @@ export function spawnEffortChoices(model: { efforts?: readonly string[]; default
  * Cloud's catalog names as a model's default the level the worker that
  * reported it last ran at, not the level a new worker starts at.
  */
-export function spawnEffortToSend(choices: readonly EffortChoice[], picked: string | undefined, model: { efforts?: readonly string[]; defaultEffort?: string } | undefined, standIn: boolean, cloud = false): string | undefined {
+export function spawnEffortToSend(choices: readonly EffortChoice[], picked: string | undefined, model: { efforts?: readonly string[]; defaultEffort?: string } | undefined, standIn: boolean): string | undefined {
 	const shown = choices.find((choice) => choice.selected)?.value;
 	if (!shown) return undefined;
 	if (shown === picked) return shown;
-	return !standIn && (cloud || shown !== model?.defaultEffort) ? shown : undefined;
+	return !standIn && (shown !== model?.defaultEffort) ? shown : undefined;
 }
 
 /**

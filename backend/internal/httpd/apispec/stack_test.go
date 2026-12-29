@@ -1,10 +1,10 @@
 package apispec
 
 import (
+	stderrors "errors"
+	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/getsentry/sentry-go"
 )
 
 // TestConvertedErrorCarriesCreationStack checks a production error built in
@@ -14,11 +14,12 @@ func TestConvertedErrorCarriesCreationStack(t *testing.T) {
 		_, err := New([]byte("null"))
 		return err
 	}()
-	st := sentry.ExtractStacktrace(err)
-	if st == nil || len(st.Frames) == 0 {
+	var st interface{ StackTrace() []uintptr }
+	if !stderrors.As(err, &st) || len(st.StackTrace()) == 0 {
 		t.Fatalf("error %v has no creation stack", err)
 	}
-	if got := st.Frames[len(st.Frames)-1].Function; !strings.HasSuffix(got, "New") {
+	frame, _ := runtime.CallersFrames(st.StackTrace()).Next()
+	if got := frame.Function; !strings.HasSuffix(got, "New") {
 		t.Fatalf("innermost frame = %q, want New", got)
 	}
 }

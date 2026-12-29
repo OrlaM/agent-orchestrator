@@ -3,20 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, View } from "react-native";
 import type { DashboardSession } from "../lib/api";
 import { clientMessageId } from "../lib/chat/useConversation";
-import { sessionAttachmentLimit } from "../lib/cloud/attachments";
-import { cloudUploadDeps } from "../lib/cloud/attachmentFiles";
-import { useCloud } from "../lib/cloud/CloudProvider";
-import { isCloudHost } from "../lib/cloud/mapping";
 import { hostedProjectKey, hostedProjectSections, hostedRowKey, sessionHostId } from "../lib/hostedRows";
 import { carryShare, forgetSharedFiles, handOnShare, takeCarriedShare, takeIncomingShare, type IncomingShare } from "../lib/incomingShare";
-import { cloudLastReply, sendCloudShare } from "../lib/share/sendCloudShare";
 import { sendShare, type ShareSendMemo } from "../lib/share/sendShare";
 import { ShareSheet, shareContextLoader, targetProjectId, targetSessionId, type ShareTarget } from "../lib/share/ShareSheet";
 import { shareableOrchestrator, shareableWorker, shareTail } from "../lib/share/shareTargets";
 import { newTaskPageOpen, onShareWaiting, takeSharesHere } from "../lib/shareLink";
 import type { PickedSpawnAttachment } from "../lib/spawn-attachments";
 import { useApp } from "../lib/store";
-import { AoError } from "../../shared/telemetry/ao-error";
+import { AoError } from "../../shared/ao-error";
 
 // One reopened sheet at a time, however many late reads ask for it.
 let reopening = false;
@@ -28,12 +23,8 @@ let reopening = false;
 export default function ShareScreen() {
 	const router = useRouter();
 	const navigation = useNavigation();
-	const { hostStates, allSessions, allProjects, configForHost, paired, cloud: appCloud } = useApp();
-	const cloud = useCloud();
-	// Signed in, Cloud's sessions are somewhere to share into even with no machine paired.
-	const cloudOrg = cloud.status === "ready" ? cloud.org : null;
-	const cloudKnown = cloud.status !== "loading" && cloud.status !== "connecting";
-	const canShareInto = paired === true || Boolean(cloudOrg);
+	const { hostStates, allSessions, allProjects, configForHost, paired } = useApp();
+	const canShareInto = paired === true;
 	const [share, setShare] = useState<IncomingShare | null>(null);
 	const shareRef = useRef<IncomingShare | null>(null);
 	const [tried, setTried] = useState(false);
@@ -108,25 +99,17 @@ export default function ShareScreen() {
 		() => allSessions.filter((session): session is typeof session & { hostId: string } => shareableWorker(session)),
 		[allSessions],
 	);
-	// Cloud's orchestrators sit in the strip beside each machine's, once signed in.
-	const cloudEnvironment = cloudOrg ? appCloud : null;
 	const orchestrators = useMemo(() => {
-		const hosts = cloudEnvironment ? [...hostStates, cloudEnvironment] : hostStates;
+		const hosts = hostStates;
 		return hosts.length ? hostedProjectSections(hosts).flatMap((section) => section.data).filter(shareableOrchestrator) : [];
-	}, [cloudEnvironment, hostStates]);
+	}, [ hostStates]);
 	const projectNames = useMemo(() => new Map(allProjects.map((project) => [hostedProjectKey(project), project.name])), [allProjects]);
 	const projectNameFor = useCallback((session: DashboardSession) => {
 		const hostId = sessionHostId(session);
 		return session.projectId ? projectNames.get(hostId ? hostedRowKey(hostId, session.projectId) : session.projectId) ?? session.projectId : "Standalone";
 	}, [projectNames]);
-	const reachable = useCallback((hostId: string) => isCloudHost(hostId) ? Boolean(cloudOrg) : Boolean(configForHost(hostId)), [cloudOrg, configForHost]);
-	const cloudClient = cloud.client;
-	const cloudSessions = cloud.sessions;
-	const readCloudReply = useCallback(async (sessionId: string) => {
-		const session = cloudSessions.find((item) => item.id === sessionId);
-		return cloudOrg && session ? cloudLastReply(cloudClient, cloudOrg.id, session) : "";
-	}, [cloudClient, cloudOrg, cloudSessions]);
-	const loadContext = useMemo(() => shareContextLoader(configForHost, readCloudReply), [configForHost, readCloudReply]);
+	const reachable = useCallback((hostId: string) => Boolean(configForHost(hostId)), [ configForHost]);
+	const loadContext = useMemo(() => shareContextLoader(configForHost), [configForHost]);
 
 	const openNewTask = useCallback(() => {
 		// A New task page already open takes it, and the sheet returns to it, past
@@ -157,12 +140,6 @@ export default function ShareScreen() {
 		if (reading.current === 0) go();
 		else readsSettled.current.push(go);
 	}, [openNewTask]);
-
-	// With no machine paired and no Cloud to share into there is only New task.
-	// On a cold start both are still being read, so this waits until they are known.
-	useEffect(() => {
-		if (share && paired === false && cloudKnown && !cloudOrg) toNewTask(share);
-	}, [share, paired, cloudKnown, cloudOrg, toNewTask]);
 	// Opened with nothing to share (the share was already taken): nothing to show.
 	useEffect(() => {
 		if (tried && !share) leave();
@@ -175,18 +152,12 @@ export default function ShareScreen() {
 		const draft = JSON.stringify([target.hostId, sessionId, text, files.map((file) => [file.name, file.bytes, file.previewUri ?? ""])]);
 		if (pending.current?.draft !== draft) pending.current = { draft, id: clientMessageId(), memo: {}, takesImages: takesImagesNow };
 		const { id, memo, takesImages } = pending.current;
-		if (isCloudHost(target.hostId)) {
-			if (!cloudOrg) throw new AoError("SHARE_CLOUD_SIGNED_OUT", "Sign in to Orchestrator Cloud again to share into this session.");
-			const maxBytes = sessionAttachmentLimit({ shared: false, orgId: cloudOrg.id, activeOrg: cloudOrg, organizations: cloud.me?.organizations });
-			await sendCloudShare(cloudClient, { orgId: cloudOrg.id, sessionId, text, files, maxBytes, clientMessageId: id }, cloudUploadDeps, memo);
-		} else {
-			const cfg = configForHost(target.hostId);
-			if (!cfg) throw new AoError("SHARE_HOST_UNREACHABLE", `Couldn't reach ${target.kind === "worker" ? "this worker's" : "this orchestrator's"} machine.`);
-			await sendShare(cfg, { sessionId, text, files, takesImages, clientMessageId: id }, memo);
-		}
+		const cfg = configForHost(target.hostId);
+		if (!cfg) throw new AoError("SHARE_HOST_UNREACHABLE", `Couldn't reach ${target.kind === "worker" ? "this worker's" : "this orchestrator's"} machine.`);
+		await sendShare(cfg, { sessionId, text, files, takesImages, clientMessageId: id }, memo);
 		pending.current = null;
 		forgetSharedFiles(files);
-	}, [cloud.me?.organizations, cloudClient, cloudOrg, configForHost]);
+	}, [ configForHost]);
 	const onSent = useCallback((target: ShareTarget, seen: IncomingShare) => {
 		const go = () => {
 			// Shared after the sheet's last look: not in this message, so a new sheet shows it.
@@ -208,7 +179,7 @@ export default function ShareScreen() {
 			workers={workers}
 			orchestrators={orchestrators}
 			projectNameFor={projectNameFor}
-			showMachines={hostStates.length + (cloudOrg ? 1 : 0) > 1}
+			showMachines={hostStates.length + (0) > 1}
 			reachable={reachable}
 			loadContext={loadContext}
 			onSend={onSend}

@@ -13,53 +13,6 @@ import {
 const everything: NotificationPreferences = { enabled: true, filters: { mutedKinds: [], mutedSources: [] } };
 
 describe("notification preferences", () => {
-	it("files every type the daemon and AO Cloud send under one kind", () => {
-		expect(
-			Object.fromEntries(
-				[
-					"needs_input",
-					"ready_to_merge",
-					"pr_merged",
-					"pr_closed_unmerged",
-					"review_completed",
-					"review_changes_requested",
-					"review_feedback",
-					"agent_completed",
-					"turn_finished",
-					"agent_failed",
-					"pr_opened",
-					"merge_requested",
-					"merge_request_merged",
-					"merge_request_rejected",
-					"automation_run_completed",
-					"automation_run_failed",
-					"automation_run_skipped",
-					"share_left",
-					"share_reinvited",
-				].map((type) => [type, notificationKind(type)]),
-			),
-		).toEqual({
-			needs_input: "needs_input",
-			ready_to_merge: "ready_to_merge",
-			pr_merged: "pr_merged",
-			pr_closed_unmerged: "pr_closed",
-			review_completed: "review_completed",
-			review_changes_requested: "review_changes",
-			review_feedback: "review_changes",
-			agent_completed: "agent_completed",
-			turn_finished: "turn_finished",
-			agent_failed: "agent_failed",
-			pr_opened: "pr_opened",
-			merge_requested: "merge_requests",
-			merge_request_merged: "merge_requests",
-			merge_request_rejected: "merge_requests",
-			automation_run_completed: "automations",
-			automation_run_failed: "automations",
-			automation_run_skipped: "automations",
-			share_left: "sharing",
-			share_reinvited: "sharing",
-		});
-	});
 
 	it("files a type nobody named yet under other", () => {
 		expect(notificationKind("brand_new_type")).toBe("other");
@@ -75,20 +28,11 @@ describe("notification preferences", () => {
 		}
 	});
 
-	it("leaves mentions and comment replies to their own switches, under the Notifications switch and the Cloud machine", () => {
-		const everythingElseOff: NotificationPreferences = { enabled: true, filters: { mutedKinds: ["other"], mutedSources: [] } };
-		expect(isNotificationAllowed(everythingElseOff, "mentioned", "cloud")).toBe(true);
-		expect(isNotificationAllowed(everythingElseOff, "aside_reply", "cloud")).toBe(true);
-		expect(isNotificationAllowed(everythingElseOff, "brand_new_type", "cloud")).toBe(false);
-		expect(isNotificationAllowed({ enabled: true, filters: { mutedKinds: [], mutedSources: ["cloud"] } }, "mentioned", "cloud")).toBe(false);
-		expect(isNotificationAllowed({ ...everything, enabled: false }, "aside_reply", "cloud")).toBe(false);
-	});
-
 	it("gates kindless announcements by source alone", () => {
-		expect(isSourceAllowed(everything, "cloud")).toBe(true);
-		expect(isSourceAllowed({ enabled: true, filters: { mutedKinds: ["other"], mutedSources: [] } }, "cloud")).toBe(true);
-		expect(isSourceAllowed({ enabled: true, filters: { mutedKinds: [], mutedSources: ["cloud"] } }, "cloud")).toBe(false);
-		expect(isSourceAllowed({ ...everything, enabled: false }, "cloud")).toBe(false);
+		expect(isSourceAllowed(everything, "remote:host-b")).toBe(true);
+		expect(isSourceAllowed({ enabled: true, filters: { mutedKinds: ["other"], mutedSources: [] } }, "remote:host-b")).toBe(true);
+		expect(isSourceAllowed({ enabled: true, filters: { mutedKinds: [], mutedSources: ["remote:host-b"] } }, "remote:host-b")).toBe(false);
+		expect(isSourceAllowed({ ...everything, enabled: false }, "remote:host-b")).toBe(false);
 	});
 
 	it("allows everything until something is turned off", () => {
@@ -103,8 +47,8 @@ describe("notification preferences", () => {
 			filters: { mutedKinds: ["pr_merged", "other"], mutedSources: ["remote:host-a"] },
 		};
 		expect(allowsEveryNotification(preferences)).toBe(false);
-		expect(isNotificationAllowed(preferences, "pr_merged", "cloud")).toBe(false);
-		expect(isNotificationAllowed(preferences, "brand_new_type", "cloud")).toBe(false);
+		expect(isNotificationAllowed(preferences, "pr_merged", "remote:host-b")).toBe(false);
+		expect(isNotificationAllowed(preferences, "brand_new_type", "remote:host-b")).toBe(false);
 		// The daemon keeps its own switches for orchestrator messages.
 		expect(isNotificationAllowed(preferences, "orchestrator_message", "local")).toBe(true);
 		expect(isNotificationAllowed(preferences, "orchestrator_message", "remote:host-a")).toBe(false);

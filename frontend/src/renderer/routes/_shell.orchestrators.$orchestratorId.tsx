@@ -21,11 +21,11 @@ function OrchestratorRoute() {
 	const navigate = useNavigate({ from: Route.fullPath });
 	const { settings } = useSettings();
 	const onPanelOpenChange = (open: boolean) => void navigate({ search: { ...(open ? { panel: true } : {}), ...(host ? { host } : {}) }, replace: true });
-	const { workspace, loading } = useProjectWorkspace(orchestratorId, host);
+	const { loading } = useProjectWorkspace(orchestratorId, host);
 	if (!settings) return null;
 	// Back in V1, a link to an orchestrator opens its project, unless it is a
 	// Cloud one its creator switched to V2 for everyone.
-	if (settings.orchestratorMode !== "v2" && workspace?.cloudOrchestratorMode !== "v2") {
+	if (settings.orchestratorMode !== "v2") {
 		if (loading) return null;
 		return host
 			? <Navigate to="/host/$hostId/project/$projectId" params={{ hostId: host, projectId: orchestratorId }} replace />

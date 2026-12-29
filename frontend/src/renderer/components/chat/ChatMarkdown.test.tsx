@@ -660,41 +660,6 @@ describe("ChatMarkdown", () => {
 		expect(onSessionLinkOpen).toHaveBeenCalledWith("ao://sessions/project/session");
 	});
 
-	it("opens a web link to a session this chat lists in the app and leaves another host's as a web link", async () => {
-		const url = "https://orchestrator.inc/open/session/project/session?host=h_1";
-		const otherHost = "https://orchestrator.inc/open/session/project/session?host=h_2";
-		linkSource.workspaces = [{ id: "project", sessions: [{ id: "session", url }] }];
-		const onSessionLinkOpen = vi.fn();
-		renderWithSessionLinkHandler(`${url} and ${otherHost}`, onSessionLinkOpen);
-		const [own, other] = screen.getAllByRole("link");
-		expect(own).toHaveAttribute("href", url);
-		sessionPreview.mockClear();
-		fireEvent.pointerOver(own, { pointerType: "mouse" });
-		await waitFor(() => expect(sessionPreview).toHaveBeenCalledWith(expect.objectContaining({ href: "ao://sessions/project/session" })));
-		await userEvent.setup().click(own);
-		expect(onSessionLinkOpen).toHaveBeenCalledExactlyOnceWith("ao://sessions/project/session");
-		const openExternal = vi.spyOn(aoBridge.app, "openExternal").mockResolvedValue(undefined);
-		fireEvent.click(own, { metaKey: true });
-		await waitFor(() => expect(openExternal).toHaveBeenCalledWith(url));
-		await userEvent.setup().click(other);
-		expect(openExternal).toHaveBeenCalledWith(otherHost);
-		expect(onSessionLinkOpen).toHaveBeenCalledOnce();
-		openExternal.mockRestore();
-	});
-
-	it("keeps a listed session's web link a web link while its source is not ready", async () => {
-		const url = "https://orchestrator.inc/open/session/project/session?host=h_1";
-		linkSource.workspaces = [{ id: "project", sessions: [{ id: "session", url }] }];
-		linkSource.ready = false;
-		const onSessionLinkOpen = vi.fn();
-		renderWithSessionLinkHandler(url, onSessionLinkOpen);
-		const openExternal = vi.spyOn(aoBridge.app, "openExternal").mockResolvedValue(undefined);
-		await userEvent.setup().click(screen.getByRole("link"));
-		expect(openExternal).toHaveBeenCalledWith(url);
-		expect(onSessionLinkOpen).not.toHaveBeenCalled();
-		openExternal.mockRestore();
-	});
-
 	describe("a pull request link", () => {
 		const prUrl = "https://github.com/org/repo/pull/7";
 		const renderPRLink = (onPullRequestOpen: (url: string) => boolean, onLinkOpen = vi.fn()) => {

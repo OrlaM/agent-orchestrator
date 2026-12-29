@@ -14,8 +14,8 @@ function pr(overrides: Partial<SessionPRSummary> = {}): SessionPRSummary {
 	};
 }
 
-const step = (p: SessionPRSummary, over: Partial<{ replying: boolean; guest: boolean; cloud: boolean; merging: boolean }> = {}) =>
-	prNextStep({ pr: p, readiness: mergeReadiness(p), replying: false, guest: false, cloud: false, merging: false, ...over });
+const step = (p: SessionPRSummary, over: Partial<{ replying: boolean; guest: boolean; merging: boolean }> = {}) =>
+	prNextStep({ pr: p, readiness: mergeReadiness(p), replying: false, guest: false, merging: false, ...over });
 
 describe("the PR's next step", () => {
 	it("gives the bottom to the reply box first", () => {
@@ -41,20 +41,13 @@ describe("the PR's next step", () => {
 		expect(step(pr({ state: "closed" }))).toEqual({ kind: "state", action: "reopen" });
 	});
 
-	it("leaves state changes to GitHub on Cloud", () => {
-		expect(step(pr({ state: "draft" }), { cloud: true })).toEqual({ kind: "none" });
-		expect(step(pr({ state: "closed" }), { cloud: true })).toEqual({ kind: "none" });
-	});
-
 	it("shows a queued PR's place, removable from a machine", () => {
 		expect(step(pr({ mergeQueue: { state: "queued", position: 2 } }))).toEqual({ kind: "queued", label: "Queued · #2", canRemove: true });
-		expect(step(pr({ mergeQueue: { state: "queued", position: 2 } }), { cloud: true })).toEqual({ kind: "queued", label: "Queued · #2", canRemove: false });
 	});
 
 	it("merges a ready PR with a method choice, or adds it to the queue a repo requires", () => {
 		expect(step(pr())).toEqual({ kind: "merge", queue: false, methodChoice: true });
 		expect(step(pr({ mergeQueueRequired: true }))).toEqual({ kind: "merge", queue: true, methodChoice: false });
-		expect(step(pr(), { cloud: true })).toEqual({ kind: "merge", queue: false, methodChoice: false });
 	});
 
 	it("says why a PR that can't merge is blocked", () => {

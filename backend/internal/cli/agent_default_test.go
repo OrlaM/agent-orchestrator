@@ -76,10 +76,10 @@ func TestAgentDefaultShowSetAndStandalone(t *testing.T) {
 	}
 }
 
-func TestAgentDefaultTakesHost(t *testing.T) {
+func TestAgentDefaultIsLocal(t *testing.T) {
 	root := NewRootCommand(Deps{})
 	cmd, _, err := root.Find([]string{"agent", "default", "set"})
-	if err != nil || cmd.Flag("host") == nil {
-		t.Fatalf("ao agent default set has no --host flag: %v", err)
+	if err != nil || cmd.Flag("host") != nil {
+		t.Fatalf("ao agent default set unexpectedly supports --host: %v", err)
 	}
 }

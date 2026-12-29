@@ -33,8 +33,7 @@ vi.mock("./files/reviewPersistence", () => ({ flushReviewPersistence: () => revi
 
 import { boardKey } from "./boardSnapshot";
 import { addReviewComment, reviewComments, reviewKey } from "./files/reviewStore";
-import { cloudBoardKey } from "./cloud/cloudBoard";
-import { forgetAccountState, forgetMachineState } from "./forgetLocalState";
+import { forgetMachineState } from "./forgetLocalState";
 import { LAST_ROUTE_KEY } from "./lastRoute";
 import { SPAWN_DRAFT_KEY } from "./spawnDraft";
 
@@ -60,24 +59,6 @@ describe("forgetting what the app kept across being closed", () => {
 		expect(reviewComments(reviewKey("machine-b", "s1"))).toHaveLength(1);
 	});
 
-	it("leaves nothing of a signed-out account's for the next one", async () => {
-		store.items.set(SPAWN_DRAFT_KEY, draft({ hostId: "orchestrator-cloud", accountId: "user-1" }));
-		store.items.set(LAST_ROUTE_KEY, JSON.stringify({ href: "/session/c1?hostId=orchestrator-cloud", leftAt: 1 }));
-		store.items.set(cloudBoardKey("user-1"), "{}");
-		store.items.set(cloudBoardKey("user-2"), "{}");
-		store.items.set("ao.prMergeMethod", JSON.stringify({ "acme/private": "rebase" }));
-		addReviewComment(reviewKey("orchestrator-cloud", "c1"), { label: "x", feedback: "cloud", target });
-		await forgetAccountState("user-1");
-		expect([...store.items.keys()]).toEqual([cloudBoardKey("user-2")]);
-		store.items.clear();
-		expect(reviewComments(reviewKey("orchestrator-cloud", "c1"))).toEqual([]);
-	});
-
-	it("keeps another account's draft", async () => {
-		store.items.set(SPAWN_DRAFT_KEY, draft({ hostId: "machine-a", accountId: "user-2" }));
-		await forgetAccountState("user-1");
-		expect(store.items.has(SPAWN_DRAFT_KEY)).toBe(true);
-	});
 
 	// The disconnect flow reports a forget that left something behind; a
 	// cleanup that swallowed the failure let the machine vanish with its state kept.
@@ -91,10 +72,6 @@ describe("forgetting what the app kept across being closed", () => {
 		expect([...store.items.keys()]).toEqual([boardKey("host.machine-a")]);
 		expect(console.warn).toHaveBeenCalled();
 
-		store.items.set(SPAWN_DRAFT_KEY, draft({ hostId: null, accountId: "user-1" }));
-		store.failRemove.set(LAST_ROUTE_KEY, 2);
-		await expect(forgetAccountState("user-1")).rejects.toThrow(`cannot remove ${LAST_ROUTE_KEY}`);
-		expect(store.items.has(SPAWN_DRAFT_KEY)).toBe(false);
 	});
 
 	it("tries a failed deletion again before giving up", async () => {
@@ -113,14 +90,14 @@ describe("forgetting what the app kept across being closed", () => {
 
 		store.items.set(SPAWN_DRAFT_KEY, draft({ hostId: "machine-a", accountId: "user-1" }));
 		store.failGet.set(SPAWN_DRAFT_KEY, 2);
-		await expect(forgetAccountState("user-1")).rejects.toThrow(`cannot read ${SPAWN_DRAFT_KEY}`);
+		await expect(forgetMachineState("machine-a")).rejects.toThrow(`cannot read ${SPAWN_DRAFT_KEY}`);
 		expect(store.items.has(SPAWN_DRAFT_KEY)).toBe(true);
 	});
 
 	// Resolved only once the saved reviews no longer hold the forgotten ones,
 	// so a phone that closes the app right after cannot bring them back.
 	it("waits for the saved reviews to be written over before resolving", async () => {
-		for (const forget of [() => forgetAccountState("user-1"), () => forgetMachineState("machine-a")]) {
+		for (const forget of [() => forgetMachineState("machine-a")]) {
 			let finishWrite!: () => void;
 			reviews.flush = () => new Promise<void>((resolve) => { finishWrite = resolve; });
 			let done = false;

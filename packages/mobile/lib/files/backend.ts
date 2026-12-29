@@ -33,7 +33,6 @@ export type WorkspaceImageSource = { uri: string; headers?: Record<string, strin
 export type FilesBackend = {
 	/** Changes when the machine, its credential, the Cloud account, or the view does. */
 	key: string;
-	cloud: boolean;
 	/** Set on a backend that reads another branch or a pull request instead of the worktree. */
 	view?: WorkspaceView;
 	manifest(sessionId: string, signal?: AbortSignal): Promise<WorkspaceManifest>;
@@ -74,7 +73,6 @@ export function daemonFilesBackend(config: ServerConfig, view?: WorkspaceView): 
 	const machine = JSON.stringify([config.hostId, config.host, config.httpPort, config.secure, config.password]);
 	return {
 		key: view ? `${machine}|${JSON.stringify(view)}` : machine,
-		cloud: false,
 		...(view ? { view } : {}),
 		manifest: (sessionId, signal) => getWorkspaceManifest(config, sessionId, { signal }),
 		file: (sessionId, path, read, signal) => getWorkspaceFile(config, sessionId, path, read, view, { signal }),

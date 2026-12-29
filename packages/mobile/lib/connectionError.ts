@@ -9,8 +9,6 @@
 
 // Type-only, so erased at runtime: this module stays free of native imports.
 import type { Endpoint } from "./endpoints";
-// Plain classes and copy, with no imports of their own.
-import { CloudError, cloudErrorMessage } from "./cloud/errors";
 import type { FeatherIconName } from "./icons";
 
 export type ConnectionFailure =
@@ -422,7 +420,7 @@ export function daemonDetail(error: unknown): string | undefined {
  * lockout, and its 401 an expired sign-in.
  */
 export function userFacingError(error: unknown, fallback = "Something went wrong. Try again."): string {
-	if (error instanceof CloudError) return cloudErrorMessage(error);
+
 	if (isUnreachableError(error)) return UNREACHABLE_ACTION_COPY;
 	const failure = answeredFailure(error);
 	if (failure) {

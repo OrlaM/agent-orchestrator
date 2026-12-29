@@ -8,15 +8,9 @@ import { boardTitle } from "../../../lib/board-tabs";
 import { FreshnessLine } from "../../../lib/FreshnessLine";
 import { useMachineFreshness } from "../../../lib/useMachineFreshness";
 import { useApp } from "../../../lib/store";
-import { useCloud } from "../../../lib/cloud/CloudProvider";
-import { CLOUD_HOST_ID } from "../../../lib/cloud/mapping";
-import { createSharedBoardRows } from "../../../lib/cloud/sharedRows";
-import { useSharedProjects } from "../../../lib/cloud/useSharedProjects";
 import { BoardHeaderItems } from "../../../lib/BoardHeaderItems";
-import { useBoardFailure, useBoardFailureKind } from "../../../lib/useBoardFailure";
-import { useErrorShown } from "../../../lib/telemetry/useErrorShown";
+import { useBoardFailure } from "../../../lib/useBoardFailure";
 import { UnpairedState } from "../../../lib/UnpairedState";
-import { AccountExpiredBanner } from "../../../lib/AccountExpiredBanner";
 import type { Theme } from "../../../lib/theme";
 import { useTheme, useThemedStyles } from "../../../lib/ThemeProvider";
 import { useHeaderOverlap } from "../../../lib/useHeaderOverlap";
@@ -64,26 +58,15 @@ export default function FleetScreen() {
 	const router = useRouter();
 	const tabBar = useTabBarFrost();
 	const headerOverlap = useHeaderOverlap();
-	const { config, configured, configResolved, connection, loading, error, refreshAll, refreshHost, allSessions, allProjects, hostStates, cloud, notificationsUnread, phoneNetwork } = useApp();
-	const { status: cloudStatus, notificationsUnread: cloudUnread, watch: watchCloud, sessionsLoaded: cloudSessionsLoaded, sessionsError: cloudSessionsError, refreshSessions: refreshCloudSessions } = useCloud();
-	// Cloud's own list answering is enough to draw the board: offline machines
-	// re-racing in the background must not hold it on a spinner.
-	const cloudReady = Boolean(cloud) && cloudSessionsLoaded;
-	// Signed in, with Orchestrator Cloud still answering: not unpaired yet.
-	const cloudPending = !cloud && (cloudStatus === "loading" || cloudStatus === "connecting");
-	// Signed in to Cloud with its first list not in yet: still loading, not
-	// idle. A first read that failed says so; the poll also tries again.
-	const cloudLoading = Boolean(cloud) && !cloudSessionsLoaded && !cloudSessionsError;
-	const cloudFailed = Boolean(cloud) && !cloudSessionsLoaded && Boolean(cloudSessionsError);
+	const { config, configured, configResolved, connection, loading, error, refreshAll, refreshHost, allSessions, allProjects, hostStates, notificationsUnread, phoneNetwork } = useApp();
 	// Cloud workers on this board refresh at the live rate while it is in front.
-	useFocusEffect(useCallback(() => watchCloud(), [watchCloud]));
 	const fleetLoading = hostStates.length ? hostStates.some((host) => reachIsLoading(host.reach)) : loading;
 	const fleetError = hostStates.length > 1
 		? hostStates.every((host) => host.reach.phase === "offline")
 		: Boolean(error);
 	const unreadCount = (hostStates.length > 1
 		? hostStates.reduce((count, host) => count + host.notificationsUnread, 0)
-		: notificationsUnread) + (cloud ? cloudUnread : 0);
+		: notificationsUnread) + (0);
 	const [workerEnvironmentId, setWorkerEnvironmentId] = useState(ALL_WORKER_ENVIRONMENTS);
 	const [workerProjectId, setWorkerProjectId] = useState(ALL_WORKER_PROJECTS);
 	// hostStates is replaced on every poll (each machine stamps lastSyncAt), but
@@ -91,11 +74,11 @@ export default function FleetScreen() {
 	// every tick would register the header again mid-tap, the bug the stable
 	// handlers below avoid.
 	// Orchestrator Cloud is one more environment while signed in: its workers are on this board.
-	const environmentsKey = JSON.stringify([...hostStates, ...(cloud ? [cloud] : [])].map((host) => [host.hostId, host.name, host.appearance.symbol]));
+	const environmentsKey = JSON.stringify([...hostStates].map((host) => [host.hostId, host.name, host.appearance.symbol]));
 	// Each machine's dot on its chip. Changes only when some machine's state does.
 	const freshness = useMachineFreshness();
 	const environments = useMemo(
-		() => sortWorkerEnvironments([...hostStates, ...(cloud ? [cloud] : [])].map((host) => ({ id: host.hostId, name: host.name, appearance: host.appearance, freshness: freshness.get(host.hostId) }))),
+		() => sortWorkerEnvironments([...hostStates].map((host) => ({ id: host.hostId, name: host.name, appearance: host.appearance, freshness: freshness.get(host.hostId) }))),
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- environmentsKey and freshness cover every field read here
 		[environmentsKey, freshness],
 	);
@@ -105,7 +88,7 @@ export default function FleetScreen() {
 	const { busyProjects, openOrchestrator } = useOrchestratorLauncher();
 	const prevOrchestratorRows = useRef<readonly HostedProjectRow[]>([]);
 	const orchestratorRows = useMemo(() => {
-		const next = hostedProjectSections(cloud ? [...hostStates, cloud] : hostStates)
+		const next = hostedProjectSections(hostStates)
 			.flatMap((section) => section.data)
 			.filter((row) => workerEnvironmentId === ALL_WORKER_ENVIRONMENTS || row.project.hostId === workerEnvironmentId)
 			.filter((row) => workerProjectId === ALL_WORKER_PROJECTS || hostedProjectKey(row.project) === workerProjectId);
@@ -131,7 +114,7 @@ export default function FleetScreen() {
 		}
 		prevOrchestratorRows.current = next;
 		return next;
-	}, [cloud, hostStates, workerEnvironmentId, workerProjectId]);
+	}, [ hostStates, workerEnvironmentId, workerProjectId]);
 	const projectPicked = workerProjectId !== ALL_WORKER_PROJECTS;
 	const projectOptions = useMemo(
 		() => workerProjectOptions(allProjects, workerEnvironmentId),
@@ -140,31 +123,23 @@ export default function FleetScreen() {
 	// The machine the app reaches first, as a value: hostStates itself is new on
 	// every poll, and the spawn action is a header item.
 	const openHostId = hostStates.find((host) => host.connection === "open")?.hostId;
-	const signedInToCloud = Boolean(cloud);
 	const spawnWorker = useCallback(() => {
 		Keyboard.dismiss();
 		const project = spawnProjectParam(workerProjectId, allProjects);
 		// With no machine connected, Orchestrator Cloud (signed in) is where a task
 		// can run, rather than the default machine that is offline; New task names
 		// the machine it runs on, so the choice is visible before it starts.
-		const connectedHostId = (connection === "open" ? config?.hostId : openHostId) ?? (signedInToCloud ? CLOUD_HOST_ID : undefined);
+		const connectedHostId = (connection === "open" ? config?.hostId : openHostId) ?? (undefined);
 		const selectedHostId = workerEnvironmentId === ALL_WORKER_ENVIRONMENTS ? undefined : workerEnvironmentId;
 		router.push({ pathname: "/spawn", params: { hostId: project?.hostId ?? selectedHostId ?? connectedHostId ?? config?.hostId, ...project } });
-	}, [allProjects, config?.hostId, connection, openHostId, router, signedInToCloud, workerEnvironmentId, workerProjectId]);
+	}, [allProjects, config?.hostId, connection, openHostId, router, workerEnvironmentId, workerProjectId]);
 	// The tab bar's New task button starts a task on the board's own machine
 	// and project filters while the board is the page in front.
 	useFocusEffect(useCallback(() => setNewTaskHandler(spawnWorker), [spawnWorker]));
 	const listRef = useRef<FlatList<BoardRow>>(null);
 	useScrollToTopOnReselect("(workers)", listRef);
 
-	// Sessions people shared with this person work here as their own Cloud
-	// workers do: under Cloud and All machines, in any project filter that
-	// isn't one of the person's own projects.
-	const { entries: sharedEntries } = useSharedProjects();
-	const sharedRows = useRef<ReturnType<typeof createSharedBoardRows> | null>(null);
-	sharedRows.current ??= createSharedBoardRows();
-	const { sessions: sharedSessions, projects: sharedProjects } = useMemo(() => sharedRows.current!(sharedEntries, allSessions), [sharedEntries, allSessions]);
-	const boardSessions = useMemo(() => sharedSessions.length ? [...allSessions, ...sharedSessions] : allSessions, [allSessions, sharedSessions]);
+	const boardSessions = allSessions;
 	const projectSessions = useMemo(
 		() => filterWorkersByEnvironmentAndProject(boardSessions, workerEnvironmentId, workerProjectId, allProjects),
 		[boardSessions, allProjects, workerEnvironmentId, workerProjectId],
@@ -191,20 +166,16 @@ export default function FleetScreen() {
 	const selectedHost = hostStates.find((host) => host.hostId === workerEnvironmentId);
 	// The only machine there is, on a board with nothing else on it: when it is
 	// down, the board is about that machine just as if it had been chosen.
-	const loneHost = !selectedHost && !cloud && workerEnvironmentId === ALL_WORKER_ENVIRONMENTS && hostStates.length === 1 ? hostStates[0] : undefined;
-	// The one machine every row is on: the one the board is filtered to, or the
-	// only one paired. The rows leave its name off, since it would say the same
-	// on every row; the filter names a chosen machine.
-	const cloudSelected = workerEnvironmentId === CLOUD_HOST_ID;
+	const loneHost = !selectedHost && workerEnvironmentId === ALL_WORKER_ENVIRONMENTS && hostStates.length === 1 ? hostStates[0] : undefined;
 	const onlyEnvironment = environments.length === 1 ? environments[0] : undefined;
-	const boardMachine = selectedHost ?? (cloudSelected ? cloud ?? undefined : onlyEnvironment);
+	const boardMachine = selectedHost ?? (onlyEnvironment);
 	// The idle state's facts: which machines in scope are quiet, and when anything
 	// in this scope last happened. Older machines send their archive inline with
 	// the poll. Newer ones page it, and nothing is read from an archive until
 	// Archive is opened, so their idle line names no finish time.
 	// Orchestrator Cloud counts as one more machine while signed in, so an idle
 	// Cloud is named rather than the board saying the offline machines alone.
-	const fleet = idleFleet(selectedHost ? [selectedHost] : [...hostStates, ...(cloud ? [cloud] : [])], connection);
+	const fleet = idleFleet(selectedHost ? [selectedHost] : [...hostStates], connection);
 	const lastFinishedAt = useMemo(() => latestEventAt(projectSessions), [projectSessions]);
 	const selectEnvironment = useCallback((environmentId: string) => {
 		// Resolve both selectors in one React event. Letting the project reset in the
@@ -263,29 +234,26 @@ export default function FleetScreen() {
 	// that is not answering must not keep spinning on the next chip.
 	const { refreshing, onRefresh, retrying, retry } = useRefreshActions(async () => {
 		if (selectedHost) await refreshHost(selectedHost.hostId);
-		else if (cloudSelected) await refreshHost(CLOUD_HOST_ID);
 		else await refreshAll();
 	}, { scope: boardIdentityKey });
 
 	// Unpaired only once the stored config has been read: until then an empty
 	// store means "still finding the machine", and the board shows its spinner.
-	const unpaired = configResolved && !configured && hostStates.length === 0 && !cloud && !cloudPending;
+	const unpaired = configResolved && !configured && hostStates.length === 0;
 	useEffect(() => {
 		if (unpaired) endSearch();
 	}, [unpaired, endSearch]);
-	const resolving = !configured && hostStates.length === 0 && !cloud && (!configResolved || cloudPending);
+	const resolving = (!configured && hostStates.length === 0) && (!configResolved);
 	// Which empty state the board shows when it has no rows; only the idle one
 	// offers its own way to start a task (New task).
 	// Cloud's state counts where its rows can be on the board in view (all
 	// machines or Cloud alone, and no machine's project as the filter), judged
 	// by that board's rows: machine workers elsewhere don't make Cloud loaded.
 	const filteredProject = workerProjectId === ALL_WORKER_PROJECTS ? undefined : allProjects.find((item) => hostedProjectKey(item) === workerProjectId);
-	const cloudInView = !selectedHost && (!filteredProject || filteredProject.hostId === CLOUD_HOST_ID) && projectSessions.length === 0;
 	const emptyView = unpaired ? "unpaired"
-		: resolving || (!selectedHost && fleetLoading && allSessions.length === 0 && !cloudReady) || (cloudInView && cloudLoading) ? "loading"
-			: cloudInView && cloudFailed ? "cloud"
+		: resolving || (!selectedHost && fleetLoading && allSessions.length === 0) ? "loading"
 			: selectedHost && selectedHost.reach.phase !== "connected" ? "machine"
-				: fleetError && !cloud ? "error"
+				: fleetError ? "error"
 				: loneHost && loneHost.reach.phase !== "connected" ? "machine"
 					: workerProjectId !== ALL_WORKER_PROJECTS ? "project"
 						: workerEnvironmentId !== ALL_WORKER_ENVIRONMENTS ? "environment"
@@ -297,26 +265,19 @@ export default function FleetScreen() {
 	const onEmptyChange = useCallback((empty: boolean) => {
 		setEmptyBoard((prev) => (prev?.key === boardIdentityKey && prev.empty === empty ? prev : { key: boardIdentityKey, empty }));
 	}, [boardIdentityKey]);
-	const failureKind = useBoardFailureKind();
 	// The selected machine's own state, classified as WorkerMachineState does;
 	// reconnecting is not shown as a failure.
 	const machineHost = emptyView === "machine" ? selectedHost ?? loneHost : undefined;
 	const selectedLink = machineHost
 		? classifyLink(machineHost.linkTracker ?? EMPTY_LINK_TRACKER, phoneNetwork, Date.now())
 		: null;
-	useErrorShown(!boardEmpty ? null
-		: emptyView === "cloud" ? "cloud_unavailable"
-			: emptyView === "error" ? (hostStates.length > 1 ? "unreachable" : failureKind)
-				: selectedLink === "unreachable" ? "unreachable"
-					: selectedLink === "phone-offline" ? "phone_offline"
-						: null);
 	// The one machine every row is on, when it is a paired machine: the line under
 	// the title speaks for it, since a dot on every row would say the same thing.
 	// With several machines on the board their chips and rows carry the dots.
 	// A project filter puts every row on its machine even with All machines chosen;
 	// a Cloud project matches no paired machine and leaves the line to the phone.
 	const projectHostId = hostStates.some((host) => host.hostId === filteredProject?.hostId) ? filteredProject?.hostId : undefined;
-	const lineHostId = selectedHost?.hostId ?? projectHostId ?? (!cloudSelected && !cloud && hostStates.length === 1 ? hostStates[0].hostId : undefined);
+	const lineHostId = selectedHost?.hostId ?? projectHostId ?? (hostStates.length === 1 ? hostStates[0].hostId : undefined);
 
 	// Above the rows rather than inside ListEmptyComponent (on iOS in the list's
 	// header, under the large title), because the case the line exists
@@ -388,12 +349,11 @@ export default function FleetScreen() {
 	const searchPinTop = Platform.OS === "ios" ? (SYSTEM_GLASS_HEADER ? headerOverlap : 0) : largeTitle.topInset;
 	// The expired-session banner shows on the unpaired board too: an account
 	// that only used Cloud has no machine left to keep the board paired.
-	const listHeader = unpaired ? <>{largeTitle.header}<AccountExpiredBanner /></> : (
+	const listHeader = unpaired ? largeTitle.header : (
 		<>
 			{largeTitle.header}
 			<WorkerSearchSpacer search={search} onShown={revealSearch} />
 			{largeTitle.accessory}
-			<AccountExpiredBanner />
 			{showsEnvironmentFilter(environments) ? (
 				<WorkerEnvironmentFilter
 					environments={environments}
@@ -429,7 +389,6 @@ export default function FleetScreen() {
 				rowWidths={rowWidths}
 				sessions={projectSessions}
 				query={search.query}
-				extraProjects={sharedProjects}
 				archiveSources={archiveSources}
 				archiveFooter
 				identityKey={boardIdentityKey}
@@ -452,13 +411,6 @@ export default function FleetScreen() {
 						<View style={styles.center}>
 							<ActivityIndicator color={t.accent} />
 						</View>
-					) : emptyView === "cloud" ? (
-						<EmptyState
-							icon="cloud"
-							title="Couldn't load cloud workers"
-							message={cloudSessionsError ?? undefined}
-							action={<Button title="Retry" icon="refresh-cw" variant="secondary" onPress={() => void refreshCloudSessions()} />}
-						/>
 					) : machineHost ? (
 						<WorkerMachineState
 							host={machineHost}

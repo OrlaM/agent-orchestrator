@@ -1,9 +1,8 @@
 import { requireOptionalNativeModule } from "expo";
 import { Directory, File, Paths } from "expo-file-system";
-import { AoError } from "../../shared/telemetry/ao-error";
+import { AoError } from "../../shared/ao-error";
 import { formatArtifactSize, type SessionArtifact } from "./artifacts";
 import type { ArtifactsBackend } from "./artifactsBackend";
-import { downloadStatus } from "./cloud/attachmentFiles";
 import { UnreachableError, userFacingError } from "./connectionError";
 import { HELD_WAIT_MS } from "./heldBackend";
 
@@ -203,4 +202,9 @@ function clear(directory: Directory): void {
 	} catch {
 		// Not lost: the next save empties this directory before it starts (see SAVES_DIRECTORY).
 	}
+}
+
+function downloadStatus(error: unknown): number | undefined {
+	const match = /status:?\s*(\d{3})\b/.exec(error instanceof Error ? error.message : String(error));
+	return match ? Number(match[1]) : undefined;
 }

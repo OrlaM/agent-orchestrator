@@ -1,4 +1,4 @@
-import { AoError } from "../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../packages/shared/ao-error";
 import { aoBridge } from "./bridge";
 import { apiClient, getApiBaseUrl } from "./api-client";
 import type { DictationEvent } from "../../shared/dictation";

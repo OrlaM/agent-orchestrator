@@ -336,11 +336,10 @@ it("steers on Cmd+Return only when the draft can steer, and sends otherwise", as
 it("asks for Ultracode only when the message goes to Claude Code, at any level", async () => {
 	const ultracodeKey = "ao.chat.ultracode.host.m.session";
 	storage.getItem.mockImplementation(async (key: string) => (key === ultracodeKey ? "1" : null));
-	const sendWith = async (over: { pending?: { harness: string; modelLabel: string }; cloud?: boolean } = {}) => {
+	const sendWith = async (over: { pending?: { harness: string; modelLabel: string }; } = {}) => {
 		const p = {
 			...props(),
 			machine: "host.m",
-			cloud: over.cloud,
 			snapshot: { harness: "claude-code", turns: [], items: [], controller: { state: "idle" }, capabilities: [], settings: { model: "sonnet", reasoningEffort: "high" } },
 			models: [{ id: "sonnet", displayName: "Sonnet", efforts: ["low", "medium", "high"], defaultEffort: "high" }],
 			otherAgents: { agents: [], models: {}, pending: over.pending, onPick: vi.fn() },
@@ -356,7 +355,6 @@ it("asks for Ultracode only when the message goes to Claude Code, at any level",
 	expect(await sendWith()).toEqual({ text: "Ultracode:\nfix it", offered: true });
 	expect(await sendWith({ pending: { harness: "codex", modelLabel: "GPT" } })).toEqual({ text: "fix it", offered: false });
 	// Orchestrator Cloud has no Ultracode, as on desktop, whatever the phone kept.
-	expect(await sendWith({ cloud: true })).toEqual({ text: "fix it", offered: false });
 });
 
 // Ultracode and Fast mode over the slider, kept on the phone as the store would.

@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { WorkspaceSession, WorkspaceSummary } from "../types/workspace";
 import { sessionsLeftBy, withoutLeftShare } from "./leave-share";
 
-const session = (id: string) => ({ id, workspaceId: "p", cloud: { orgId: "o", shared: true } }) as WorkspaceSession;
+const session = (id: string) => ({ id, workspaceId: "p" }) as WorkspaceSession;
 
 const workspace = (shared: WorkspaceSummary["shared"], ids: string[], extra: Partial<WorkspaceSummary> = {}) =>
-	({ id: "p", name: "P", cloudOrgId: "o", kind: "cloud", shared, sessions: ids.map(session), ...extra }) as WorkspaceSummary;
+	({ id: "p", name: "P", kind: "cloud", shared, sessions: ids.map(session), ...extra }) as WorkspaceSummary;
 
 const ids = (list: WorkspaceSummary[]) => list.map((item) => `${item.id}:${item.sessions.map((s) => s.id).join(",")}`);
 
@@ -34,13 +34,6 @@ describe("withoutLeftShare", () => {
 		const one = withoutLeftShare([two], { kind: "session", orgId: "o", projectId: "p", sessionId: "a", name: "a" });
 		expect(ids(one)).toEqual(["p:b"]);
 		expect(withoutLeftShare(one, { kind: "session", orgId: "o", projectId: "p", sessionId: "b", name: "b" })).toEqual([]);
-	});
-
-	it("leaves other projects alone, even with the same id in another organization or the person's own", () => {
-		const elsewhere = workspace({ wholeProject: {}, sessions: {} }, ["a"], { cloudOrgId: "o2" });
-		const own = workspace(undefined, ["a"]);
-		const list = [elsewhere, own];
-		expect(withoutLeftShare(list, project)).toEqual(list);
 	});
 
 	it("names the sessions a leave takes off the list", () => {

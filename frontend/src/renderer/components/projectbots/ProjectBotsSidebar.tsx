@@ -19,8 +19,7 @@ import { isScratchpadWorkspace, newestActiveOrchestrator, type WorkspaceSummary 
  * as they are.
  */
 export function isProjectBotWorkspace(workspace: WorkspaceSummary): boolean {
-	return Boolean(workspace.identity) && workspace.identity?.chatUnsupported !== true && !isScratchpadWorkspace(workspace) && !workspace.standaloneAgent
-		&& (!workspace.shared || isGuestOrchestrator(workspace));
+	return Boolean(workspace.identity) && workspace.identity?.chatUnsupported !== true && !isScratchpadWorkspace(workspace) && !workspace.standaloneAgent;
 }
 
 /**
@@ -28,16 +27,14 @@ export function isProjectBotWorkspace(workspace: WorkspaceSummary): boolean {
  * switched to V2: the guest sees that orchestrator and talks to it, but can't
  * start or change it. Single shared sessions stay in their project's list.
  */
-export function isGuestOrchestrator(workspace: Pick<WorkspaceSummary, "shared" | "cloudOrchestratorMode">): boolean {
-	return Boolean(workspace.shared?.wholeProject) && workspace.cloudOrchestratorMode === "v2";
-}
+
 
 /**
  * Whether a project shows as Orchestrator V2. A Cloud project its creator
  * switched to V2 does for everyone in it, whatever this desktop's own mode.
  */
-export function showsInV2(workspace: Pick<WorkspaceSummary, "cloudOrchestratorMode">, mode: OrchestratorMode): boolean {
-	return mode === "v2" || workspace.cloudOrchestratorMode === "v2";
+export function showsInV2(_workspace: WorkspaceSummary, mode: OrchestratorMode): boolean {
+	return mode === "v2";
 }
 
 /** The orchestrator a project shows as in V2, or undefined in V1 and for projects V2 leaves as they are. */

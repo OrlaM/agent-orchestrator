@@ -18,7 +18,7 @@ const transferStateKey = (session: WorkspaceSession | undefined) =>
 export function useTransferState(session: WorkspaceSession | undefined) {
 	return useQuery({
 		queryKey: transferStateKey(session),
-		enabled: Boolean(session?.id) && !session?.cloud,
+		enabled: Boolean(session?.id),
 		staleTime: Infinity,
 		queryFn: async () => {
 			const res = await clientForSessionHost(session?.hostId).GET("/api/v1/sessions/{sessionId}/transfer", {

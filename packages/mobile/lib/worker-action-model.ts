@@ -32,8 +32,6 @@ export type WorkerActionState = {
 	/** False for a terminated session the daemon cannot restore (see canRestore). */
 	restorable?: boolean;
 	hasPr: boolean;
-	/** An Orchestrator Cloud session. */
-	cloud?: boolean;
 	readable?: boolean;
 	unread?: boolean;
 	/**

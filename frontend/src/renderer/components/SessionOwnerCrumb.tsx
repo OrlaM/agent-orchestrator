@@ -27,7 +27,7 @@ function OrchestratorCrumb({ session, parentId }: { session: WorkspaceSession; p
 	const navigate = useNavigate();
 	const { settings } = useSettings();
 	const hostId = session.hostId;
-	const local = useWorkspaceQuery({ enabled: !hostId, includeCloud: false });
+	const local = useWorkspaceQuery({ enabled: !hostId });
 	const remote = useRemoteHostWorkspacesQuery(hostId ?? "", { enabled: Boolean(hostId) });
 	const project = (hostId ? remote.data : local.data)?.find((workspace) => workspace.id === session.workspaceId);
 	const bot = project?.identity;

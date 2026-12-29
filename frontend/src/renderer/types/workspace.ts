@@ -13,8 +13,6 @@ import {
 	type SessionActivityState,
 	type SessionStatus,
 } from "@aoagents/product-ui";
-
-import type { CloudCpSessionAgentUsageLimit } from "../lib/cloud-cp/types";
 import type { ReviewerHarnessId } from "../lib/reviewer-harnesses";
 
 export { toKanbanColumn, toSessionActivity, toSessionStatus };
@@ -95,12 +93,6 @@ export type SessionArtifact = {
 	registered?: boolean;
 	/** The paths the artifact had before it was renamed, latest last. */
 	previousPaths?: string[];
-	/** The file's public link while it is published from this computer. */
-	shareUrl?: string;
-	/** A cloud file's SHA-256, from its listing: the Publish button compares it with the published one. */
-	sha256?: string;
-	/** Who shareUrl opens for, as this computer last recorded it; the link list has the final say. */
-	shareAccess?: "restricted" | "anyone";
 };
 
 /** The daemon-committed controller currently responsible for the session. */
@@ -309,61 +301,6 @@ export type WorkspaceSession = {
 	artifactFiles?: SessionArtifact[];
 	/** A cloud session counts artifacts whose list has not loaded yet. */
 	artifactFilesPending?: boolean;
-	/**
-	 * Present only for sessions that run in a control-plane sandbox. Carries the
-	 * org the session is scoped to so its terminal can be opened against the CP;
-	 * absent for local sessions, which route through the local daemon.
-	 */
-	cloud?: {
-		orgId: string;
-		/** Reached through a share link: what this person may do comes from its grant. */
-		shared?: boolean;
-		/** The team a shared session reaches this person through, when it isn't shared with them directly. */
-		sharedVia?: string;
-		/** Set on the orchestrator of a Cloud project in Orchestrator V2: its chat shows a wake's message to the user, not the wake itself. */
-		orchestratorV2?: true;
-		/** The guest the session was started for, when someone the project was shared with asked for it. */
-		requestedBy?: { userId: string; name: string };
-		/** The control-plane user who started the session; only they share its files as public links. */
-		createdByUserId?: string;
-		/** Set on an AO Cloud automation run's session: it is shared only to watch, with teams and by link. */
-		automationRunId?: string;
-		/** The turn its coding agent stopped on at its own usage limit, while it is held with the queue behind it. */
-		agentUsageLimit?: CloudCpSessionAgentUsageLimit;
-		/** Maximum permission mode for Cloud turns in this session. */
-		permissionMode?: "read-only" | "standard" | "trusted";
-		sandboxProvider?: string;
-		desiredState?: string;
-		observedState?: string;
-		/** Sandbox runtime state; "terminated" means AO stopped retrying startup. */
-		runtimeState?: string;
-		/** The epoch of the session's latest worker connection; absent until a worker has ever connected. */
-		workerEpoch?: number;
-		runtimeError?: string;
-		/**
-		 * Why the control plane paused the sandbox other than idling: "free_cloud_used",
-		 * or "window_limit" / "weekly_limit" for the plan's usage window or week; absent otherwise.
-		 */
-		pausedReason?: string;
-		/** With window_limit / weekly_limit, when that window or week resets. */
-		pausedResetsAt?: string;
-		/** With window_limit / weekly_limit and work in flight: whether it resumes on its own. */
-		pausedAutoResume?: boolean;
-		/**
-		 * Why the worker has not started; cleared once it connects. failureOwner
-		 * says whose failure it was (the compute provider, AO's worker or AO
-		 * Cloud) and providerErrorCode the provider's own reason.
-		 */
-		startupError?: { code: string; message: string; at: string; detail?: string; failureOwner?: string; providerErrorCode?: string };
-		/** Bring-your-own Coder workspace page; absent for managed compute. */
-		coderWorkspaceUrl?: string;
-		/** Where the session runs: AO Cloud, or one of the org's own compute connections (byo). */
-		compute?: { kind: string; provider: string; connectionId?: string };
-		/** The session moved to another computer and continues there; it cannot be restored. */
-		movedAway?: true;
-		/** Whether this person can open side chats in the session; absent from an older control plane, so none are offered. */
-		sideChats?: { available: boolean; reason?: string };
-	};
 };
 
 // The ids tracker intake stamps on sessions (trackerintake.CanonicalIssueID):
@@ -456,15 +393,6 @@ export type ProjectKind = "single_repo" | "workspace" | "scratch";
 /** UI-only grouping for sessions that have no daemon project row. */
 export const STANDALONE_WORKSPACE_ID = "__standalone__" as const;
 export const STANDALONE_PROJECT_KIND = "standalone" as const;
-/**
- * The new-chat target that starts a Cloud standalone agent: one worker session
- * with no repository, its own (POST /orgs/{orgId}/standalone-agents). It names
- * no project; the agent gets its own once created.
- */
-export const CLOUD_STANDALONE_WORKSPACE_ID = "__cloud_standalone__" as const;
-
-/** Sentinel `kind` value for projects hosted by the AO cloud control plane. */
-export const CLOUD_PROJECT_KIND = "cloud" as const;
 
 const projectKinds = new Set<ProjectKind>(["single_repo", "workspace", "scratch"]);
 
@@ -620,7 +548,7 @@ export function sessionIsActive(session: WorkspaceSession): boolean {
  * sharer's to archive.
  */
 export function canArchiveWorkerSession(session: WorkspaceSession): boolean {
-	return !isOrchestratorSession(session) && session.cloud?.shared !== true && sessionIsActive(session);
+	return !isOrchestratorSession(session) && sessionIsActive(session);
 }
 
 /**
@@ -660,7 +588,6 @@ export type WorkspaceShare = WorkspaceShareSource & {
 
 export type WorkspaceSummary = {
 	id: string;
-	cloudOrgId?: string;
 	/**
 	 * Set on a cloud project someone in another organization shared with this
 	 * person. It carries no role: each shared session has its own grant, which
@@ -676,12 +603,7 @@ export type WorkspaceSummary = {
 	 * the AO cloud control plane carry CLOUD_PROJECT_KIND — branch on
 	 * `kind === CLOUD_PROJECT_KIND`.
 	 */
-	kind?: ProjectKind | typeof CLOUD_PROJECT_KIND | typeof STANDALONE_PROJECT_KIND;
-	/**
-	 * "workspace" on a cloud project laid out like a local workspace: every
-	 * repository (workspaceRepos) side by side in one folder.
-	 */
-	cloudLayout?: "workspace";
+	kind?: ProjectKind | typeof STANDALONE_PROJECT_KIND;
 	/**
 	 * Set on a Cloud standalone agent's project: it holds that one agent, which
 	 * the Scratchpad lists beside local standalone sessions, and is not shown
@@ -701,8 +623,6 @@ export type WorkspaceSummary = {
 	autoSpawnPauses?: import("../hooks/useAutoSpawnPauseNotice").AutoSpawnPause[];
 	/** How Orchestrator V2 shows the project; absent from daemons that predate V2. */
 	identity?: import("../../api/schema").components["schemas"]["OrchestratorIdentityView"];
-	/** A Cloud project's own mode, the same for everyone in it; absent from control planes without one. */
-	cloudOrchestratorMode?: "v1" | "v2";
 	/** The project's folder is one Orchestrator owns (a V2-made orchestrator's): it holds only Orchestrator's own files, never a repo. */
 	rootManaged?: boolean;
 	workspaceRepos?: WorkspaceRepoSummary[];

@@ -11,14 +11,12 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/access"
 	"github.com/aoagents/agent-orchestrator/backend/internal/caller"
 	"github.com/aoagents/agent-orchestrator/backend/internal/config"
-	"github.com/aoagents/agent-orchestrator/backend/internal/hostcall"
 	"github.com/aoagents/agent-orchestrator/backend/internal/runfile"
 )
 
@@ -232,10 +230,6 @@ func (c *commandContext) doJSON(ctx context.Context, method, path string, body, 
 	return c.doJSONPath(ctx, method, "/api/v1/"+path, body, out)
 }
 
-func (c *commandContext) postLoopbackJSON(ctx context.Context, path string, body any) error {
-	return (&commandContext{deps: c.deps}).doJSONPath(ctx, http.MethodPost, path, body, nil)
-}
-
 func (c *commandContext) doJSONPath(ctx context.Context, method, path string, body, out any) error {
 	return c.doJSONPathWithHeaders(ctx, method, path, body, out, nil)
 }
@@ -352,10 +346,7 @@ func (c *commandContext) doJSONPathWithHeadersAndTimeout(
 	send := c.sendToDaemon
 	if c.local != nil {
 		send = c.local.send
-	} else if c.onCloud() {
-		send = c.sendToCloud
-	} else if c.host != "" {
-		send = c.sendToHost
+
 	}
 	resp, err := send(ctx, method, path, payload, headers, timeout)
 	if err != nil {
@@ -463,141 +454,7 @@ func (c *commandContext) sendToDaemon(ctx context.Context, method, path string, 
 	return resp, nil
 }
 
-var errNotDelivered = errors.New("nothing was sent")
-
-// sendToHost calls --host's daemon at the address and token the account lists
-// for it. A refused token, another machine at the address, or an address that
-// stopped answering is retried once if the account now lists it differently.
-func (c *commandContext) sendToHost(ctx context.Context, method, path string, payload []byte, headers map[string]string, timeout time.Duration) (*http.Response, error) {
-	host, err := c.pinHost(ctx, false)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.callHost(ctx, host, method, path, payload, headers, timeout)
-	if err == nil && resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusMisdirectedRequest {
-		return resp, nil
-	}
-	if err != nil && method != http.MethodGet && !errors.Is(err, errNotDelivered) {
-		return nil, err
-	}
-	fresh, refreshErr := c.pinHost(ctx, true)
-	if refreshErr != nil || (fresh.URL == host.URL && (err != nil || fresh.Token == host.Token)) {
-		return resp, err
-	}
-	if resp != nil {
-		_ = resp.Body.Close()
-	}
-	return c.callHost(ctx, fresh, method, path, payload, headers, timeout)
-}
-
-func (c *commandContext) callHost(ctx context.Context, host accountHost, method, path string, payload []byte, headers map[string]string, timeout time.Duration) (*http.Response, error) {
-	base := strings.TrimRight(host.URL, "/")
-	client := *c.deps.HTTPClient
-	client.Timeout = timeout
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	if err := c.checkHostIdentity(ctx, &client, host, base); err != nil {
-		return nil, err
-	}
-	req, err := newJSONRequest(ctx, method, base+path, payload, headers)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+host.Token)
-	req.Header.Set("X-AO-Expected-Host-ID", host.HostID)
-	resp, err := client.Do(req) // #nosec G704 -- the address is one the signed-in account lists for this machine.
-	if err != nil {
-		return nil, daemonUnavailableError{message: fmt.Sprintf("reach %s: %v", host.Label, err), cause: err}
-	}
-	if resp.StatusCode == 530 {
-		_ = resp.Body.Close()
-		return nil, daemonUnavailableError{message: host.Label + " is offline", cause: errNotDelivered}
-	}
-	return resp, nil
-}
-
-func (c *commandContext) checkHostIdentity(ctx context.Context, client *http.Client, host accountHost, _ string) error {
-	err := hostcall.CheckIdentity(ctx, client, hostcall.Host(host))
-	var unreachable *hostcall.UnreachableError
-	switch {
-	case err == nil:
-		return nil
-	case errors.As(err, &unreachable) && unreachable.Offline:
-		return daemonUnavailableError{message: host.Label + " is offline", cause: errNotDelivered}
-	case unreachable != nil:
-		return daemonUnavailableError{message: fmt.Sprintf("reach %s: %v", host.Label, unreachable.Err), cause: errors.Join(errNotDelivered, unreachable.Err)}
-	case errors.Is(err, hostcall.ErrIncompatible):
-		return fmt.Errorf("%s runs an Orchestrator version this ao cannot talk to; update both to the same release", host.Label)
-	}
-	return fmt.Errorf("%s's address now reaches another machine; %w", host.Label, errNotDelivered)
-}
-
-var aoCommandHint = regexp.MustCompile("`ao [^`]+`")
-
-func (c *commandContext) onHost(hint string) string {
-	c.hostMu.Lock()
-	id := cmp.Or(c.hostID, c.host)
-	flags := " --host " + id
-	if c.onCloud() {
-		flags = c.hostFlags()
-	}
-	c.hostMu.Unlock()
-	if id == "" {
-		return hint
-	}
-	return aoCommandHint.ReplaceAllStringFunc(hint, func(cmd string) string {
-		cmd = strings.TrimSuffix(cmd, "`")
-		if name, _, _ := strings.Cut(strings.TrimPrefix(cmd, "`ao "), " "); !hostCommands[name] {
-			return cmd + "` on that machine"
-		}
-		return cmd + flags + "`"
-	})
-}
-
-func (c *commandContext) pinHost(ctx context.Context, refresh bool) (accountHost, error) {
-	c.hostMu.Lock()
-	defer c.hostMu.Unlock()
-	host, err := c.resolveHost(ctx, refresh)
-	if err == nil {
-		c.hostID = host.HostID
-	}
-	return host, err
-}
-
-// resolveHost finds --host among the account's machines by ID or name, reading
-// the account again when the saved list has no usable match.
-func (c *commandContext) resolveHost(ctx context.Context, refresh bool) (accountHost, error) {
-	var login *cliLogin
-	var err error
-	if refresh {
-		login, err = c.refreshAccountHosts(ctx)
-	} else if login, err = readCLILogin(); err == nil && login == nil {
-		err = errNotSignedIn
-	}
-	if err != nil {
-		return accountHost{}, err
-	}
-	var named []accountHost
-	for _, host := range login.Hosts {
-		if host.HostID == cmp.Or(c.hostID, c.host) {
-			named = []accountHost{host}
-			break
-		}
-		if c.hostID == "" && strings.EqualFold(host.Label, c.host) {
-			named = append(named, host)
-		}
-	}
-	switch {
-	case len(named) > 1:
-		return accountHost{}, fmt.Errorf("%d machines on your account are named %q; pass its ID from `ao hosts`", len(named), c.host)
-	case len(named) == 1 && named[0].URL != "":
-		return named[0], nil
-	case !refresh:
-		return c.resolveHost(ctx, true)
-	case len(named) == 1:
-		return accountHost{}, fmt.Errorf("%s has no address yet; run `ao remote` on it", named[0].Label)
-	}
-	return accountHost{}, hintedError{fmt.Errorf("no machine named %q on your account", c.host), "list your machines with `ao hosts`"}
-}
+func (c *commandContext) onHost(hint string) string { return hint }
 
 func newJSONRequest(ctx context.Context, method, target string, payload []byte, headers map[string]string) (*http.Request, error) {
 	var reader io.Reader = http.NoBody

@@ -26,20 +26,6 @@ describe("useFileAnnotation", () => {
 		expect(result.current.targets).toEqual([]);
 	});
 
-	it("submits feedback through the provided Cloud message sender", async () => {
-		const sendMessage = vi.fn().mockResolvedValue(undefined);
-		const { result } = renderHook(() => useFileAnnotation("cloud-session", { sendMessage }));
-
-		const target = { path: "src/App.tsx", side: "file" as const, scope: "combined", surface: "focused" as const };
-		act(() => result.current.begin(target));
-		act(() => result.current.setDraft(target, "Please simplify this file."));
-		await act(async () => result.current.submit());
-
-		expect(sendMessage).toHaveBeenCalledOnce();
-		expect(sendMessage).toHaveBeenCalledWith(expect.stringContaining("Please simplify this file."));
-		expect(result.current.status).toBe("sent");
-	});
-
 	it("marks local inline feedback as user-authored", async () => {
 		const { result } = renderHook(() => useFileAnnotation("sess-1"));
 

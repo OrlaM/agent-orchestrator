@@ -1,8 +1,7 @@
-import { CloudSuggestionChatCard } from "../cloud-suggestions/CloudSuggestionCard";
 import { apiErrorException } from "../../lib/api-error-exception";
 import { markAgentSwitched } from "../../lib/agent-switch-coachmark";
 import type { components } from "../../../api/schema";
-import { AoError } from "../../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../../packages/shared/ao-error";
 import { useSessionAccountSwitch } from "../SessionAccountSummary";
 import type { OpenFileAnnotation } from "../../../shared/chat-file-reference";
 import { ForkSessionContext } from "../SessionForkControls";
@@ -77,7 +76,6 @@ import type { TerminalTarget } from "../../types/terminal";
 import { isOrchestratorSession, STANDALONE_WORKSPACE_ID, sessionIsActive, workerSessions, type WorkspaceSession, type WorkspaceSummary } from "../../types/workspace";
 import { ComposerErrorNotice, switchEffort, type PendingAgentSwitch } from "./AgentSwitchPicker";
 import { AGENT_SWITCH_FAILED } from "../../lib/composer-send-failure";
-import { uiUsage } from "../../lib/ui-usage-telemetry";
 import { SessionBackgroundTasks } from "../BackgroundTasks";
 import { useConnectorRestartStore, type ReadyConnector } from "../../stores/connector-restart-store";
 import { ChatConnectorsMenu } from "./ChatConnectorsMenu";
@@ -85,7 +83,6 @@ import { ConnectorProposalDock, connectorAskIn } from "./ConnectorProposalDock";
 import { SessionRestoreComposerRow, useSessionRestoreInFlight } from "../SessionRestoreComposerRow";
 import type { BackgroundTask } from "../../hooks/useBackgroundTasks";
 import { useUiStore } from "../../stores/ui-store";
-import { useTranscriptTiming } from "../../lib/performance-telemetry";
 import { ReportChatSetUp, STALLED_SETUP_MS } from "./ChatTimelineItems";
 import { CONTINUE_STOPPED_TURN_PROMPT, ChatWorkspace, SENT_OUTSIDE_TRANSCRIPT, continuableTurnId, type ChatFindRequest } from "./ChatWorkspace";
 import { startingConversationSnapshot } from "./OrchestratorStartingChat";
@@ -284,7 +281,6 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	// boundary that decides whether switching to Terminal needs user consent.
 	const snapshot = queriedSnapshot?.sessionId === session.id ? queriedSnapshot : undefined;
 	const savedSnapshot = queriedSavedSnapshot?.sessionId === session.id ? queriedSavedSnapshot : undefined;
-	useTranscriptTiming(session.id, Boolean(snapshot), hostId);
 	const currentTurn = snapshot ? activeTurn(snapshot) : undefined;
 	const commands = useConversationCommands(session.id, hostId, !sessionIsActive(session), Boolean(currentTurn), currentTurn?.id);
 	const importBlock = useImportedAgentBlock(session, hostId ?? session.hostId).block;
@@ -306,7 +302,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	const plansSetup = Boolean(session.provisionSteps?.some((step) => step.id === "setup"));
 	const projectScripts = useQuery({
 		queryKey: ["project", session.workspaceId],
-		enabled: plansSetup && !hostId && !session.cloud,
+		enabled: plansSetup && !hostId,
 		staleTime: 30_000,
 		queryFn: async () => {
 			const { data, error } = await apiClient.GET("/api/v1/projects/{id}", { params: { path: { id: session.workspaceId } } });
@@ -315,7 +311,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 		},
 	});
 	const projectConfig = projectScripts.data && "config" in projectScripts.data ? projectScripts.data.config : undefined;
-	const showSetupStep = Boolean(hostId || session.cloud) || !projectScripts.isSuccess ||
+	const showSetupStep = Boolean(hostId) || !projectScripts.isSuccess ||
 		(projectConfig?.postCreate ?? []).some((command: string) => command.trim() !== "");
 	const launchSettings = launchSettingsFor(queryClient, session.id, hostId);
 	const openingStartedAt = openingStartFor(queryClient, session.id, hostId);
@@ -529,8 +525,8 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	// until the agent's modes are known it is taken to (nearly every agent can).
 	// The daemon that runs the chat fixes its permissions, so read that daemon's mode,
 	// not this desktop's, for a session on another host.
-	const ownerSettings = useSettings(hostId, session.kind === "orchestrator" && !session.cloud).settings;
-	const fixedPermissionsCandidate = ownerSettings?.orchestratorMode === "v2" && session.kind === "orchestrator" && !session.cloud;
+	const ownerSettings = useSettings(hostId, session.kind === "orchestrator").settings;
+	const fixedPermissionsCandidate = ownerSettings?.orchestratorMode === "v2" && session.kind === "orchestrator";
 	const orchestratorAgentModes = useChatPermissionModes(hostId, fixedPermissionsCandidate ? currentHarness : undefined);
 	const orchestratorModesKnown = currentHarness ? orchestratorAgentModes?.modes.get(currentHarness) : undefined;
 	const permissionsFixed = fixedPermissionsCandidate && (!orchestratorModesKnown || orchestratorModesKnown.includes("bypass-permissions"));
@@ -540,10 +536,10 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	const accountSwitch = useSessionAccountSwitch(session, hostId ?? session.hostId);
 	const account = accountSwitch.choice;
 	const agentSwitch = useMemo(
-		() => currentHarness && !session.cloud && !newWorkDisabled
+		() => currentHarness && !newWorkDisabled
 			? { projectId: session.workspaceId, hostId, pending: displayedSwitch, pendingPermissionModes, chatPermissionMode, onPendingChange: choosePendingSwitch, disabled: switchBlocked, ultracode, autoCompact, account }
 			: undefined,
-		[account, autoCompact, chatPermissionMode, choosePendingSwitch, currentHarness, displayedSwitch, hostId, newWorkDisabled, pendingPermissionModes, session.cloud, session.workspaceId, switchBlocked, ultracode],
+		[account, autoCompact, chatPermissionMode, choosePendingSwitch, currentHarness, displayedSwitch, hostId, newWorkDisabled, pendingPermissionModes, session.workspaceId, switchBlocked, ultracode],
 	);
 	useEffect(() => {
 		if (acceptedLocalTurnObserved && pendingAcceptedTurnId) {
@@ -621,8 +617,8 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	// and so does this chat while its agent starts, wakes or reattaches.
 	const skillsHarness = snapshot?.harness ?? session.provider;
 	const rememberedSkills = useMemo(
-		() => session.cloud ? [] : readChatSkills(skillsHarness ?? "", hostId, session.workspaceId),
-		[hostId, session.cloud, session.workspaceId, skillsHarness],
+		() => readChatSkills(skillsHarness ?? "", hostId, session.workspaceId),
+		[hostId, session.workspaceId, skillsHarness],
 	);
 	const { skills, settled: skillsSettled, loading: skillsLoading } = useConversationSkills(
 		session.id,
@@ -637,7 +633,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 		rememberChatSkills(snapshot.harness, hostId, skills, session.workspaceId);
 	}, [hostId, session.kind, session.workspaceId, skills, skillsSettled, snapshot?.harness]);
 	const { paths, truncated, isLoading: filePathsLoading } = useWorkspaceFilePaths(session.id, Boolean(snapshot) && !session.needsResume, hostId);
-	const composerReferences = useComposerReferences(session, hostId, Boolean(snapshot) && !session.needsResume && !session.cloud);
+	const composerReferences = useComposerReferences(session, hostId, Boolean(snapshot) && !session.needsResume);
 	// Files picked into a draft are leased to it, so a removed chip or a
 	// discarded draft frees its stored copies; a sent one keeps them.
 	const stageAttachments = useStageAttachments(session.id, hostId, !sessionIsActive(session), true);
@@ -960,10 +956,6 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	// fade): they played when it was on screen.
 	const surfaceRef = useRef<HTMLDivElement>(null);
 	useQuietReveal(surfaceRef);
-	const switchNoticeShown = Boolean(switchError) && !interfaceSwitch?.errorNotice && chatInFront;
-	useEffect(() => {
-		if (switchNoticeShown) uiUsage.errorShown("composer_send_failed", "inline", "composer", AGENT_SWITCH_FAILED);
-	}, [switchNoticeShown, switchError]);
 	const composerNotice = useMemo(
 		() => (
 			<>
@@ -1075,7 +1067,6 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 				snapshot={shownSnapshot ?? renderSnapshot}
 				wakeTurnIds={wakeTurnIds}
 				promptSuggestion={promptSuggestion}
-				timelineEnd={hostId ? null : <CloudSuggestionChatCard sessionId={session.id} />}
 				newWorkDisabled={newWorkDisabled || savedCopy}
 				composerLockedPlaceholder={hostUnreachable && newWorkDisabled ? t("remote.offlineCopy") : showingSavedPage ? "Loading conversation…" : restoreInFlight ? t("shell.restoringSession") : undefined}
 				sendBlockedReason={hostUnreachable && !newWorkDisabled ? t("remote.sendWhenConnected") : undefined}

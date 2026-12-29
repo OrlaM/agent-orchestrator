@@ -7,7 +7,7 @@ import * as Notifications from "expo-notifications";
 import { useRootNavigationState, useRouter, type Href } from "expo-router";
 import { useOpenPage } from "./pageNavigation";
 import { useEffect, useRef } from "react";
-import { Alert, AppState, Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { markNotificationRead } from "./api";
 import { shouldPoll } from "./appStatePoll";
 import { getInstallId } from "./installId";
@@ -16,13 +16,6 @@ import { findHost } from "./hosts";
 import { notificationTarget } from "./notificationView";
 import { announcePairedDevice, configurePushHandler, ensureAndroidChannel, onManualPushRegistration, registerForPush, retryPendingUnpairs } from "./push";
 import { useAppSelector, useAppSnapshot } from "./store";
-import { useCloud } from "./cloud/CloudProvider";
-import { CLOUD_HOST_ID } from "./cloud/mapping";
-import { cloudPushTarget, foreignCloudPushOrganization } from "./cloud/pushTarget";
-import { MOBILE_EVENTS } from "./telemetry/events";
-import { notificationOpenedProperties } from "./telemetry/notificationOpened";
-import { mobileTelemetry } from "./telemetry/runtime";
-import { reportOpenedBy, sessionTargetInPath } from "./telemetry/uiUsageRegistry";
 
 // Set the foreground presentation policy before any notification can arrive.
 configurePushHandler();
@@ -46,9 +39,6 @@ export function PushManager(): null {
 	const navState = useRootNavigationState();
 
 	const handledColdStart = useRef(false);
-	const cloud = useCloud();
-	const cloudRef = useRef(cloud);
-	cloudRef.current = cloud;
 	// Polls can refresh host snapshots without changing a connection. Only a
 	// changed endpoint, credential or open/closed transition refreshes push.
 	const connectedKey = useAppSelector((state) => {
@@ -113,45 +103,28 @@ export function PushManager(): null {
 	useEffect(() => {
 		if (!navState?.key) return; // wait until navigation is ready to accept routes
 
-		const handle = (resp: Notifications.NotificationResponse | null, coldStart: boolean) => {
+		const handle = (resp: Notifications.NotificationResponse | null) => {
 			if (!resp) return;
 			const data = (resp.notification.request.content.data ?? {}) as PushData;
-			void route(data, coldStart, resp.notification.date);
+			void route(data);
 		};
 
 		// The launch's own tap only: one handled before (an earlier launch, or the
 		// listener below) is marked, and RouteRestorer reads the same answer.
 		if (!handledColdStart.current) {
 			handledColdStart.current = true;
-			void launchNotificationResponse().then((r) => handle(r, true));
+			void launchNotificationResponse().then((r) => handle(r));
 		}
 		const sub = Notifications.addNotificationResponseReceivedListener((r) => {
 			void markNotificationResponseHandled(r);
-			handle(r, false);
+			handle(r);
 		});
 		return () => sub.remove();
 		// route() reads the latest host snapshots through hostsRef.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [navState?.key]);
 
-	async function route(data: PushData, coldStart = false, deliveredAt?: number) {
-		const cloudTarget = cloudPushTarget(data);
-		if (cloudTarget) {
-			mobileTelemetry()?.capture(MOBILE_EVENTS.notificationOpened, { target: "cloud", cold_start: coldStart });
-			const { client, org, me } = cloudRef.current;
-			// From an organization the phone isn't working in: its page can't load
-			// here, so say where it came from rather than open one that fails.
-			const elsewhere = foreignCloudPushOrganization(data, org?.id, me?.organizations ?? []);
-			if (elsewhere && org) {
-				Alert.alert(`From ${elsewhere}`, `The app is working in ${org.displayName}, so this notification can't open here.`);
-				return;
-			}
-			if (org && data.notificationId && (!data.orgId || data.orgId === org.id)) void client.markNotificationRead(org.id, data.notificationId).catch(() => {});
-			// Only a tap that opens a session credits the notification for it.
-			if (data.sessionId) reportOpenedBy("notification", { sessionId: data.sessionId, hostId: CLOUD_HOST_ID });
-			router.navigate(cloudTarget);
-			return;
-		}
+	async function route(data: PushData) {
 		// A cold-start tap can arrive before the host runtimes are hydrated. The
 		// saved pairing is the authority for whether this host may be opened.
 		const paired = data.hostId ? await findHost(data.hostId).catch(() => null) : null;
@@ -166,22 +139,12 @@ export function PushManager(): null {
 		const target = destination.startsWith("/review")
 			? "review"
 			: destination.startsWith("/session") ? "session" : "prs";
-		// Hashed off the navigation path: the tap opens at once.
-		void notificationOpenedProperties(
-			{ type: data.type, notificationId: data.notificationId, deliveredAt, nowMs: Date.now() },
-			// Loaded lazily, as in sentry.ts: the native module is only needed on a tap.
-			async (value) => {
-				const { CryptoDigestAlgorithm, digestStringAsync } = await import("expo-crypto");
-				return digestStringAsync(CryptoDigestAlgorithm.SHA256, value);
-			},
-		).then((joinKeys) => mobileTelemetry()?.capture(MOBILE_EVENTS.notificationOpened, { target, cold_start: coldStart, ...joinKeys }));
 		// Best-effort mark-read so unread counts stay consistent with the dashboard.
 		if (source?.config && source.connection === "open" && data.notificationId) {
 			markNotificationRead(source.config, data.notificationId).catch(() => {});
 		}
 		// A review opens as a page even when a sheet is up when the tap arrives.
 		// The route it opens names the session and machine the session screen keys by.
-		if (target === "session") reportOpenedBy("notification", sessionTargetInPath(destination));
 		if (target === "review") openPage(destination as Href);
 		else router.navigate(destination);
 	}

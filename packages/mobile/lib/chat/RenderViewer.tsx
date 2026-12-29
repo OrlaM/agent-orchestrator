@@ -19,17 +19,17 @@ export function RenderViewer({ path, title }: { path: string; title: string }) {
 	const [attempt, setAttempt] = useState(0);
 	// The page stays up through an app switch instead of saying the machine
 	// isn't connected; its document keeps what it loaded with (RenderDocument).
-	const { available, cloud } = useRenderSource(path, attempt);
+	const { available } = useRenderSource(path, attempt);
 	const page = useRenderPage();
 	if (!available || failed) {
-		const retryable = available || cloud;
+		const retryable = available;
 		return (
 			<View accessibilityRole="alert" style={styles.center}>
 				<EmptyState
 					icon="warning"
 					iconColor={t.red}
 					title="Couldn't load this page"
-					message={available ? undefined : cloud ? "Orchestrator Cloud didn't open this page." : "This machine isn't connected."}
+					message={available ? undefined : "This machine isn't connected."}
 					action={retryable ? <Button title="Retry" icon="refresh" onPress={() => { setFailed(false); setAttempt((value) => value + 1); page.reset(); }} /> : undefined}
 				/>
 			</View>

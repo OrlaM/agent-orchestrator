@@ -1894,91 +1894,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/desktop/cloud-suggestions/requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the cloud suggestion requests waiting for the desktop app */
-        get: operations["listCloudSuggestionRequests"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/desktop/cloud-suggestions/requests/{requestId}/outcome": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Record what became of a cloud suggestion request */
-        post: operations["resolveCloudSuggestionRequest"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/desktop/cloud-suggestions/sessions/{sessionId}/advice": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Whether moving this session's work to Orchestrator Cloud would help, from the desktop app's latest view of this computer */
-        get: operations["getCloudSuggestionAdvice"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/desktop/cloud-suggestions/sessions/{sessionId}/requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Ask the desktop app to suggest Orchestrator Cloud; it still applies every gate and cap */
-        post: operations["requestCloudSuggestion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/desktop/cloud-suggestions/state": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Report the desktop app's view of this computer and its suggestion verdicts */
-        put: operations["reportCloudSuggestionState"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/desktop/sessions/{sessionId}/artifacts": {
         parameters: {
             query?: never;
@@ -3405,23 +3320,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/remote-host/account-token": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Issue a host-scoped account credential using the pairing password or a device token */
-        post: operations["issueRemoteHostAccountToken"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/remote-host/devices": {
         parameters: {
             query?: never;
@@ -3971,23 +3869,6 @@ export interface paths {
         put?: never;
         /** Hash one file of a snapshot in parts of the size its upload was started with */
         post: operations["artifactSnapshotPartHashes"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/sessions/{sessionId}/artifact-snapshots/{snapshotId}/share-record": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Record that a snapshot was published as a share link, as the desktop records its own publish */
-        post: operations["recordArtifactSnapshotShare"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6946,57 +6827,6 @@ export interface paths {
         patch: operations["updateClaudeInChrome"];
         trace?: never;
     };
-    "/api/v1/settings/cloud-skills/local": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the user's own skills on this computer as AO Cloud would store them, and this computer's id */
-        get: operations["listLocalSkills"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/settings/cloud-skills/local/{folder}/bundle": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Pack one of the user's own skills as a gzipped tar for AO Cloud, leaving out files that look like secrets */
-        get: operations["getLocalSkillBundle"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/settings/cloud-skills/pack": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Pack a skill folder or .zip the person picked as a gzipped tar for AO Cloud, with the same rules as their own skills */
-        post: operations["packChosenSkill"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/settings/commit-attribution": {
         parameters: {
             query?: never;
@@ -7182,92 +7012,6 @@ export interface paths {
         head?: never;
         /** Choose whether idle open sessions move to newly installed harness releases */
         patch: operations["updateVersionRefresh"];
-        trace?: never;
-    };
-    "/api/v1/share-links": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List which share link each artifact file was published to */
-        get: operations["listShareLinkRecords"];
-        /** Record the share link one artifact file was published to */
-        put: operations["setShareLinkRecord"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/share-links/{shareId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Drop every record of a share link after it is unpublished */
-        delete: operations["forgetShareLinkRecords"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/share-links/access": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Record who a share link opens for now */
-        post: operations["setShareLinkRecordAccess"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/share-links/adopt": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Move a file's share link record to another key, unless that key has one */
-        post: operations["adoptShareLinkRecord"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/share-links/sync": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Bring share link records up to date with the person's list of links */
-        post: operations["syncShareLinkRecords"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/shell-terminals": {
@@ -7475,23 +7219,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/telemetry/identity": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Report the desktop telemetry identity and opt-out so a paired phone can adopt it */
-        get: operations["getTelemetryIdentity"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/terminal-shells": {
         parameters: {
             query?: never;
@@ -7606,23 +7333,6 @@ export interface paths {
         get: operations["getUsageReport"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/usage/report/cloud": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Price and bucket Cloud usage read from the control plane like local usage, for the usage page */
-        post: operations["getUsageCloudReport"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7853,10 +7563,6 @@ export interface components {
             name?: string;
             path: string;
             setup?: components["schemas"]["WorkspaceRepoSetup"];
-        };
-        AdoptShareLinkRequest: {
-            from: string;
-            to: string;
         };
         AgentAccountActivity: {
             currentStreakDays?: null | number;
@@ -8900,132 +8606,6 @@ export interface components {
             /** @description Also power the simulator or emulator off. */
             shutdown?: boolean;
         };
-        CloudAdviceResponse: {
-            /** @description The desktop app reported this computer's state recently. */
-            available: boolean;
-            /** @description Why a suggestion would not show: app_not_running, unknown_session, or a gate. */
-            blockedBy?: string;
-            config?: components["schemas"]["CloudSuggestionConfig"];
-            /** @description This session's latest request and what the user did with it. */
-            lastRequest?: components["schemas"]["CloudSuggestionRequestView"];
-            /** @description Why it would help: memory_high, on_battery, many_sessions, battery_low. */
-            reasons: string[];
-            /** @description Moving this work to Orchestrator Cloud would help and a suggestion would show: run ao cloud suggest. */
-            recommend: boolean;
-            /** Format: date-time */
-            reportedAt?: string;
-            sessionId: string;
-            /** @description Rule of a suggestion about this session on screen now. */
-            showing?: string;
-            signals?: components["schemas"]["CloudSuggestionSignals"];
-            /** @description A suggestion would show if asked now. */
-            wouldShow: boolean;
-        };
-        CloudSuggestionConfig: {
-            batteryLowPct: number;
-            /** @description Cloud suggestions are on for the organization. */
-            enabled: boolean;
-            longSessionMinutes: number;
-            maxPerSession: number;
-            memoryUsedPct: number;
-            onBattery: boolean;
-            parallelSessionsMin: number;
-            requireGithubRemote: boolean;
-            snoozeDays: number;
-            /** @description The user's switch: Suggest Orchestrator Cloud when this Mac is busy. */
-            userEnabled: boolean;
-            workersMin: number;
-        };
-        CloudSuggestionOutcomeRequest: {
-            /** @description The gate that refused it, for blocked. */
-            blockedBy?: string;
-            /** @enum {string} */
-            outcome: "shown" | "accepted" | "dismissed" | "snoozed" | "blocked" | "expired";
-        };
-        CloudSuggestionRequest: {
-            /** @description Why cloud would help, in a short sentence. Shown to the user after it is cut to 140 characters and stripped of links and markup. */
-            reason: string;
-            /** @description Workers the plan starts; 0 or absent for one long task. */
-            workers?: null | number;
-        };
-        CloudSuggestionRequestView: {
-            /** @description The gate that refused it, when blocked. */
-            blockedBy?: string;
-            id: string;
-            /**
-             * @description Empty while the app has not answered.
-             * @enum {string}
-             */
-            outcome?: "shown" | "accepted" | "dismissed" | "snoozed" | "blocked" | "expired";
-            /** @description The sanitised reason. */
-            reason: string;
-            /** Format: date-time */
-            requestedAt: string;
-            /** Format: date-time */
-            resolvedAt?: string;
-            sessionId: string;
-            workers: number;
-        };
-        CloudSuggestionRequestsResponse: {
-            requests: components["schemas"]["CloudSuggestionRequestView"][];
-        };
-        CloudSuggestionSessionState: {
-            /** @description The gate that refuses it: user_switch_off, cloud_unavailable, snoozed, session_cap, remote_host, in_cloud, no_github_remote, no_sessions. */
-            blockedBy?: string;
-            sessionId: string;
-            /** @description Rule of a suggestion about this session on screen now. */
-            showing?: string;
-            /** @description A suggestion about this session would show if an agent asked now. */
-            wouldShow: boolean;
-        };
-        CloudSuggestionSignals: {
-            /** @description Battery level, 0 to 100. */
-            batteryPct?: null | number;
-            /** @description The battery is charging. */
-            charging?: null | boolean;
-            /** @description The Cloud organization has a plan that runs cloud sessions. */
-            entitled?: null | boolean;
-            /** @description Free Orchestrator Cloud minutes left, when the organization has a free allowance. */
-            freeCloudMinutesLeft?: null | number;
-            /** @description The user keeps this Mac awake with the lid closed. */
-            lidClosedKeepAwake?: null | boolean;
-            /**
-             * @description macOS memory pressure level, when reported.
-             * @enum {string}
-             */
-            memoryPressure?: "normal" | "warn" | "critical";
-            /** @description Memory used, in percent, counted like Activity Monitor on macOS. */
-            memoryUsedPct?: null | number;
-            /** @description Running on battery power. */
-            onBattery?: null | boolean;
-            /** @description Local sessions running now. */
-            runningLocalSessions: number;
-            /** @description Signed in to Orchestrator Cloud. */
-            signedIn: boolean;
-            /** @description On battery, and running on battery counts as strain. */
-            strainBattery: boolean;
-            /** @description Memory is at or over the threshold. */
-            strainMemory: boolean;
-            /** @description This computer counts as strained: memory at or over the threshold, or on battery when that counts. */
-            strained: boolean;
-            /**
-             * @description macOS thermal state.
-             * @enum {string}
-             */
-            thermal?: "nominal" | "fair" | "serious" | "critical";
-        };
-        CloudSuggestionStateRequest: {
-            config: components["schemas"]["CloudSuggestionConfig"];
-            sessions: components["schemas"]["CloudSuggestionSessionState"][];
-            signals: components["schemas"]["CloudSuggestionSignals"];
-        };
-        CloudSuggestionSubmitResponse: {
-            /** @description Why it would not show, when it would not. */
-            blockedBy?: string;
-            request: components["schemas"]["CloudSuggestionRequestView"];
-            /** @description The app's last verdict for this session. It checks every gate again when it picks the request up. */
-            wouldShow: boolean;
-        };
         CodewhaleLifecycleEvent: {
             /** Format: date-time */
             created_at?: string;
@@ -9845,11 +9425,6 @@ export interface components {
             /** @description Where events of the sessions this bot owns are also sent. https over remote access or with a token. */
             webhookUrl?: string;
         };
-        ControllersRemoteHostAccountTokenResponse: {
-            hostId: string;
-            hostKey: string;
-            token: string;
-        };
         ControllersRemoteHostUpdateCheckResponse: {
             version: string;
         };
@@ -10074,40 +9649,6 @@ export interface components {
             credential: string;
             hostId: string;
             url: string;
-        };
-        ControllersUsageCloudHour: {
-            /** Format: int64 */
-            cacheCreationInputTokens: number;
-            /** Format: int64 */
-            cacheReadInputTokens: number;
-            harness?: string;
-            /** Format: date-time */
-            hour: string;
-            /**
-             * Format: int64
-             * @description Uncached input.
-             */
-            inputTokens: number;
-            model: string;
-            /** Format: int64 */
-            outputTokens: number;
-            projectId?: string;
-            /** Format: int64 */
-            requests: number;
-            sessionId: string;
-            sessionTitle?: string;
-            /** @description The model API: anthropic, openai, chatgpt, openrouter or opencode. */
-            upstream: string;
-        };
-        ControllersUsageCloudReportRequest: {
-            /** @description Days to read, today included. 1 reads the last 24 hours by hour. Defaults to 7. */
-            days: number;
-            /** @description The control plane's hourly rows (GET /me/token-usage/hours). Rows outside the window are left out. */
-            hours: components["schemas"]["ControllersUsageCloudHour"][];
-            /** @description Whole windows to step back. Defaults to 0. */
-            offset?: number;
-            /** @description IANA time zone that days and hours are bucketed in. Defaults to UTC. */
-            timeZone?: string;
         };
         ConversationAccountPayload: {
             authFailureId?: string;
@@ -11383,23 +10924,6 @@ export interface components {
         LoadPRDetailsRequest: {
             prUrl: string;
         };
-        LocalSkillResponse: {
-            /** Format: int64 */
-            bytes: number;
-            description: string;
-            files: number;
-            folder: string;
-            /** @description SHA-256 over the skill's files, as AO Cloud stores it. */
-            hash: string;
-            name: string;
-        };
-        LocalSkillsResponse: {
-            /** @description This computer's id for the skills it uploads. */
-            device: string;
-            skills: components["schemas"]["LocalSkillResponse"][];
-            /** @description Skill folders that exist but could not be read; keep their Cloud copies. */
-            unreadable: components["schemas"]["UnreadableLocalSkill"][];
-        };
         MarkAllNotificationsReadRequest: {
             /** @description Acknowledge exactly these notifications. Omit to acknowledge every unread notification; paginating clients should send the ids they actually rendered so later pages stay unread. */
             ids?: string[];
@@ -11799,10 +11323,6 @@ export interface components {
             open: boolean;
             url: string;
         };
-        PackSkillRequest: {
-            /** @description Absolute path of the skill folder or .zip file. */
-            path: string;
-        };
         PostPRCommentRequest: {
             attachments?: components["schemas"]["PRCommentAttachment"][];
             body: string;
@@ -12119,18 +11639,6 @@ export interface components {
         };
         RecordAgentSignInResponse: {
             releasedKey?: string;
-        };
-        RecordSnapshotShareRequest: {
-            /** @enum {string} */
-            access?: "anyone" | "restricted";
-            /** @description The artifact's ID, so the record follows the file through a rename. */
-            artifactId?: string;
-            /** @description The control plane the link is on. */
-            baseUrl: string;
-            /** @description The link serves the page's files: record each file's version. */
-            pageFiles?: boolean;
-            shareId: string;
-            url: string;
         };
         RegisterArtifactsRequest: {
             /** @description Files or bundle directories in the session's artifact directory: absolute paths, or paths relative to it. */
@@ -12705,9 +12213,6 @@ export interface components {
             previousPaths?: string[];
             rawUrl?: string;
             registered?: boolean;
-            /** @enum {string} */
-            shareAccess?: "restricted" | "anyone";
-            shareUrl?: string;
             /** Format: int64 */
             size: number;
             /** Format: date-time */
@@ -13391,11 +12896,6 @@ export interface components {
             /** @enum {string} */
             harness?: "claude-code" | "codex" | "copilot" | "cursor" | "kilocode" | "opencode" | "opencode-v2" | "kiro" | "pi" | "agy" | "devin" | "droid" | "kimi" | "kimchi" | "muse" | "amp" | "aider" | "grok" | "crush" | "auggie" | "cline" | "autohand";
         };
-        SetShareLinkRequest: {
-            from?: string;
-            key: string;
-            record: components["schemas"]["ShareLinkRecord"];
-        };
         SetTaskAgentRequest: {
             accountId?: string;
             agent?: string;
@@ -13460,40 +12960,6 @@ export interface components {
             trackerIntakeEnabled: boolean;
             /** @description After a harness update, idle open sessions restart on the new release instead of running the old one until they happen to restart. */
             versionRefresh: boolean;
-        };
-        ShareLinkAccessRequest: {
-            /** @enum {string} */
-            access: "anyone" | "restricted";
-            shareId: string;
-        };
-        ShareLinkRecord: {
-            /**
-             * @description Who the link opens for, as last known.
-             * @enum {string}
-             */
-            access?: "anyone" | "restricted";
-            /** @description The file's version when published: a local file's "<size>:<modification time in ms>", a cloud file's SHA-256. */
-            fingerprint?: string;
-            /** @description For an HTML page, each file it used and its version then; empty for one that was missing. */
-            pageFiles?: {
-                [key: string]: string;
-            };
-            shareId: string;
-            /** @description The link's address while it is active. */
-            url?: string;
-        };
-        ShareLinkState: {
-            /** @enum {string} */
-            access?: "anyone" | "restricted";
-            shareId: string;
-            url: string;
-        };
-        ShareLinksResponse: {
-            generation: number;
-            /** @description Keyed by the JSON array [control plane URL, session, path] or [control plane URL, session, "", artifact ID]. */
-            records: {
-                [key: string]: components["schemas"]["ShareLinkRecord"];
-            } | null;
         };
         ShellTerminalEnvelope: {
             shellTerminal: components["schemas"]["ShellTerminalResponse"];
@@ -13914,13 +13380,6 @@ export interface components {
             /** @description Artifact-directory-relative file path, as listed in the session's artifactFiles. */
             path: string;
         };
-        SyncShareLinksRequest: {
-            baseUrl: string;
-            /** @description The person's active links; a recorded link not listed is no longer active. */
-            links: components["schemas"]["ShareLinkState"][];
-            /** @description The generation read before the list was requested: a link written after it is left as written. */
-            since: number;
-        };
         SystemMemoryResponse: {
             /** @description What the kernel would hand out without swapping (MemAvailable). */
             availableBytes: number;
@@ -13976,17 +13435,6 @@ export interface components {
             taskId: string;
             turnId?: string;
             url?: string;
-        };
-        TelemetryIdentityResponse: {
-            cloudUserId?: string;
-            daemonVersion?: string;
-            distinctId: string;
-            githubLogin?: string;
-            installId?: string;
-            isSignedIn?: null | boolean;
-            lifetimeSessions?: null | number;
-            lifetimeWorkSessions?: null | number;
-            optedOut: boolean;
         };
         TerminalShellCheckResponse: {
             executable: boolean;
@@ -14057,10 +13505,6 @@ export interface components {
         };
         UnavailableChatAgentsResponse: {
             agents: components["schemas"]["UnavailableChatAgent"][];
-        };
-        UnreadableLocalSkill: {
-            folder: string;
-            reason: string;
         };
         UnregisterPushDeviceResponse: {
             deleted: boolean;
@@ -22079,295 +21523,6 @@ export interface operations {
             };
         };
     };
-    listCloudSuggestionRequests: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CloudSuggestionRequestsResponse"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    resolveCloudSuggestionRequest: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                requestId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CloudSuggestionOutcomeRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CloudSuggestionRequestView"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    getCloudSuggestionAdvice: {
-        parameters: {
-            query?: {
-                /** @description Workers the agent is about to start; 0 or absent for one long task. */
-                workers?: null | number;
-            };
-            header?: {
-                /** @description Opaque browser capability injected into the owning AO worker. */
-                "X-AO-Browser-Capability"?: string;
-            };
-            path: {
-                /** @description Session identifier, e.g. project-1. */
-                sessionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CloudAdviceResponse"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    requestCloudSuggestion: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Opaque browser capability injected into the owning AO worker. */
-                "X-AO-Browser-Capability"?: string;
-            };
-            path: {
-                /** @description Session identifier, e.g. project-1. */
-                sessionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CloudSuggestionRequest"];
-            };
-        };
-        responses: {
-            /** @description Accepted */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CloudSuggestionSubmitResponse"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    reportCloudSuggestionState: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CloudSuggestionStateRequest"];
-            };
-        };
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
     getDesktopSessionArtifacts: {
         parameters: {
             query?: never;
@@ -27094,35 +26249,6 @@ export interface operations {
             };
         };
     };
-    issueRemoteHostAccountToken: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ControllersRemoteHostAccountTokenResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
     pairRemoteHostDevice: {
         parameters: {
             query?: never;
@@ -29583,60 +28709,6 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    recordArtifactSnapshotShare: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Session identifier, e.g. project-1. */
-                sessionId: string;
-                /** @description The snapshot's ID, from prepareArtifactSnapshot. */
-                snapshotId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RecordSnapshotShareRequest"];
-            };
-        };
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Found */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -41577,163 +40649,6 @@ export interface operations {
             };
         };
     };
-    listLocalSkills: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LocalSkillsResponse"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    getLocalSkillBundle: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The skill's folder name. */
-                folder: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/gzip": string;
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    packChosenSkill: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PackSkillRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/gzip": string;
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
     updateCommitAttribution: {
         parameters: {
             query?: never;
@@ -42298,234 +41213,6 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    listShareLinkRecords: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ShareLinksResponse"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    setShareLinkRecord: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetShareLinkRequest"];
-            };
-        };
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    forgetShareLinkRecords: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The share link's ID. */
-                shareId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    setShareLinkRecordAccess: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ShareLinkAccessRequest"];
-            };
-        };
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    adoptShareLinkRecord: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AdoptShareLinkRequest"];
-            };
-        };
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    syncShareLinkRecords: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SyncShareLinksRequest"];
-            };
-        };
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Bad Request */
-            400: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -43291,35 +41978,6 @@ export interface operations {
             };
         };
     };
-    getTelemetryIdentity: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TelemetryIdentityResponse"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
     listTerminalShells: {
         parameters: {
             query?: never;
@@ -43608,57 +42266,6 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UsageReportResponse"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    getUsageCloudReport: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ControllersUsageCloudReportRequest"];
-            };
-        };
         responses: {
             /** @description OK */
             200: {

@@ -1,13 +1,12 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useRef, useSyncExternalStore } from "react";
 import { useRestoreSession } from "../hooks/useRestoreSession";
-import { cloudProjectsQueryKey, sharedCloudWorkspacesQueryKey, useCloudProjectsQuery, useCloudSessionsQuery, remoteWorkspaceQueryKey, toCloudWorkspace, useWorkspaceQuery, workspaceQueryOptions } from "../hooks/useWorkspaceQuery";
-import { useCloudOrg } from "../hooks/useCloudOrg";
+import { remoteWorkspaceQueryKey, useWorkspaceQuery, workspaceQueryOptions } from "../hooks/useWorkspaceQuery";
 import { useUiStore } from "../stores/ui-store";
 import { LOCAL_HOST } from "./hosts";
 import { appI18n } from "../i18n/instance";
-import { CLOUD_PROJECT_KIND, type WorkspaceSummary } from "../types/workspace";
+import { type WorkspaceSummary } from "../types/workspace";
 import { anchorSpells, missingAnchorNotice, parseAppLink, planAppLink, revealAnchor, type AppLinkProject, type AppLinkTarget } from "./app-links";
 import { projectNavigateTarget, useNavigateToSession } from "./navigate-to-session";
 import { parseArtifactLink, parseSessionLink, resolveSessionLink } from "./session-links";
@@ -20,25 +19,8 @@ export type SessionLinkSource = {
 };
 
 function useLocalLinkSource(_hostId: string): SessionLinkSource {
-	const query = useWorkspaceQuery({ includeCloud: false });
+	const query = useWorkspaceQuery({ });
 	return { ready: query.isSuccess, isLoading: query.isLoading, isError: query.isError, workspaces: query.data ?? [] };
-}
-
-function useCloudLinkSource(_hostId: string): SessionLinkSource {
-	const projects = useCloudProjectsQuery();
-	const sessions = useCloudSessionsQuery();
-	const { org, ready: orgReady } = useCloudOrg();
-	const workspaces = useMemo(() => {
-		if (!org?.id) return [];
-		return (projects.data ?? []).map((project) => toCloudWorkspace(project, sessions.data ?? [], org.id));
-	}, [org?.id, projects.data, sessions.data]);
-	return {
-		ready: orgReady && Boolean(org?.id) && projects.isSuccess && sessions.isSuccess,
-		// Signed out means the source is absent, not that it is on its way.
-		isLoading: orgReady && (projects.isLoading || sessions.isLoading),
-		isError: projects.isError || sessions.isError,
-		workspaces,
-	};
 }
 
 function useRemoteLinkSource(hostId: string): SessionLinkSource {
@@ -57,15 +39,15 @@ function useRemoteLinkSource(hostId: string): SessionLinkSource {
 	};
 }
 
-export function useSessionLinkSource(sourceHostId?: string, sourceKind?: "cloud"): SessionLinkSource {
+export function useSessionLinkSource(sourceHostId?: string): SessionLinkSource {
 	const remoteHostId = sourceHostId && sourceHostId !== LOCAL_HOST ? sourceHostId : undefined;
-	const useSource = remoteHostId ? useRemoteLinkSource : sourceKind === "cloud" ? useCloudLinkSource : useLocalLinkSource;
+	const useSource = remoteHostId ? useRemoteLinkSource : useLocalLinkSource;
 	return useSource(remoteHostId ?? "");
 }
 
-export function useSessionLinkNavigation(sourceHostId?: string, sourceKind?: "cloud"): (url: string) => boolean {
+export function useSessionLinkNavigation(sourceHostId?: string): (url: string) => boolean {
 	const remoteHostId = sourceHostId && sourceHostId !== LOCAL_HOST ? sourceHostId : undefined;
-	const source = useSessionLinkSource(sourceHostId, sourceKind);
+	const source = useSessionLinkSource(sourceHostId);
 	const navigateToSession = useNavigateToSession();
 	const showGlobalToast = useUiStore((state) => state.showGlobalToast);
 	const requestWorkspaceFileOpen = useUiStore((state) => state.requestWorkspaceFileOpen);
@@ -87,7 +69,7 @@ export function useSessionLinkNavigation(sourceHostId?: string, sourceKind?: "cl
 			return false;
 		}
 		if (!source.ready) {
-			showGlobalToast(`Orchestrator could not verify that session. Check the ${remoteHostId ? "host" : sourceKind === "cloud" ? "Cloud" : "daemon"} connection and try again.`, undefined, {
+			showGlobalToast(`Orchestrator could not verify that session. Check the ${remoteHostId ? "host" : "daemon"} connection and try again.`, undefined, {
 				tone: "error",
 				placement: "top-center",
 				dismissible: true,
@@ -126,7 +108,7 @@ export function useSessionLinkNavigation(sourceHostId?: string, sourceKind?: "cl
 		if (remoteHostId) navigateToSession(resolved.projectId, resolved.sessionId, remoteHostId);
 		else navigateToSession(resolved.projectId, resolved.sessionId);
 		return true;
-	}, [navigateToSession, openAppLink, queryClient, remoteHostId, requestWorkspaceFileOpen, restoreSession, showGlobalToast, source, sourceKind]);
+	}, [navigateToSession, openAppLink, queryClient, remoteHostId, requestWorkspaceFileOpen, restoreSession, showGlobalToast, source]);
 }
 
 type KnownProjects = { find: (id: string) => AppLinkProject | undefined; complete: boolean };
@@ -142,25 +124,17 @@ function knownProjects(queryClient: QueryClient, remoteHostId: string | undefine
 	if (remoteHostId) {
 		const state = queryClient.getQueryState<WorkspaceSummary[]>(remoteWorkspaceQueryKey(remoteHostId));
 		const workspaces = state?.data ?? [];
-		return { find: (id) => workspaces.some((workspace) => workspace.id === id) ? { cloud: false } : undefined, complete: state?.status === "success" };
+		return { find: (id) => workspaces.some((workspace) => workspace.id === id) ? { } : undefined, complete: state?.status === "success" };
 	}
-	const cache = queryClient.getQueryCache();
 	const local = queryClient.getQueryState<WorkspaceSummary[]>(workspaceQueryOptions.queryKey);
-	const cloud = cache.findAll({ queryKey: cloudProjectsQueryKey });
-	const shared = cache.findAll({ queryKey: sharedCloudWorkspacesQueryKey });
-	// A Cloud list that never ran (signed out, Cloud off) is no list; one still
-	// loading or failed leaves the answer open, so the link is trusted.
-	const cloudSettled = [...cloud, ...shared].every((query) => query.state.status === "success" || (query.state.status === "pending" && query.state.fetchStatus === "idle"));
-	const ids = (queries: typeof cloud) => queries.flatMap((query) => ((query.state.data ?? []) as Array<{ id: string }>).map((project) => project.id));
-	const cloudIds = new Set([...ids(cloud), ...ids(shared)]);
 	const localProjects = local?.data ?? [];
 	return {
 		find: (id) => {
 			const project = localProjects.find((workspace) => workspace.id === id);
-			if (project) return { cloud: project.kind === CLOUD_PROJECT_KIND };
-			return cloudIds.has(id) ? { cloud: true } : undefined;
+			if (project) return { };
+			return undefined;
 		},
-		complete: local?.status === "success" && cloudSettled,
+		complete: local?.status === "success",
 	};
 }
 

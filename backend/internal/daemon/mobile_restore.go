@@ -26,6 +26,12 @@ func restoreMobileOnBoot(path string, bs *controllers.BridgeService) error {
 	if !state.Enabled && !state.KeepAwake {
 		return nil
 	}
+	if state.Enabled && !state.LoopbackOnly && !state.NoPublicTunnel && !state.AllowPublicTunnel {
+		state.NoPublicTunnel = true
+		if err := mobilebridge.Save(path, state); err != nil {
+			return errors.Errorf("disable implicit public tunnel: %w", err)
+		}
+	}
 	if err := bs.RestoreOnBoot(state); err != nil {
 		return errors.Errorf("restore mobile and awake settings: %w", err)
 	}

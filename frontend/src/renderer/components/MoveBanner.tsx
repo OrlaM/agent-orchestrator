@@ -96,7 +96,7 @@ function MoveRequestRow({ session, start }: { session: WorkspaceSession; start: 
 			const res = await clientForSessionHost(session.hostId).GET("/api/v1/sessions/{sessionId}/move-request", { params: { path: { sessionId: session.id } } });
 			return res.data?.request ?? null;
 		},
-		enabled: !session.cloud && sessionIsActive(session),
+		enabled: sessionIsActive(session),
 		refetchInterval: working ? 3000 : false,
 	}).data;
 	return request ? <MoveRequestCard session={session} request={request} start={start} /> : null;

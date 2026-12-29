@@ -36,7 +36,7 @@ vi.mock("./artifact-menu", () => ({ useArtifactActions: () => ({ openMenu: vi.fn
 vi.mock("./Toast", () => ({ ToastHost: "ToastHost" }));
 vi.mock("./haptics", () => ({ haptics: { tap: vi.fn() } }));
 vi.mock("./RouteErrorBoundary", () => ({ RouteErrorBoundary: () => null }));
-vi.mock("./useArtifactsBackend", () => ({ useArtifactsBackend: () => ({ backend: fixtures.backend, cloud: false }) }));
+vi.mock("./useArtifactsBackend", () => ({ useArtifactsBackend: () => ({ backend: fixtures.backend }) }));
 vi.mock("./useSessionArtifacts", () => ({
 	useSessionArtifacts: () => ({ artifacts: null, loading: false, error: undefined, reload: vi.fn(), markDeleted: vi.fn() }),
 }));

@@ -82,7 +82,7 @@ const project = (id: string, extra: Record<string, string> = {}) => ({ id, name:
 async function render(projects: ReturnType<typeof project>[]) {
 	const seen: { current: ReadonlyMap<string, string> } = { current: new Map() };
 	function Probe() {
-		seen.current = hook.useProjectAvatars(projects as never, 156);
+		seen.current = hook.useProjectAvatars(projects as never);
 		return null;
 	}
 	await act(async () => { create(createElement(Probe)); });
@@ -103,52 +103,11 @@ describe("useProjectAvatars", () => {
 		expect(seen.current.get(key)).toBe(`file:///cache/project-avatars/${hook.avatarFileName(url)}`);
 	});
 
-	it("takes the daemon's id-based picture, keeps it on disk, and remembers its URL", async () => {
-		state.details.set("app", { repo: "https://github.com/old/app.git", canonicalRepo: "acme/app", canonicalOwnerAvatarUrl: "https://avatars.githubusercontent.com/u/7?v=4" });
+	it("never downloads a missing picture or contacts a repository for details", async () => {
+		state.storage.set("ao.projectAvatarUrls", JSON.stringify({ [key]: "https://example.test/user" }));
 		const seen = await render([project("app")]);
-		const url = "https://avatars.githubusercontent.com/u/7?v=4&s=156";
-		expect(state.downloads).toEqual([url]);
-		expect(seen.current.get(key)).toBe(`file:///cache/project-avatars/${hook.avatarFileName(url)}`);
-		expect(JSON.parse(state.storage.get("ao.projectAvatarUrls") ?? "{}")).toEqual({ [key]: url });
-	});
-
-	it("draws nothing from the network: the initials stay until the picture is on disk", async () => {
-		const original = (await import("expo-file-system")).File.downloadFileAsync;
-		const { File } = await import("expo-file-system");
-		(File as unknown as { downloadFileAsync: unknown }).downloadFileAsync = () => new Promise(() => {});
-		try {
-			state.details.set("app", { repo: "https://github.com/acme/app.git" });
-			const seen = await render([project("app")]);
-			expect(seen.current.has(key)).toBe(false);
-		} finally {
-			(File as unknown as { downloadFileAsync: unknown }).downloadFileAsync = original;
-		}
-	});
-
-	it("reads a Cloud project's picture from its own repository, asking no machine", async () => {
-		const seen = await render([project("web", { hostId: "cloud", repo: "git@github.com:vercel/web.git" })]);
+		expect(seen.current.has(key)).toBe(false);
+		expect(state.downloads).toEqual([]);
 		expect(state.getProject).toEqual([]);
-		expect(state.downloads).toEqual(["https://avatars.githubusercontent.com/vercel?s=156"]);
-		expect(seen.current.get(hostedProjectKey({ id: "web", hostId: "cloud" }))).toMatch(/^file:\/\/\/cache\/project-avatars\//);
-	});
-
-	it("replaces a kept picture with an owner's new one of the same size", async () => {
-		const url = "https://avatars.githubusercontent.com/acme?s=156";
-		const kept = `file:///cache/project-avatars/${hook.avatarFileName(url)}`;
-		state.files.add(kept);
-		state.contents.set(kept, "old picture");
-		state.remote.set(url, "new picture");
-		await render([project("web", { hostId: "cloud", repo: "https://github.com/acme/web.git" })]);
-		expect(state.contents.get(kept)).toBe("new picture");
-	});
-
-	it("keeps the other projects' remembered URLs when a Cloud project answers before they are read", async () => {
-		const other = hostedProjectKey({ id: "api", hostId: "mac" });
-		state.storage.set("ao.projectAvatarUrls", JSON.stringify({ [other]: "https://avatars.githubusercontent.com/u/9?v=4&s=156" }));
-		await render([project("web", { hostId: "cloud", repo: "https://github.com/acme/web.git" })]);
-		expect(JSON.parse(state.storage.get("ao.projectAvatarUrls") ?? "{}")).toEqual({
-			[other]: "https://avatars.githubusercontent.com/u/9?v=4&s=156",
-			[hostedProjectKey({ id: "web", hostId: "cloud" })]: "https://avatars.githubusercontent.com/acme?s=156",
-		});
 	});
 });

@@ -186,12 +186,8 @@ it("draws a PR's queued comments as one line: counts, reviewers people first, an
 		nudge("3", "coderabbitai[bot]", "a.ts:9", "2026-11-29T09:01:00Z"),
 		nudge("4", "coderabbitai[bot]", "c.ts:1", "2026-11-29T09:02:00Z"),
 	], true);
-	// "PC": the avatars' initials, drawn under the pictures until they load.
 	expect(textOf(line())).toBe("4 comments fromPCPrasad-D-Ware and coderabbitaion#9342·after this turn");
-	expect(renderer!.root.findAll((node) => (node.type as unknown) === "Image").map((node) => node.props.source.uri)).toEqual([
-		"https://github.com/Prasad-D-Ware.png?size=64",
-		"https://github.com/coderabbitai.png?size=64",
-	]);
+	expect(renderer!.root.findAll((node) => (node.type as unknown) === "Image")).toEqual([]);
 	expect(renderer!.root.findAll((node) => node.props.testID === "pull-request-feedback-comment")).toEqual([]);
 });
 

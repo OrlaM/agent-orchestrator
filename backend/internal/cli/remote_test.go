@@ -171,7 +171,7 @@ func TestRemoteCLITunnelRefusesLoopbackOnlyListener(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	writeRunFileFor(t, cfg, srv)
-	_, _, err := executeCLI(t, Deps{ProcessAlive: func(int) bool { return true }}, "remote", "on", "--lan")
+	_, _, err := executeCLI(t, Deps{ProcessAlive: func(int) bool { return true }}, "remote", "on", "--tunnel", "--lan")
 	if err == nil || !strings.Contains(err.Error(), "ao remote off") {
 		t.Fatalf("wrong-mode CLI error = %v, want disable-first guidance", err)
 	}
@@ -185,7 +185,7 @@ func TestRemoteCLITunnelExistingListenerKeepsPassword(t *testing.T) {
 	// one in progress is reported as on its way.
 	for installing, want := range map[bool]string{
 		true:  "Tunnel: downloading cloudflared",
-		false: "Tunnel unavailable: install cloudflared, then rerun `ao remote on`",
+		false: "Tunnel unavailable: install cloudflared, then rerun `ao remote on --tunnel`",
 	} {
 		t.Run(fmt.Sprint(installing), func(t *testing.T) {
 			cfg := setConfigEnv(t)
@@ -282,6 +282,10 @@ func TestRemoteCLIRejectsArgsAndPreservesDaemonError(t *testing.T) {
 func TestRemoteCLIHeadlessStartupHint(t *testing.T) {
 	setConfigEnv(t)
 	_, _, err := executeCLI(t, Deps{}, "remote", "on")
+	if err == nil || !strings.Contains(err.Error(), "--tunnel") {
+		t.Fatalf("expected an explicit transport choice, got %v", err)
+	}
+	_, _, err = executeCLI(t, Deps{}, "remote", "on", "--tunnel")
 	if err == nil || !strings.Contains(hintFor(err), "ao daemon") {
 		t.Fatalf("missing daemon error = %v, want headless startup hint", err)
 	}
@@ -298,25 +302,8 @@ func TestRemoteCLISaysALinkedMachinesAddressIsFixed(t *testing.T) {
 	out, _, err := executeCLI(t, Deps{ProcessAlive: func(int) bool { return true }}, "remote")
 	if err != nil || !strings.Contains(out, "https://h-0d483066194a12a5dc17.useao.dev:443") ||
 		!strings.Contains(out, "Fixed address: it stays the same after restarts.") || strings.Contains(out, "Quick tunnel") ||
-		!strings.Contains(out, "Linked to an Orchestrator account") {
+		strings.Contains(out, "Orchestrator account") {
 		t.Fatalf("fixed address status = %q, %v", out, err)
-	}
-}
-
-// A machine whose account link AO Cloud refuses must not claim the
-// account's devices list it (#7976).
-func TestRemoteCLISaysARefusedLinkMayNotBeListed(t *testing.T) {
-	cfg := setConfigEnv(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"enabled":true,"accountLinked":true,"accountLinkRefused":true,"hostId":"host-a","password":"pairing-secret","endpoints":[{"kind":"tunnel","host":"quick.trycloudflare.com","port":443,"secure":true}],"tunnel":{"supported":true,"running":true,"ready":true}}`)
-	}))
-	t.Cleanup(srv.Close)
-	writeRunFileFor(t, cfg, srv)
-	out, _, err := executeCLI(t, Deps{ProcessAlive: func(int) bool { return true }}, "remote")
-	if err != nil || strings.Contains(out, "devices list this machine") ||
-		!strings.Contains(out, "Orchestrator Cloud refuses this machine's account link") || !strings.Contains(out, "ao remote on") {
-		t.Fatalf("refused link status = %q, %v", out, err)
 	}
 }
 

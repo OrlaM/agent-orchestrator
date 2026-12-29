@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { useUiStore } from "../stores/ui-store";
 
 /** Open Settings after the menu restores its trigger, so stacked dialogs retain focus. */
-export function useAgentManagementMenu(focusAgentId?: string, hostId?: string, harnessView?: "local" | "cloud") {
+export function useAgentManagementMenu(focusAgentId?: string, hostId?: string, harnessView?: "local") {
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	// The agent Settings opens on, or true for the hook's own.
 	const pending = useRef<string | boolean>(false);

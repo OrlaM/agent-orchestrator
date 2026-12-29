@@ -105,7 +105,7 @@ export function SidebarNotificationsSection({ children }: { children: ReactNode 
 		if (splitRef.current) applyNotificationsHeight(splitRef.current, height);
 	}, [height]);
 	return (
-		<div ref={splitRef} className="sidebar-notifications-section" role="region" aria-label={t("notify.title")} data-telemetry-surface="notifications_panel">
+		<div ref={splitRef} className="sidebar-notifications-section" role="region" aria-label={t("notify.title")}>
 			<SidebarSectionDivider splitRef={splitRef} notifications />
 			<div className="board-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
 				{children}

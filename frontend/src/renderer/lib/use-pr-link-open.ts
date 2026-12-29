@@ -26,7 +26,7 @@ export function usePullRequestLinkOpen(session: WorkspaceSession, hostId?: strin
 		const workspaces = queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKeyForHost(hostId)) ?? [];
 		const owner = ownPR
 			? session
-			: workspaces.flatMap((workspace) => workspace.sessions).find((candidate) => !candidate.cloud && owned(candidate));
+			: workspaces.flatMap((workspace) => workspace.sessions).find((candidate) => owned(candidate));
 		const pr = ownPR ?? (owner && owned(owner));
 		if (!owner || !pr) return false;
 		// The session's own spelling of the PR, not the link's (which may carry a
@@ -35,5 +35,5 @@ export function usePullRequestLinkOpen(session: WorkspaceSession, hostId?: strin
 		if (owner.id !== session.id) navigateToSession(owner.workspaceId, owner.id, hostId);
 		return true;
 	}, [hostId, navigateToSession, queryClient, session]);
-	return session.cloud ? undefined : open;
+	return open;
 }

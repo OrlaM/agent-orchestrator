@@ -3,7 +3,6 @@ import type { SessionProvisionStep } from "../../types/workspace";
 import { SessionTopbarActions } from "../SessionTopbarActions";
 import type { ConversationSnapshot } from "../../types/conversation";
 import { ChatWorkspace } from "./ChatWorkspace";
-import { CloudSessionStartupLoader } from "../CloudSessionStartupLoader";
 
 export function startingConversationSnapshot(sessionId: string, harness: ConversationSnapshot["harness"]): ConversationSnapshot {
 	return {
@@ -20,17 +19,16 @@ export function startingConversationSnapshot(sessionId: string, harness: Convers
  * startup shimmer, as a local one does; other cloud providers (Coder) start
  * behind the startup screen, which shows their steps and workspace link.
  */
-export function OrchestratorStartingChat({ steps, cloud = false, freestyle = false, coderWorkspaceUrl, harness }: { steps?: readonly SessionProvisionStep[]; cloud?: boolean; freestyle?: boolean; coderWorkspaceUrl?: string; harness?: string }) {
+export function OrchestratorStartingChat({ steps, harness }: { steps?: readonly SessionProvisionStep[]; freestyle?: boolean; coderWorkspaceUrl?: string; harness?: string }) {
 	// The harness being started picks the agent icon; Claude Code only when
 	// the project names none and no orchestrator session exists yet.
 	const snapshot = useMemo(() => startingConversationSnapshot("pending-orchestrator", harness || "claude-code"), [harness]);
-	if (cloud && !freestyle) return <CloudSessionStartupLoader coderWorkspaceUrl={coderWorkspaceUrl} />;
 	return <ChatWorkspace
 		snapshot={snapshot}
 		sessionRole="orchestrator"
 		startingSteps={steps}
 		newWorkDisabled
-		pendingInPlaceStart={cloud && freestyle}
+		pendingInPlaceStart={false}
 		inlineHeader
 		headerActions={
 			<div className="session-topbar-session-chrome flex shrink-0 items-center" data-compact-session-chrome="false">

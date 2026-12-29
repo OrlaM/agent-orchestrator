@@ -2,8 +2,6 @@ package controllers
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -38,48 +36,6 @@ type mobileBridge interface {
 // (status/enable/disable/regenerate) over the loopback API, delegating to a
 // mobileBridge and stamping the unencrypted-LAN warning onto every response.
 type MobileController struct{ Bridge mobileBridge }
-
-// RemoteHostAccountTokenResponse carries a separate credential to register
-// under an AO account. It is returned only to a caller with the pairing
-// password or the current account credential; the Cloud account never
-// receives the pairing password.
-type RemoteHostAccountTokenResponse struct {
-	HostID string `json:"hostId"`
-	Token  string `json:"token"`
-	// HostKey is the machine's Ed25519 public key, unpadded base64url, for
-	// the account listing: AO Cloud then needs the machine's own signature.
-	HostKey string `json:"hostKey"`
-}
-
-// IssueAccountToken returns a credential for account discovery after the caller
-// proves knowledge of the host's original connection password.
-func (c *MobileController) IssueAccountToken(w http.ResponseWriter, r *http.Request) {
-	issuer, ok := c.Bridge.(interface {
-		IssueAccountToken(string, string) (RemoteHostAccountTokenResponse, error)
-	})
-	if !ok {
-		envelope.WriteAPIError(w, r, http.StatusNotImplemented, "not_implemented", "REMOTE_HOST_ACCOUNT_TOKEN", "account pairing is unavailable", nil)
-		return
-	}
-	password := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	accountID := strings.TrimSpace(r.Header.Get("X-AO-Account-ID"))
-	var result RemoteHostAccountTokenResponse
-	var err error
-	// A device token is the proof: the device holds no pairing password.
-	if device, ok := c.Bridge.(interface {
-		IssueAccountTokenForDevice(string) (RemoteHostAccountTokenResponse, error)
-	}); ok && requestscope.CredentialFrom(r.Context()).Kind == requestscope.CredentialDevice {
-		result, err = device.IssueAccountTokenForDevice(accountID)
-	} else {
-		result, err = issuer.IssueAccountToken(password, accountID)
-	}
-	if err != nil {
-		envelope.WriteAPIError(w, r, http.StatusForbidden, "forbidden", "REMOTE_HOST_ACCOUNT_TOKEN", "connection password required", nil)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	envelope.WriteJSON(w, http.StatusOK, result)
-}
 
 // NewPairingCode handles POST /api/v1/mobile/pairing-code. The route is
 // loopback-only, so only this machine can let a new device in.
@@ -196,7 +152,7 @@ func (c *MobileController) StartRemoteAccess(w http.ResponseWriter, r *http.Requ
 
 // Enable turns the bridge on and returns the resulting status (with password).
 func (c *MobileController) Enable(w http.ResponseWriter, r *http.Request) {
-	res, err := c.Bridge.Enable()
+	res, err := c.Bridge.EnableLANOnly()
 	if err != nil {
 		envelope.WriteAPIError(w, r, http.StatusInternalServerError, "internal", "MOBILE_ENABLE", err.Error(), nil)
 		return
@@ -423,17 +379,6 @@ type BridgeService struct {
 	// Guards Tunnel, which ensureTunnel may replace while HTTP handlers read it.
 	tunnelMu sync.RWMutex
 
-	// refusedAccountHash is the account token digest AO Cloud last refused
-	// the machine's address publish for. AO Cloud answers one 401 for a link
-	// no account lists and for a listed one whose credential it does not
-	// accept, so this says only that AO Cloud refuses the link. Empty once a
-	// publish is accepted.
-	refusedMu          sync.Mutex
-	refusedAccountHash string
-	// listingNudge asks the address publisher to publish now instead of
-	// waiting out its backoff. Buffered so a nudge is never lost or blocks.
-	listingNudgeOnce sync.Once
-	listingNudge     chan struct{}
 	// tunnelResolving is closed once ResolveTunnelInBackground's lookup ends.
 	// Nil when no background lookup was started.
 	tunnelResolving chan struct{}
@@ -469,51 +414,6 @@ func first(hosts []string) string {
 	return hosts[0]
 }
 
-// NoteAccountListing records whether AO Cloud accepted the machine's address
-// publish under the account token digest hash, so Status can tell a link AO
-// Cloud accepts from one it refuses.
-func (b *BridgeService) NoteAccountListing(hash string, accepted bool) {
-	b.refusedMu.Lock()
-	defer b.refusedMu.Unlock()
-	if accepted {
-		if b.refusedAccountHash == hash {
-			b.refusedAccountHash = ""
-		}
-		return
-	}
-	b.refusedAccountHash = hash
-}
-
-func (b *BridgeService) accountLinkRefused(hash string) bool {
-	b.refusedMu.Lock()
-	defer b.refusedMu.Unlock()
-	return hash != "" && b.refusedAccountHash == hash
-}
-
-// accountOwner is the account that holds the current account token, or ""
-// when no token is held or its issue did not name an account.
-func accountOwner(st mobilebridge.State) string {
-	if st.AccountTokenHash == "" {
-		return ""
-	}
-	return st.AccountTokenOwner
-}
-
-// ListingNudges delivers a value whenever the address publisher should
-// publish again at once, such as right after a device linked the machine.
-func (b *BridgeService) ListingNudges() <-chan struct{} {
-	b.listingNudgeOnce.Do(func() { b.listingNudge = make(chan struct{}, 1) })
-	return b.listingNudge
-}
-
-func (b *BridgeService) nudgeListing() {
-	b.listingNudgeOnce.Do(func() { b.listingNudge = make(chan struct{}, 1) })
-	select {
-	case b.listingNudge <- struct{}{}:
-	default:
-	}
-}
-
 // Status reports the current bridge state, host, and port. The plaintext
 // password is included only while the bridge is enabled (loopback route only).
 func (b *BridgeService) Status() MobileStatusResponse {
@@ -535,9 +435,6 @@ func (b *BridgeService) Status() MobileStatusResponse {
 	}
 	res := MobileStatusResponse{
 		Enabled:             enabled,
-		AccountLinked:       st.AccountTokenHash != "",
-		AccountLinkRefused:  b.accountLinkRefused(st.AccountTokenHash),
-		AccountOwner:        accountOwner(st),
 		LoopbackOnly:        st.LoopbackOnly,
 		NoPublicTunnel:      st.NoPublicTunnel,
 		UseTailscale:        st.UseTailscale,
@@ -778,9 +675,7 @@ func (b *BridgeService) verifyTailnet(run uint64) {
 	if b.probeTailscale(link) != nil {
 		err = &TailscaleFailure{Reason: "unreachable", Detail: link}
 	}
-	if b.settleServeCheck(run, err) && err == nil {
-		b.nudgeListing()
-	}
+	b.settleServeCheck(run, err)
 }
 
 // securePairingStatus assembles the SecurePairing block of Status from the
@@ -999,20 +894,13 @@ func (b *BridgeService) enableWithPasswordLocked(pw string, noPublicTunnel, loop
 	// Preserve the persisted SecurePairing and KeepAwake flags while selecting
 	// whether this enable is allowed to start a managed public tunnel.
 	retired := prevSt.RetiredPasswordHash
-	accountTokenHash := prevSt.AccountTokenHash
-	accountToken := prevSt.AccountToken
-	accountTokenOwner := prevSt.AccountTokenOwner
 	if prevSt.Password != "" && prevSt.Password != pw {
 		// ponytail: retain only one revoked password across daemon restarts;
 		// keep more history only if multi-rotation stale clients are observed.
 		retired = mobilebridge.HashPassword(prevSt.Password)
-		// Password rotation is the user's credential-revocation action. A
-		// previously synced account token must not bypass it.
-		accountTokenHash = ""
-		accountToken = ""
-		accountTokenOwner = ""
 	}
-	nextSt := mobilebridge.State{Enabled: true, Password: pw, LastPort: port, RetiredPasswordHash: retired, AccountTokenHash: accountTokenHash, AccountToken: accountToken, AccountTokenOwner: accountTokenOwner, RequireDeviceCredentials: prevSt.RequireDeviceCredentials, SecurePairing: prevSt.SecurePairing, ServeCleanupPending: prevSt.ServeCleanupPending, ServePort: prevSt.ServePort, KeepAwake: prevSt.KeepAwake, KeepAwakeLid: prevSt.KeepAwakeLid, BrowserRemoteAccess: prevSt.BrowserRemoteAccess, NoPublicTunnel: noPublicTunnel || prevSt.UseTailscale, UseTailscale: prevSt.UseTailscale, LoopbackOnly: loopbackOnly}
+	nextSt := mobilebridge.State{Enabled: true, Password: pw, LastPort: port, RetiredPasswordHash: retired, RequireDeviceCredentials: prevSt.RequireDeviceCredentials, SecurePairing: prevSt.SecurePairing, ServeCleanupPending: prevSt.ServeCleanupPending, ServePort: prevSt.ServePort, KeepAwake: prevSt.KeepAwake, KeepAwakeLid: prevSt.KeepAwakeLid, BrowserRemoteAccess: prevSt.BrowserRemoteAccess, NoPublicTunnel: noPublicTunnel || prevSt.UseTailscale, UseTailscale: prevSt.UseTailscale, LoopbackOnly: loopbackOnly}
+	nextSt.AllowPublicTunnel = !nextSt.NoPublicTunnel
 	if err := mobilebridge.Save(b.ConfigPath, nextSt); err != nil {
 		// Persist failed after the listener came up. A running listener still
 		// serves the old hash; a fresh enable must tear the listener back down.
@@ -1031,12 +919,6 @@ func (b *BridgeService) enableWithPasswordLocked(pw string, noPublicTunnel, loop
 	}
 	if wasRunning {
 		b.LAN.SetPasswordHash(nextHash)
-	}
-	if accountTokenHash != prevSt.AccountTokenHash {
-		if setter, ok := b.LAN.(interface{ SetAccountTokenHash(string) }); ok {
-			setter.SetAccountTokenHash(accountTokenHash)
-		}
-		b.nudgeTunnel() // the new password revoked the account link
 	}
 	// Re-point the proxy at the port Start actually bound. This runs on every
 	// listener start driven through this method — enable and password rotation
@@ -1099,21 +981,10 @@ func (b *BridgeService) RestoreOnBoot(state mobilebridge.State) error {
 	}
 
 	prevHash := b.LAN.PasswordHash()
-	accountSetter, hasAccountSetter := b.LAN.(interface {
-		SetAccountTokenHash(string)
-		AccountTokenHash() string
-	})
-	previousAccountHash := ""
-	if hasAccountSetter {
-		previousAccountHash = accountSetter.AccountTokenHash()
-	}
 	if state.RetiredPasswordHash != "" {
 		b.LAN.SetPasswordHash(state.RetiredPasswordHash)
 	}
 	b.LAN.SetPasswordHash(mobilebridge.HashPassword(state.Password))
-	if setter, ok := b.LAN.(interface{ SetAccountTokenHash(string) }); ok {
-		setter.SetAccountTokenHash(state.AccountTokenHash)
-	}
 	b.applyPasswordLogin(state)
 	start := b.LAN.Start
 	if state.LoopbackOnly {
@@ -1122,88 +993,10 @@ func (b *BridgeService) RestoreOnBoot(state mobilebridge.State) error {
 	port, err := start(state.LastPort)
 	if err != nil {
 		b.LAN.SetPasswordHash(prevHash)
-		if hasAccountSetter {
-			accountSetter.SetAccountTokenHash(previousAccountHash)
-		}
 		return errors.Join(err, wakeErr)
 	}
 	b.startConnectorsLocked(port, state)
 	return wakeErr
-}
-
-// hostPublicKey is the machine's host key for the listing, or empty when it
-// cannot be read: the listing then has none, and the machine's requests keep
-// working with the digest alone.
-func (b *BridgeService) hostPublicKey() string {
-	key, err := mobilebridge.HostPublicKey(b.ConfigPath)
-	if err != nil {
-		return ""
-	}
-	return key
-}
-
-// IssueAccountToken returns the existing credential for a retry by the same
-// account, or replaces it after the caller proves the original pairing
-// password while linking a different account.
-func (b *BridgeService) IssueAccountToken(password, accountID string) (RemoteHostAccountTokenResponse, error) {
-	return b.issueAccountToken(password, false, accountID)
-}
-
-// IssueAccountTokenForDevice issues the account token to a device holding its own token.
-func (b *BridgeService) IssueAccountTokenForDevice(accountID string) (RemoteHostAccountTokenResponse, error) {
-	return b.issueAccountToken("", true, accountID)
-}
-
-func (b *BridgeService) issueAccountToken(password string, device bool, accountID string) (RemoteHostAccountTokenResponse, error) {
-	b.transitionMu.Lock()
-	defer b.transitionMu.Unlock()
-	state, err := mobilebridge.Load(b.ConfigPath)
-	if err != nil {
-		return RemoteHostAccountTokenResponse{}, err
-	}
-	if !state.Enabled {
-		return RemoteHostAccountTokenResponse{}, errors.New("connection password required")
-	}
-	// A current account token is already the desired credential. Returning it
-	// makes retries safe even when the cloud registration request was lost.
-	if state.AccountToken != "" && mobilebridge.PasswordMatches(state.AccountTokenHash, password) {
-		return RemoteHostAccountTokenResponse{HostID: b.HostID, Token: state.AccountToken, HostKey: b.hostPublicKey()}, nil
-	}
-	if !device && !mobilebridge.PasswordMatches(mobilebridge.HashPassword(state.Password), password) {
-		return RemoteHostAccountTokenResponse{}, errors.New("connection password required")
-	}
-	accountID = strings.TrimSpace(accountID)
-	if len(accountID) > 256 {
-		accountID = ""
-	}
-	// A pairing-password retry from the same signed-in account reuses the
-	// durable token. A different account intentionally rotates it.
-	if accountID != "" && accountID == state.AccountTokenOwner && state.AccountToken != "" &&
-		mobilebridge.PasswordMatches(state.AccountTokenHash, state.AccountToken) {
-		return RemoteHostAccountTokenResponse{HostID: b.HostID, Token: state.AccountToken, HostKey: b.hostPublicKey()}, nil
-	}
-	setter, ok := b.LAN.(interface{ SetAccountTokenHash(string) })
-	if !ok {
-		return RemoteHostAccountTokenResponse{}, errors.New("account pairing is unavailable")
-	}
-	secret := make([]byte, 32)
-	if _, err := rand.Read(secret); err != nil {
-		return RemoteHostAccountTokenResponse{}, err
-	}
-	token := hex.EncodeToString(secret)
-	state.AccountTokenHash = mobilebridge.HashPassword(token)
-	state.AccountToken = token
-	state.AccountTokenOwner = accountID
-	if err := mobilebridge.Save(b.ConfigPath, state); err != nil {
-		return RemoteHostAccountTokenResponse{}, err
-	}
-	setter.SetAccountTokenHash(state.AccountTokenHash)
-	// The connector asks AO Cloud now, so a machine another account took
-	// leaves the old account's tunnel. The device that asked lists the new
-	// token only after this returns; until then the connector reads AO
-	// Cloud's refusal as a link on its way and keeps serving.
-	b.nudgeTunnel()
-	return RemoteHostAccountTokenResponse{HostID: b.HostID, Token: token, HostKey: b.hostPublicKey()}, nil
 }
 
 var (
@@ -1315,11 +1108,7 @@ func (b *BridgeService) ConnectedCredentials() map[string]bool {
 
 // AccountDevices returns the account token's SHA-256, empty when unlinked, and its last use.
 func (b *BridgeService) AccountDevices() (tokenHash string, lastUsed time.Time) {
-	st, _ := mobilebridge.Load(b.ConfigPath)
-	if st.AccountTokenHash == "" || b.Devices == nil {
-		return st.AccountTokenHash, time.Time{}
-	}
-	return st.AccountTokenHash, b.Devices.SharedLastUsed(mobilebridge.SharedAccount)
+	return "", time.Time{}
 }
 
 // RevokeDevice revokes a device and returns its push install ID.
@@ -1406,6 +1195,7 @@ func (b *BridgeService) EnableLANOnly() (MobileStatusResponse, error) {
 	if st.Enabled && b.LAN.Running() {
 		if !st.NoPublicTunnel {
 			st.NoPublicTunnel = true
+			st.AllowPublicTunnel = false
 			if err := mobilebridge.Save(b.ConfigPath, st); err != nil {
 				return MobileStatusResponse{}, err
 			}
@@ -1495,11 +1285,11 @@ func (b *BridgeService) startRemoteAccessLocked() (MobileStatusResponse, error) 
 		return b.Status(), nil
 	}
 	if st.UseTailscale {
-		b.nudgeListing()
 		return b.Status(), nil
 	}
-	if st.NoPublicTunnel {
+	if st.NoPublicTunnel || !st.AllowPublicTunnel {
 		st.NoPublicTunnel = false
+		st.AllowPublicTunnel = true
 		if err := mobilebridge.Save(b.ConfigPath, st); err != nil {
 			return MobileStatusResponse{}, err
 		}
@@ -1511,9 +1301,6 @@ func (b *BridgeService) startRemoteAccessLocked() (MobileStatusResponse, error) 
 		b.nudgeTunnel()
 		t.Start(b.LAN.BoundPort())
 	}
-	// A link that just reached AO Cloud may follow a refused publish; publish
-	// again now so its status does not wait out the refusal backoff.
-	b.nudgeListing()
 	return b.Status(), nil
 }
 
@@ -1545,7 +1332,7 @@ func serveFailure(err error) *TailscaleFailure {
 // SetUseTailscale switches how a phone reaches this computer. On: only through
 // Tailscale HTTPS, and Orchestrator's tunnel stops once the link answers. With
 // the bridge off, only what needs no listener is checked before the choice is
-// saved; the rest runs when the bridge starts. Off: through the tunnel again.
+// saved; the rest runs when the bridge starts. Off restores the prior route.
 // A saved choice that fails its checks stays saved, so the tunnel never starts
 // on its own.
 func (b *BridgeService) SetUseTailscale(on bool) (MobileStatusResponse, error) {
@@ -1624,7 +1411,7 @@ func (b *BridgeService) dropNewServeLocked(st mobilebridge.State) {
 
 func (b *BridgeService) useTunnelLocked(st mobilebridge.State) (MobileStatusResponse, error) {
 	clearRoute := st.UseTailscale && st.LoopbackOnly
-	st.UseTailscale, st.NoPublicTunnel = false, false
+	st.UseTailscale, st.NoPublicTunnel = false, !st.AllowPublicTunnel && !st.LoopbackOnly
 	if clearRoute {
 		st.SecurePairing, st.ServeCleanupPending = false, true
 	}
@@ -1640,6 +1427,9 @@ func (b *BridgeService) useTunnelLocked(st mobilebridge.State) (MobileStatusResp
 				return MobileStatusResponse{}, err
 			}
 		}
+	}
+	if st.NoPublicTunnel {
+		return b.Status(), nil
 	}
 	return b.startRemoteAccessLocked()
 }

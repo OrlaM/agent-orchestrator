@@ -195,9 +195,6 @@ func newTaskStartCommand(ctx *commandContext) *cobra.Command {
 			if !opts.worker && (strings.TrimSpace(opts.agent) != "" || strings.TrimSpace(opts.base) != "") {
 				return usageError{fmt.Errorf("--agent and --base apply only with --worker; the orchestrator chooses agents and branches for its workers (set project defaults with `ao project set-config <id> --worker-agent <agent> --default-branch <branch>`)")}
 			}
-			if ctx.onCloud() && strings.TrimSpace(opts.base) != "" {
-				return usageError{errors.New("--base is not available on Orchestrator Cloud")}
-			}
 			// A signal (Ctrl-C, or a calling agent's tool timeout) cancels the
 			// work cleanly, so the task id is still printed once a brief was sent.
 			runCtx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
@@ -272,9 +269,6 @@ func newTaskWaitCommand(ctx *commandContext) *cobra.Command {
 				untilDone = true
 				if !cmd.Flags().Changed("timeout") {
 					opts.timeout = defaultTaskDoneTimeout
-				}
-				if ctx.onCloud() {
-					return usageError{errors.New("--until done is not available on Orchestrator Cloud yet; poll `ao task status` instead")}
 				}
 				if _, terminal := id.terminalSince(); terminal {
 					return usageError{fmt.Errorf("--until done needs a chat session; task %s runs in a terminal session", id)}
@@ -617,7 +611,7 @@ func (c *commandContext) createTask(ctx context.Context, project projectDetails,
 		workerFix = "pick a supported agent from `ao agent ls` and pass it with `--worker --agent <agent>`"
 	}
 	probe := func(agent, unsupportedFix string) *taskResult {
-		if agent == "" || probed[agent] || c.onCloud() {
+		if agent == "" || probed[agent] {
 			return nil
 		}
 		probed[agent] = true
@@ -809,9 +803,6 @@ func newTaskClientMessageID() string {
 func (c *commandContext) resolveTaskProject(ctx context.Context, explicit string) (projectDetails, error) {
 	if id := strings.TrimSpace(explicit); id != "" {
 		return c.fetchProjectDetails(ctx, id)
-	}
-	if c.onCloud() {
-		return projectDetails{}, usageError{fmt.Errorf("--project is required with --host cloud; list Cloud projects with `ao project ls%s`", c.hostFlags())}
 	}
 	if id := strings.TrimSpace(os.Getenv("AO_PROJECT_ID")); id != "" {
 		return c.fetchProjectDetails(ctx, id)
@@ -1144,7 +1135,7 @@ func (c *commandContext) taskStatus(ctx context.Context, id taskID) taskResult {
 }
 
 func (c *commandContext) observeTask(ctx context.Context, id taskID) (obs taskObservation) {
-	if _, terminal := id.terminalSince(); id.strict && !terminal && c.local == nil && !c.noTaskRoute && !c.onCloud() {
+	if _, terminal := id.terminalSince(); id.strict && !terminal && c.local == nil && !c.noTaskRoute {
 		if obs, ok := c.observeTaskRoute(ctx, id); ok {
 			return obs
 		}
@@ -1158,7 +1149,7 @@ func (c *commandContext) observeTask(ctx context.Context, id taskID) (obs taskOb
 	var conv *taskConversation
 	// An archived session's history is still read: a turn that finished
 	// before the session was archived (normal cleanup after merge) stays done.
-	if sess.Mode != "tui" && (sess.ProvisionState != "provisioning" || c.onCloud()) {
+	if sess.Mode != "tui" && sess.ProvisionState != "provisioning" {
 		conv, err = c.fetchTaskConversation(ctx, id)
 		var apiErr apiResponseError
 		switch {
@@ -1209,7 +1200,7 @@ func (c *commandContext) observeTask(ctx context.Context, id taskID) (obs taskOb
 	} else {
 		eval = evaluateTaskTurn(sess, conv, id.turn, id.latest)
 	}
-	strict := id.strict && conv != nil && !terminalTask && !c.onCloud()
+	strict := id.strict && conv != nil && !terminalTask
 	var unsupported error
 	if sess.Mode == "tui" {
 		unsupported = usageError{fmt.Errorf("--until done needs a chat session; %s is a terminal session", id.session)}

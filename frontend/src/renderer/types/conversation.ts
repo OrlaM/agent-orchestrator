@@ -1,20 +1,6 @@
-import type { ComposerMention, TimelineMention } from "../lib/cloud-mentions";
+import type { ComposerMention, TimelineMention } from "../lib/composer-mentions";
 import type { ChatExcerptSnapshot } from "../../shared/chat-excerpt";
 import type { ChatFileReference } from "../../shared/chat-file-reference";
-/**
- * Chat conversation view model.
- *
- * These mirror `backend/internal/domain/conversation.go` field for field. The
- * endpoint transport is generated from OpenAPI, while this file keeps the
- * renderer's discriminated semantic view of timeline details. Keep the two in
- * sync when the daemon adds a conversation shape.
- *
- * The renderer is thin on purpose: ordering, capability, permission, and
- * lifecycle decisions all belong to the daemon. Nothing here recomputes them.
- */
-
-import type { ScriptRun } from "../lib/cloud-script-runs";
-import type { CloudAttachment } from "../lib/cloud-attachments";
 import type { PullRequestAutomation } from "../../../../packages/shared/chat/pull-request-automation";
 
 /** Which controller currently owns the AO session. */
@@ -349,8 +335,6 @@ export interface ConversationMessage {
 	pullRequestEvent?: PullRequestAutomation;
 	/** The sender's idempotency key. Lets the local echo and this row share one identity. */
 	clientMessageId?: string;
-	/** Files a cloud message carries, read back from the control plane. */
-	cloudAttachments?: CloudAttachment[];
 	createdAt: string;
 }
 
@@ -693,7 +677,6 @@ export interface SystemEventDetail {
 	/** orchestrator_message: what the user sees; never the wake prompt behind it. */
 	orchestratorMessage?: OrchestratorMessageDetail;
 	/** workspace.script.run: one Setup or Cleanup run, grouped from its workspace.script.step events. */
-	scriptRun?: ScriptRun;
 	/** account.switched: the account a stopped turn's conversation continues on. */
 	accountId?: string;
 	retry?: "sent" | "skipped";
@@ -747,8 +730,6 @@ export interface SystemEventDetail {
 	clientMessageId?: string;
 	/** steer: the person deleted the queued message while the agent was taking it; it was delivered. */
 	deliveredBeforeDelete?: boolean;
-	/** steer: files it brought to an AO Cloud agent. */
-	cloudAttachments?: CloudAttachment[];
 	/** steer: the people and teams it named in a shared Cloud session, drawn as chips. */
 	mentions?: TimelineMention[];
 	/** steer: the aside it started in a shared Cloud session, as on a message. */

@@ -8,7 +8,7 @@ import { useArtifactFrameEscape } from "../lib/artifact-escape";
 import { createArtifactFindEngine, foldExceptions, nativeFindSelector, readArtifactFindResult, type ArtifactFindAdapter, type ArtifactFindMessage, type ArtifactFindResult } from "../lib/artifact-find";
 import { currentShortcutBindings, useKeybindingsStore } from "../stores/keybindings-store";
 import { isEmptyFindQuery } from "../lib/chat-find";
-import { AoError } from "../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../packages/shared/ao-error";
 
 type RegisterAdapter = (root: HTMLElement, adapter: ArtifactFindAdapter) => () => void;
 const AdapterContext = createContext<RegisterAdapter | undefined>(undefined);

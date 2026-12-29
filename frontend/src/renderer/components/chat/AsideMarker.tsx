@@ -1,7 +1,13 @@
+interface CommentDraft {
+	anchor: { sequence: number; kind: "user_message" | "steer" | "agent_message" };
+	quote?: string;
+	excerpt: string;
+	authorName?: string;
+	initialText?: string;
+}
 import { createContext, useContext, useId, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { MessageSquare, MessageSquarePlus } from "@/components/app-icons";
-import type { CommentDraft } from "../../lib/cloud-asides";
 import { renderedSnippetText } from "../../lib/chat-annotation-navigation";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";

@@ -15,7 +15,6 @@ const staleTime = 5_000;
  * frame has every row at its final size. A Cloud session's card reads elsewhere.
  */
 export function prefetchSessionCard(queryClient: QueryClient, session: WorkspaceSession) {
-	if (session.cloud) return;
 	const { id, hostId } = session;
 	const { developerMode } = useUiStore.getState();
 	if (developerMode && session.mode === "chat") {

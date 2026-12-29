@@ -1,22 +1,13 @@
-import { useEffect, useRef, useState } from "react";
-import { useIsFocused, useNavigation, useRouter } from "expo-router";
-import { Alert, Image, StyleSheet, Text, View } from "react-native";
+import { useEffect } from "react";
+import { useRouter } from "expo-router";
+import { Image, StyleSheet, Text, View } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming, type SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { loadAccount, signInToAccount, useAccountState, type Account } from "../lib/account";
-import { syncAccountHosts } from "../lib/accountHosts";
 import { AppSymbol } from "../lib/AppSymbol";
-import { loadHosts } from "../lib/hosts";
-import { shouldOfferPushPrompt } from "../lib/push";
-import { completeOnboarding } from "../lib/onboardingNavigation";
-import { useAppSelector } from "../lib/store";
-import { useCloud } from "../lib/cloud/CloudProvider";
 import { Button, MASCOT_ASPECT } from "../lib/ui";
 import MASCOT from "../assets/mascot.png";
 import { useTheme, useThemedStyles } from "../lib/ThemeProvider";
 import type { Theme } from "../lib/theme";
-import { MOBILE_EVENTS } from "../lib/telemetry/events";
-import { mobileTelemetry } from "../lib/telemetry/runtime";
 import { useReducedMotion } from "../lib/useReducedMotion";
 import { radius, space, type } from "../lib/tokens";
 
@@ -25,128 +16,23 @@ const LINK_DOTS = 3;
 /** One pass of the pulse from the computer to the phone. */
 const PULSE_MS = 1800;
 
-/**
- * The first screen: what the app is for in a picture and one line, and the one
- * thing to do. How to pair is the pair page's to say, under the scanner it
- * describes. The app needs a machine to show anything, so the ways on are
- * pairing one, or signing in to pull in the machines an account already has.
- * The same sign-in opens Orchestrator Cloud, which needs no machine at all.
- */
 export default function OnboardingScreen() {
 	const styles = useThemedStyles(makeStyles);
 	const router = useRouter();
-	const navigation = useNavigation();
-	const focused = useIsFocused();
 	const insets = useSafeAreaInsets();
-	const reloadConfig = useAppSelector((state) => state.reloadConfig);
-	const { client: cloudClient } = useCloud();
-	// From the account's state: busy only while a sign-in is in front of the
-	// person; back here with one still open in the browser, the button continues it.
-	const accountState = useAccountState();
-	const waitingForBrowser = accountState.kind === "signing-in" && !!accountState.waitingForBrowser;
-	const signingIn = accountState.kind === "signing-in" && !waitingForBrowser;
-	// The whole operation, through to the board: loading the account, the
-	// sign-in, and bringing its machines in.
-	const running = useRef(false);
-	const [isRunning, setRunning] = useState(false);
-	// The account last taken on to the board from here.
-	const broughtIn = useRef<string | null>(null);
-	// Signed in while this screen is up by anything but its button (an Android
-	// sign-in finished from its browser callback, say): on to the board, once
-	// per account, without asking for a second tap.
-	const signedInId = accountState.kind === "signed-in" || accountState.kind === "refreshing" ? accountState.account.id : null;
-
-	useEffect(() => {
-		mobileTelemetry()?.capture(MOBILE_EVENTS.onboardingStarted);
-	}, []);
-
-	// Only while this screen is in front: under the scanner or the manual form,
-	// going on to the board would close the pairing under way. Back here, it
-	// carries on. bringIn reads the latest state when it runs.
-	useEffect(() => {
-		if (!focused || !signedInId || running.current || broughtIn.current === signedInId) return;
-		bringIn(loadAccount);
-	}, [focused, signedInId]);
-
-	// The same sign-in as Settings, which an unpaired phone can't reach: the
-	// account's machines come in and the first one opens the board. An account
-	// with Orchestrator Cloud has somewhere to run agents already, so it opens
-	// the board too, with Cloud on it, rather than asking for a machine.
-	function signIn() {
-		if (running.current) {
-			if (waitingForBrowser) void signInToAccount({ resume: true }).catch(() => {});
-			return;
-		}
-		bringIn(async () => (await loadAccount()) ?? (await signInToAccount(waitingForBrowser ? { resume: true } : undefined)));
-	}
-
-	// The account (signing in first, when `load` does), its machines, and on
-	// to the board.
-	function bringIn(load: () => Promise<Account | null>) {
-		running.current = true;
-		setRunning(true);
-		void (async () => {
-			const account = await load();
-			if (!account) return;
-			broughtIn.current = account.id;
-			await syncAccountHosts(account);
-			await reloadConfig();
-			const ready = (await loadHosts()).length > 0 || await hasCloud();
-			// Signing in never shows the OS prompt (pairing does), so offer it here
-			// while the phone hasn't answered it yet.
-			const offerPush = ready && await shouldOfferPushPrompt().catch(() => false);
-			// Left for pairing meanwhile: that flow is not cut short, and coming
-			// back here finishes this.
-			if (!navigation.isFocused()) { broughtIn.current = null; return; }
-			if (ready) {
-				mobileTelemetry()?.capture(MOBILE_EVENTS.onboardingCompleted);
-				if (offerPush) router.replace("/allow-notifications");
-				else completeOnboarding(navigation);
-				return;
-			}
-			Alert.alert(
-				"No machines yet",
-				`No machines are linked to ${account.email} yet. Pair one to get started.`,
-				[{ text: "Pair a machine", onPress: () => router.push("/pair?from=onboarding") }],
-			);
-		})().catch((error: unknown) => {
-			Alert.alert("Could not sign in", error instanceof Error ? error.message : "Try again.");
-		}).finally(() => { running.current = false; setRunning(false); });
-	}
-
-	/** Whether the account reaches Orchestrator Cloud; an account it doesn't serve is refused. */
-	async function hasCloud(): Promise<boolean> {
-		try {
-			await cloudClient.getMe();
-			return true;
-		} catch {
-			return false;
-		}
-	}
-
 	return (
 		<View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom + space.lg }]}>
 			<View style={styles.hero}>
 				<PairingPicture />
 				<Text accessibilityRole="header" style={styles.title}>Your agents, in your pocket</Text>
-				<Text style={styles.lede}>Pair with your computer or cloud to watch and steer your agents from anywhere.</Text>
+				<Text style={styles.lede}>Pair with your computer to watch and steer your agents from anywhere.</Text>
 			</View>
 
-			{/* Sign-in leads, where the thumb already is: it brings in every machine
-			    the account has plus Cloud, so most people never need to pair by hand.
-			    Pairing stays one tap below for those without an account. */}
-			<Button
-				title={waitingForBrowser ? "Continue signing in" : "Sign in"}
-				loading={signingIn || (isRunning && !waitingForBrowser)}
-				onPress={signIn}
-				style={styles.cta}
-			/>
 			<Button
 				title="Connect"
 				icon="link"
-				variant="ghost"
 				onPress={() => router.push("/pair?from=onboarding")}
-				style={[styles.cta, styles.secondary]}
+				style={styles.cta}
 			/>
 		</View>
 	);

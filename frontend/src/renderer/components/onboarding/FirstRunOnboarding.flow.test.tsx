@@ -15,7 +15,6 @@ import { FirstRunOnboarding } from "./FirstRunOnboarding";
 
 const mocks = vi.hoisted(() => ({
 	workspaces: [] as Array<{ id: string; kind: string }>,
-	cloudStatus: "unauthenticated" as string,
 	ghReady: false,
 	agentReady: false,
 	agentChecking: false,
@@ -34,17 +33,6 @@ vi.mock("../../lib/shell-context", () => ({
 
 vi.mock("../../hooks/useWorkspaceQuery", () => ({
 	useWorkspaceQuery: () => ({ data: mocks.workspacesLoaded ? mocks.workspaces : undefined, isSuccess: mocks.workspacesLoaded }),
-	useCloudProjectsQuery: () => ({ isLoading: false }),
-	useSharedCloudWorkspacesQuery: () => ({ isLoading: false }),
-}));
-
-vi.mock("../../hooks/useCloudOrg", () => ({
-	useCloudOrg: () => ({ isLoading: false }),
-}));
-
-vi.mock("../../lib/cloud-session", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../../lib/cloud-session")>()),
-	useCloudSession: () => ({ configured: true, session: null, status: mocks.cloudStatus, signIn: vi.fn(), signOut: vi.fn() }),
 }));
 
 vi.mock("../../hooks/useSystemRequirementsGate", async (importOriginal) => ({
@@ -98,7 +86,6 @@ describe("FirstRunOnboarding flow", () => {
 	beforeEach(() => {
 		window.localStorage.clear();
 		mocks.workspaces = [];
-		mocks.cloudStatus = "unauthenticated";
 		mocks.ghReady = false;
 		mocks.agentReady = false;
 		mocks.agentChecking = false;
@@ -271,8 +258,8 @@ describe("FirstRunOnboarding flow", () => {
 		expect(await pageTitle()).toHaveTextContent("Your tools");
 		expect(screen.getByRole("combobox", { name: "Default agent" })).toHaveTextContent("Claude Code");
 		fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-		expect(await pageTitle()).toHaveTextContent("Do more with an account");
-		expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
+		await waitFor(() => expect(markSeen).toHaveBeenCalled());
+		expect(screen.queryByText("Do more with an account")).toBeNull();
 	});
 
 	it("saves review and auto-fix on for new projects when setup finishes", async () => {
@@ -280,8 +267,6 @@ describe("FirstRunOnboarding flow", () => {
 		renderOnboarding();
 		expect(await pageTitle()).toHaveTextContent("Your tools");
 		fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-		expect(await pageTitle()).toHaveTextContent("Do more with an account");
-		fireEvent.click(screen.getByRole("button", { name: "Not now" }));
 		await waitFor(() => expect(markSeen).toHaveBeenCalled());
 		expect(JSON.parse(window.localStorage.getItem("ao.projectDefaults") ?? "null")).toMatchObject({
 			review: true,
@@ -304,41 +289,18 @@ describe("FirstRunOnboarding flow", () => {
 		expect(await pageTitle()).toHaveTextContent("Your tools");
 	});
 
-	it("finishes when it opens on Sign in already signed in", async () => {
-		window.localStorage.setItem("ao.firstRun.page", "signin");
-		mocks.cloudStatus = "authenticated";
-		renderOnboarding();
-		await waitFor(() => expect(markSeen).toHaveBeenCalled());
-		expect(screen.queryByTestId("first-run-onboarding")).toBeNull();
-	});
-
 	it("resumes a run stored on Sign in by an earlier flow on Tools", async () => {
 		window.localStorage.setItem("ao.firstRun.step", "signin");
 		renderOnboarding();
 		expect(await pageTitle()).toHaveTextContent("Your tools");
 	});
 
-	it("closes when a project appears before the person moves, and not after", async () => {
+	it("closes when a project appears during setup", async () => {
 		const first = renderOnboarding();
 		expect(await pageTitle()).toHaveTextContent("Your tools");
 		mocks.workspaces = [{ id: "p1", kind: "single_repo" }];
 		first.rerenderOnboarding();
 		await waitFor(() => expect(screen.queryByTestId("first-run-onboarding")).toBeNull());
 		first.unmount();
-
-		window.localStorage.clear();
-		mocks.workspaces = [];
-		markSeen.mockClear();
-		// An agent ready (Continue enabled), GitHub still missing (Tools shown).
-		mocks.agentReady = true;
-		const second = renderOnboarding();
-		expect(await pageTitle()).toHaveTextContent("Your tools");
-		fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-		await screen.findByRole("heading", { level: 1, name: "Do more with an account" });
-		mocks.workspaces = [{ id: "p1", kind: "single_repo" }];
-		act(() => second.rerenderOnboarding());
-		await Promise.resolve();
-		expect(screen.getByTestId("first-run-onboarding")).toBeInTheDocument();
-		expect(markSeen).not.toHaveBeenCalled();
 	});
 });

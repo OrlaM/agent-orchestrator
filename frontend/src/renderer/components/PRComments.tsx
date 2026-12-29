@@ -380,9 +380,9 @@ export function PRComments({ detailsFailed, detailsUnsupported, hostId, onViewIn
 	// Who AO posts as. Reply is for other people's comments, as on GitHub; until
 	// the login is known, every comment offers it.
 	// A Cloud session posts as the person's linked GitHub account, which the local daemon does not know.
-	const localLogin = useQuery({ queryKey: ["github-status"], queryFn: getGitHubStatus, staleTime: 5 * 60_000, enabled: canWrite && !session.cloud }).data?.login;
+	const localLogin = useQuery({ queryKey: ["github-status"], queryFn: getGitHubStatus, staleTime: 5 * 60_000, enabled: canWrite }).data?.login;
 	// The local GitHub account is not the person's on AO Cloud, even from a cached read.
-	const login = session.cloud ? undefined : localLogin;
+	const login = localLogin;
 	const viewer = login?.toLowerCase();
 	const mine = (author: string) => viewer !== undefined && author.replace(/^@/, "").toLowerCase() === viewer;
 	const post = useMutation({
@@ -404,7 +404,7 @@ export function PRComments({ detailsFailed, detailsUnsupported, hostId, onViewIn
 			if (error || !data) throw apiErrorException(error, t("pr.comments.postFailed"));
 			return data;
 		},
-		enabled: canWrite && !session.cloud,
+		enabled: canWrite,
 		staleTime: 10 * 60_000,
 	});
 	const repository = access.data?.location || pr.repo || "";
@@ -413,7 +413,7 @@ export function PRComments({ detailsFailed, detailsUnsupported, hostId, onViewIn
 			? t("pr.comments.attach.noWriteAccess", { repo: repository })
 			: t("pr.comments.attach.unsupported")
 		: undefined;
-	const attachments = canWrite && !session.cloud ? { blockedReason: attachBlocked } : undefined;
+	const attachments = canWrite ? { blockedReason: attachBlocked } : undefined;
 	const consent = useAttachmentConsent(repository);
 	// Files are stored in the repository: asked once per repository, before the first.
 	const postWithFiles = async (input: { body: string; threadId?: string; files: File[]; from?: string }) => {
@@ -421,7 +421,7 @@ export function PRComments({ detailsFailed, detailsUnsupported, hostId, onViewIn
 		return post.mutateAsync(input);
 	};
 	const resolve = useMutation({
-		mutationFn: (thread: Thread) => resolveThread(thread.comments[0]?.url ?? "", thread.id),
+		mutationFn: (thread: Thread) => resolveThread(thread.comments[0]?.url ?? ""),
 		onSuccess: async (_data, thread) => {
 			setResolvedHere((previous) => new Set(previous).add(thread.id));
 			await refresh();

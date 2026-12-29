@@ -30,7 +30,7 @@ export function useReportSessionRead(session: WorkspaceSession | undefined, host
 	const seen = useSeen();
 	const sent = useRef<string | null>(null);
 	const id = session?.id;
-	const replyAt = session && !session.cloud && session.unread === true ? session.replyAt : undefined;
+	const replyAt = session && session.unread === true ? session.replyAt : undefined;
 	useEffect(() => {
 		if (!seen || !id || !replyAt) return;
 		const key = `${hostId ?? ""}\n${id}\n${replyAt}`;

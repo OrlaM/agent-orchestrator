@@ -202,6 +202,18 @@ describe("push registration across machines", () => {
 		expect(unregisterPushDevice).not.toHaveBeenCalled();
 	});
 
+	it("only refreshes Expo tokens for machines enabled in settings", async () => {
+		const notifications = await import("expo-notifications");
+		const mint = vi.mocked(notifications.getExpoPushTokenAsync);
+		mint.mockClear();
+		await registerForPush(config("h_b"), { ask: false });
+		expect(mint).not.toHaveBeenCalled();
+		await registerForPush(config("h_a"), { ask: true });
+		await registerForPush(config("h_a"), { ask: false });
+		await registerForPush(config("h_b"), { ask: false });
+		expect(mint).toHaveBeenCalledTimes(2);
+	});
+
 	it("refreshes connected machines after the user enables push", async () => {
 		const refresh = vi.fn();
 		const off = onManualPushRegistration(refresh);
@@ -238,12 +250,16 @@ describe("push registration across machines", () => {
 		expect(unregisterPushDevice).not.toHaveBeenCalled();
 	});
 
-	it("migrates the saved single-host registration without losing its status", async () => {
+	it("preserves the old registration for cleanup without opting it into Expo", async () => {
 		const old = { token: "ExponentPushToken[test]", hostId: "h_a", host: "192.168.1.42", httpPort: "3011", secure: false, password: "token-h_a" };
 		secure.set("ao.pushRegistration", JSON.stringify(old));
 
 		expect((await getPushStatus(config("h_b"))).registered).toBe(false);
-		expect((await getPushStatus(config("h_a"))).registered).toBe(true);
+		expect((await getPushStatus(config("h_a"))).registered).toBe(false);
+		const mint = vi.mocked((await import("expo-notifications")).getExpoPushTokenAsync);
+		mint.mockClear();
+		await registerForPush(config("h_a"), { ask: false });
+		expect(mint).not.toHaveBeenCalled();
 		expect(secure.has("ao.pushRegistration")).toBe(false);
 		expect(JSON.parse(secure.get("ao.pushRegistration.h_a") ?? "null")).toEqual(old);
 	});

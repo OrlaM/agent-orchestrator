@@ -12,7 +12,6 @@ import {
 	type PullRequestFacts,
 	type WorkspaceSession,
 	type WorkspaceSummary,
-	CLOUD_PROJECT_KIND,
 	STANDALONE_WORKSPACE_ID,
 } from "../types/workspace";
 import {
@@ -68,7 +67,6 @@ export type WorkspaceFileSearchTarget = {
 	projectId: string;
 	sessionId: string;
 	hostId?: string;
-	cloudOrgId?: string;
 };
 
 export type WorkspaceFileSearchItem = {
@@ -197,8 +195,6 @@ export type CommandPaletteContext = {
 	 * rather than rendered with a guessed enabled state.
 	 */
 	reviewStatesBySessionId?: Readonly<Record<string, PRReviewState[]>>;
-	/** Signed in to Cloud, so a shared session's link can be opened. */
-	cloudReady?: boolean;
 	/** Orchestrator V2: projects show as orchestrators, so the commands name them so. */
 	orchestrators?: boolean;
 };
@@ -265,7 +261,7 @@ export function workspaceFileSearchTarget(
 		projectId: workspace.id,
 		sessionId: session.id,
 		...(workspace.hostId ? { hostId: workspace.hostId } : {}),
-		...(session.cloud?.orgId ? { cloudOrgId: session.cloud.orgId } : {}),
+		...({}),
 	};
 }
 
@@ -401,8 +397,8 @@ export function buildChatSearchCommands(
 }
 
 /** Where a row lives: its project, marked Cloud when it does not run on this machine. */
-function workspacePlace(workspace: WorkspaceSummary, t: TFunction): string {
-	return workspace.kind === CLOUD_PROJECT_KIND ? `${workspace.name} · ${t("shell.cloudProjectBadge")}` : workspace.name;
+function workspacePlace(workspace: WorkspaceSummary): string {
+	return workspace.name;
 }
 
 /** 0 when the sidebar flags a session's question or red alert (it needs you), 1 for a review turn, -1 otherwise. */
@@ -415,7 +411,7 @@ function sessionTimestampFields(session: WorkspaceSession | undefined): Pick<Com
 	if (!session) return {};
 	const messageAt = [session.lastInteractionAt, session.lastUserMessageAt].find((at) => at && Number.isFinite(Date.parse(at)));
 	if (messageAt) return { lastInteractionAt: messageAt };
-	const fallbackAt = (session.cloud ? [session.updatedAt, session.createdAt] : [session.createdAt])
+	const fallbackAt = ([session.createdAt])
 		.find((at) => at && Number.isFinite(Date.parse(at)));
 	return fallbackAt ? { lastInteractionAt: fallbackAt, lastInteractionSource: "updated" } : {};
 }
@@ -428,13 +424,12 @@ function sessionCommand(
 	workspace: WorkspaceSummary,
 	session: WorkspaceSession,
 	group: SessionCommandGroup,
-	t: TFunction,
 ): CommandItem {
 	return {
 		id: `${SESSION_ID_PREFIX[group]}:${session.id}`,
 		group,
 		title: session.title,
-		subtitle: workspacePlace(workspace, t),
+		subtitle: workspacePlace(workspace),
 		...sessionTimestampFields(session),
 		zone: attentionZone(session),
 		status: getSessionStatusDotView(session),
@@ -570,7 +565,7 @@ export function buildProjectActions(workspace: WorkspaceSummary, ctx: ProjectAct
 		// Matches the sidebar: a Cloud project is deleted for good, and a project
 		// shared from another organization is its organization's to delete.
 		if (ctx.remove && !workspace.shared) {
-			const title = workspace.kind === CLOUD_PROJECT_KIND ? t("shell.deleteCloudProjectTitle") : t("shell.removeProjectTitle");
+			const title = t("shell.removeProjectTitle");
 			row("remove", title, { kind: "run", run: ctx.remove });
 		}
 	}
@@ -712,7 +707,7 @@ export function buildCommands(ctx: CommandPaletteContext, t: TFunction = appI18n
 	const attentionIds = new Set(attentionSessions.map(({ session }) => session.id));
 
 	for (const { workspace, session } of attentionSessions) {
-		items.push(sessionCommand(workspace, session, "attention", t));
+		items.push(sessionCommand(workspace, session, "attention"));
 	}
 
 	// Cloud standalone agents belong to Sessions, not projects; their sessions are listed.
@@ -721,7 +716,7 @@ export function buildCommands(ctx: CommandPaletteContext, t: TFunction = appI18n
 			id: `project:${workspace.id}`,
 			group: "projects",
 			title: workspace.name,
-			...(workspace.kind === CLOUD_PROJECT_KIND ? { subtitle: t("shell.cloudProjectBadge") } : {}),
+			...({}),
 			keywords: [workspace.path],
 			action: { kind: "navigate", target: { to: "/projects/$projectId", params: { projectId: workspace.id } } },
 			secondaryAction: { kind: "open-view", view: { mode: "project-actions", projectId: workspace.id } },
@@ -737,7 +732,7 @@ export function buildCommands(ctx: CommandPaletteContext, t: TFunction = appI18n
 		.map((entry, index) => ({ ...entry, index, at: lastInteraction(entry.session) }))
 		.sort((a, b) => b.at - a.at || a.index - b.index);
 	for (const { workspace, session } of sessionRows) {
-		items.push({ ...sessionCommand(workspace, session, "sessions", t), searchOnly: !sessionIsActive(session) });
+		items.push({ ...sessionCommand(workspace, session, "sessions"), searchOnly: !sessionIsActive(session) });
 	}
 
 	for (const workspace of workspaces) {
@@ -890,15 +885,6 @@ export function buildCommands(ctx: CommandPaletteContext, t: TFunction = appI18n
 		keywords: ["bug", "report", "issue", "triage", "feedback"],
 		action: { kind: "report-problem" },
 	});
-	if (ctx.cloudReady) {
-		items.push({
-			id: "global-open-shared-link",
-			group: "global",
-			title: t("command.openSharedLink"),
-			keywords: ["share", "shared", "link", "invite", "cloud"],
-			action: { kind: "open-shared-link" },
-		});
-	}
 
 	return items;
 }
@@ -1282,7 +1268,7 @@ export function buildSessionSearchCommands(
 ): CommandItem[] {
 	return hits.map((hit, index): CommandItem => {
 		const sessionName = hit.sessionName || hit.sessionId;
-		const workspace = workspaces.find((workspace) => workspace.kind !== CLOUD_PROJECT_KIND && workspace.hostId === hit.hostId
+		const workspace = workspaces.find((workspace) => (workspace.hostId === hit.hostId)
 			&& (workspace.id === hit.projectId || (!hit.projectId && workspace.id === STANDALONE_WORKSPACE_ID)));
 		const session = workspace?.sessions.find((session) => session.id === hit.sessionId);
 		// A recency browse has no query, so it has no match kind to report: the
@@ -1392,7 +1378,7 @@ export const PALETTE_ARTIFACT_ROWS = 5;
 export function buildArtifactCommands(matches: readonly PickerArtifact[], hostLabels?: ReadonlyMap<string, string>): CommandItem[] {
 	return matches.slice(0, PALETTE_ARTIFACT_ROWS).map((item) => {
 		const { row } = item;
-		const place = row.sessionTitle && !row.shared ? `${row.sessionTitle} · ${item.groupName}` : item.groupName;
+		const place = row.sessionTitle ? `${row.sessionTitle} · ${item.groupName}` : item.groupName;
 		// A remote host's artifact can share every visible label with this computer's.
 		const machine = row.hostId ? hostLabels?.get(row.hostId) ?? row.hostId : undefined;
 		return {

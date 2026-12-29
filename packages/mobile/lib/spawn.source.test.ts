@@ -17,7 +17,6 @@ const voiceInput = readFileSync(fileURLToPath(new URL("./voice/useVoiceInput.ts"
 const store = readFileSync(fileURLToPath(new URL("./store.tsx", import.meta.url)), "utf8");
 const chatScreen = readFileSync(fileURLToPath(new URL("./chat/ChatSessionScreen.tsx", import.meta.url)), "utf8");
 const chatComposer = readFileSync(fileURLToPath(new URL("./chat/ChatComposer.tsx", import.meta.url)), "utf8");
-const cloudScreen = readFileSync(fileURLToPath(new URL("./cloud/CloudSessionScreen.tsx", import.meta.url)), "utf8");
 
 /** The text from `start` up to `end`; both must be there, or the slice would be the wrong text. */
 function between(text: string, start: string, end: string): string {
@@ -50,7 +49,7 @@ describe("spawn composer", () => {
 	// with Start disabled and nothing saying why.
 	it("starts a standalone agent where there are no projects to pick", () => {
 		expect(spawn).toContain("const noProjects = projectsKnown && projects.length === 0;");
-		expect(spawn).toContain("resolved ?? (noProjects && (!cloudSelected || cloudStandaloneOffered) ? STANDALONE_PROJECT : null)");
+		expect(spawn).toContain("resolved ?? (noProjects ? STANDALONE_PROJECT : null)");
 	});
 
 	it("puts Standalone agent after projects with a section break", () => {
@@ -92,7 +91,7 @@ describe("spawn composer", () => {
 		expect(finish).toContain('if (current !== "recording") return;');
 		expect(finish).toContain("device.stop();");
 		expect(finish.slice(finish.indexOf('if (current !== "recording") return;'))).not.toContain('setPhase("idle")');
-		expect(spawn).toContain('disabled={!selectedHostId || (!config && !cloudSelected) || !projectId || !harness || busy || modelLoading || projectDetailsPending || loading || listening || voice.state === "transcribing" || Boolean(planBlock) || Boolean(cloudFileNotice)}');
+		expect(spawn).toContain('disabled={!selectedHostId || (!config) || !projectId || !harness || busy || modelLoading || projectDetailsPending || loading || listening || voice.state === "transcribing"}');
 	});
 
 	// The machine's catalog loads before a project is chosen, so a project is
@@ -106,7 +105,7 @@ describe("spawn composer", () => {
 	it("keeps the pickers through an app switch, loading once per machine rather than per connection", () => {
 		expect(spawn).toContain("if (loadedFor.current.catalog === wanted) return;");
 		expect(spawn).toContain("if (!config || loadedFor.current.project === wanted) return;");
-		expect(spawn).toContain("}, [cloudSelected, connected, epoch, reloadKey, selectedHostId]);");
+		expect(spawn).toContain("}, [connected, epoch, reloadKey, selectedHostId]);");
 	});
 
 	// Cleared is not loaded: A, B, then A again loads A rather than skipping it
@@ -132,14 +131,14 @@ describe("spawn composer", () => {
 		for (const key of ["`${catalogGeneration.current}|${epoch}|${requestedHostId}|${reloadKey}`", "`${catalogGeneration.current}|${epoch}|${requestedHostId}|${projectId}|${reloadKey}`", "`${catalogGeneration.current}|${epoch}|${requestedHostId}|${harness}|${projectId ?? \"\"}|${reloadKey}`", "`${catalogGeneration.current}|${epoch}|${requestedHostId}`"]) {
 			expect(spawn).toContain(key);
 		}
-		expect(spawn).toContain("}, [cloudSelected, connected, epoch, projectId, reloadKey, selectedHostId]);");
-		expect(spawn).toContain("}, [agentIds, cloudSelected, connected, epoch, reloadKey, selectedHostId]);");
-		expect(spawn).toContain("}, [cloudSelected, connected, epoch, harness, projectId, reloadKey, selectedHostId]);");
+		expect(spawn).toContain("}, [connected, epoch, projectId, reloadKey, selectedHostId]);");
+		expect(spawn).toContain("}, [agentIds, connected, epoch, reloadKey, selectedHostId]);");
+		expect(spawn).toContain("}, [connected, epoch, harness, projectId, reloadKey, selectedHostId]);");
 	});
 
 	// A failed agent's list is asked again on the next load; the ones that loaded are not.
 	it("asks again only for the agent model lists that failed", () => {
-		const effect = between(spawn, "const cache = agentModelCache.current;", "}, [agentIds, cloudSelected, connected, epoch, reloadKey, selectedHostId]);");
+		const effect = between(spawn, "const cache = agentModelCache.current;", "}, [agentIds, connected, epoch, reloadKey, selectedHostId]);");
 		expect(effect).toContain("void Promise.all(missing.map(async (id) => {");
 		expect(effect).toContain("return [id, undefined] as const;");
 		expect(effect).toContain("for (const [id, models] of entries) if (models) cache.record(scope, id, models);");
@@ -153,7 +152,7 @@ describe("spawn offline notice", () => {
 	it("calls the machine offline or rejected by the rule the other screens use, not by a closed connection", () => {
 		expect(spawn).toContain("const machine = spawnHostState(selectedHost, phoneNetwork, Date.now());");
 		expect(spawn).not.toContain('connection === "closed");');
-		const notices = between(spawn, "const notices = [...hostNotices, ...cloudNotices, ...(setupBlocked ? [] : spawnNotices({", "}))];");
+		const notices = between(spawn, "const notices = [...hostNotices, ...(spawnNotices({", "}))];");
 		expect(notices).toContain("machine,");
 		// The refusal's status, for the board's copy of it.
 		expect(notices).toContain("errorStatus: selectedHost?.errorStatus,");
@@ -179,7 +178,7 @@ describe("spawn effort", () => {
 	// daemon has no model to check it against (#7979).
 	it("sends no stand-in fallback effort with the default model", () => {
 		expect(spawn).toContain("const usingStandIn = !runningModel && effortModel !== undefined;");
-		expect(spawn).toContain("const chosenEffort = variantModel ? undefined : spawnEffortToSend(effortChoices, effort, effortModel, usingStandIn, cloudSelected);");
+		expect(spawn).toContain("const chosenEffort = variantModel ? undefined : spawnEffortToSend(effortChoices, effort, effortModel, usingStandIn);");
 	});
 });
 
@@ -187,7 +186,7 @@ describe("spawn Fast mode", () => {
 	// Where desktop's New chat offers it: a machine's own task whose starting
 	// model has a faster tier. Sent only then, and only when on.
 	it("offers Fast mode only for a machine's task on a model that has it, and sends it only when on", () => {
-		expect(spawn).toContain("const fastOffered = !cloudSelected && (Boolean(runningModel?.supportsFast) || fastLearned);");
+		expect(spawn).toContain("const fastOffered = (Boolean(runningModel?.supportsFast) || fastLearned);");
 		// Only a model with a faster tier starts in it; the daemon refuses it for Claude.
 		expect(spawn).toContain("const fastToSend = fastOffered && fast && Boolean(runningModel?.supportsFast);");
 		expectBefore(between(spawn, "const request = {", "const { attachments: _, ...requestFields } = request;"), "effort: chosenEffort,", "...(fastToSend ? { fastMode: true } : {}),");
@@ -211,7 +210,7 @@ describe("spawn Ultracode", () => {
 	// Where desktop's New chat offers it: a machine's own Claude Code task, at
 	// any level, on any model.
 	it("offers Ultracode only for a machine's Claude Code task", () => {
-		expect(spawn).toContain("const ultracodeOffered = offersUltracode(harness, !cloudSelected);");
+		expect(spawn).toContain("const ultracodeOffered = offersUltracode(harness, true);");
 		expect(spawn).toContain("const ultracodeToSend = ultracodeOffered && ultracode;");
 		expect(spawn).toContain("ultracode={ultracodeToggle}");
 		// The slider opens for it, or Fast mode, on a model with no levels.
@@ -258,13 +257,6 @@ describe("spawn Ultracode", () => {
 		expect(chatComposer).toContain("ultracodeKey: machine ? ultracodeKey(machine, sessionId) : null");
 	});
 
-	// Orchestrator Cloud's chats have no Ultracode, as on desktop: the one
-	// thing keeping a flag kept on the phone off them is this prop.
-	it("tells a Cloud chat's composer it is one", () => {
-		const composerProps = between(cloudScreen, "<ChatComposer", "/>");
-		expect(composerProps).toMatch(/\n\t+cloud\n/);
-		expect(chatComposer).toContain("const effort = useChatEffort({ ...settingsProps, ultracodeKey: machine ? ultracodeKey(machine, sessionId) : null, cloud });");
-	});
 });
 
 describe("spawn approval mode", () => {
@@ -282,7 +274,7 @@ describe("spawn draft", () => {
 	it("saves text typed before the saved draft was read, and does not restore over it", () => {
 		expect(spawn).toContain("const [draftRestored, setDraftRestored] = useState(false);");
 		expect(spawn).toContain("}).finally(() => { if (generation === restoreGeneration.current) setDraftRestored(true); });");
-		expect(spawn).toContain("}, [accountKnown, attachments, draftOwner, draftRestored, draftSaver, draftSelections, prompt, selectedHostId]);");
+		expect(spawn).toContain("}, [attachments, draftOwner, draftRestored, draftSaver, draftSelections, prompt, selectedHostId]);");
 		expect(spawn).toContain("if (promptRef.current || attachmentsRef.current.length) return;");
 		expect(spawn).not.toContain("draftRestored.current");
 	});
@@ -300,17 +292,8 @@ describe("spawn draft", () => {
 		const restore = spawn.slice(spawn.indexOf("const restoreDraft = () => {"), spawn.indexOf("setPrompt(draft.prompt);"));
 		expect(restore).toContain("if (routeHostId && draftHostId !== null && draftHostId !== routeHostId) {\n\t\t\t\tdraftElsewhere.current = true;\n\t\t\t\trestoredHostId.current = null;\n\t\t\t\treturn;");
 		expect(restore.indexOf("draftElsewhere.current = false;")).toBeLessThan(restore.indexOf("if (!draft) return;"));
-		const save = spawn.slice(spawn.indexOf("if (!draftRestored || !accountKnown) return;"), spawn.indexOf("draftSaver.schedule({ prompt, attachments, owner"));
+		const save = spawn.slice(spawn.indexOf("if (!draftRestored) return;"), spawn.indexOf("draftSaver.schedule({ prompt, attachments, owner"));
 		expect(save).toContain("if ((draftUnread.current || draftElsewhere.current) && !prompt.trim() && attachments.length === 0) return;\n\t\t// Written here, this page's draft replaces the other machine's.\n\t\tdraftElsewhere.current = false;");
-	});
-
-	// A Cloud draft picked before Cloud loaded landed on a machine (or none) for good.
-	it("waits for Cloud before picking the machine for a Cloud draft", () => {
-		expect(spawn).toContain("const cloudResolved = Boolean(cloud) || (cloudState.status !== \"loading\" && cloudState.status !== \"connecting\");");
-		// autoSpawnHostId holds a Cloud draft or route until Cloud has resolved.
-		const choose = between(spawn, "const auto = autoSpawnHostId({", "if (!auto.settled) return;");
-		expect(choose).toContain("cloudResolved,");
-		expect(spawn).toContain("}, [cloud, cloudResolved, configResolved, currentHostId, draftRestored, hostStates, machineHosts, phoneNetwork, routeHostId, selectedHostId]);");
 	});
 
 	// A Start sent with a picked account and restored without it sent another
@@ -320,7 +303,7 @@ describe("spawn draft", () => {
 		expect(spawn).toContain("if (picked.accountId && picked.accountHarness) setRestoredAccount({ hostId: restoredHostId.current, harness: picked.accountHarness, accountId: picked.accountId });");
 		const reset = spawn.slice(spawn.indexOf("const accountScope = useRef<string | null>(null);"), spawn.indexOf("}, [restoredAccount, selectedHostId, harness]);"));
 		expectBefore(reset, "if (restoredAccount && selectedHostId === restoredAccount.hostId && harness === restoredAccount.harness) {\n\t\t\tsetAccountPick(restoredAccount.accountId);", "if (moved) setAccountPick(undefined);");
-		const change = spawn.slice(spawn.indexOf("const draftAccountSeen = useRef"), spawn.indexOf("}, [accountKnown, draftAccountId]);"));
+		const change = spawn.slice(spawn.indexOf("const draftAccountSeen = useRef"), spawn.indexOf("}, [draftAccountId]);"));
 		expect(change).toContain("setRestoredAccount(null);");
 	});
 
@@ -336,7 +319,7 @@ describe("spawn draft", () => {
 	// Start stops rather than send a task whose draft has no id on the phone.
 	it("stops a Start whose draft save was dropped, and clears only its own draft once started", () => {
 		const send = spawn.slice(spawn.indexOf("const saved = await saveBeforeStart("), spawn.indexOf("if (projectId === STANDALONE_PROJECT)"));
-		expectBefore(send, "if (saved === \"dropped\") {\n\t\t\t\tholding.current = false;\n\t\t\t\thaptics.error();\n\t\t\t\tsetError(START_DROPPED_NOTICE);\n\t\t\t\tsetBusy(false);\n\t\t\t\treturn;\n\t\t\t}", "await spawn({ ...request, model: sent.model, effort: sent.effort, fastMode: sent.fastMode, clientRequestId: sent.id, onUploadProgress: setUploadProgress });");
+		expectBefore(send, "if (saved === \"dropped\") {\n\t\t\t\tholding.current = false;\n\t\t\t\thaptics.error();\n\t\t\t\tsetError(START_DROPPED_NOTICE);\n\t\t\t\tsetBusy(false);\n\t\t\t\treturn;\n\t\t\t}", "await spawn({ ...request, model: sent.model, effort: sent.effort, fastMode: sent.fastMode, clientRequestId: sent.id });");
 		expect(send).toContain("void draftSaver.cancel().then(() => clearStartedSpawnDraft(sent.id)).catch(() => {});");
 		expect(spawn).not.toContain("then(clearSpawnDraft)");
 	});
@@ -353,7 +336,7 @@ describe("spawn draft", () => {
 			expect(dropped).not.toContain("spawn(");
 			// The only request a Start sends comes after the dropped check.
 			expect(onSpawn.match(/await spawn\(/g)).toHaveLength(1);
-			expectBefore(onSpawn, "if (saved === \"dropped\") {", "await spawn({ ...request, model: sent.model, effort: sent.effort, fastMode: sent.fastMode, clientRequestId: sent.id, onUploadProgress: setUploadProgress });");
+			expectBefore(onSpawn, "if (saved === \"dropped\") {", "await spawn({ ...request, model: sent.model, effort: sent.effort, fastMode: sent.fastMode, clientRequestId: sent.id });");
 			expect(spawn).toContain("{error ? <Text accessibilityRole=\"alert\" style={styles.error}>{error}</Text> : null}");
 		});
 
@@ -398,7 +381,7 @@ describe("spawn draft", () => {
 
 		it("leaves a Start that saved its draft to send the task as before", () => {
 			const sent = onSpawn.slice(onSpawn.indexOf("if (saved === \"dropped\") {"));
-			expectBefore(sent, "return;\n\t\t\t}\n\t\t\tconst session = await spawn({ ...request, model: sent.model, effort: sent.effort, fastMode: sent.fastMode, clientRequestId: sent.id, onUploadProgress: setUploadProgress });", "router.replace({");
+			expectBefore(sent, "return;\n\t\t\t}\n\t\t\tconst session = await spawn({ ...request, model: sent.model, effort: sent.effort, fastMode: sent.fastMode, clientRequestId: sent.id });", "router.replace({");
 			expect(sent.slice(sent.indexOf("const session = await spawn(")).includes("START_DROPPED_NOTICE")).toBe(false);
 		});
 	});
@@ -430,7 +413,7 @@ describe("spawn draft", () => {
 		expect(send).toContain("requestMatches(requestRef.current, payload, attachmentsRef.current)");
 		expect(send).toContain("attachments: attachmentsKey(attachmentsRef.current)");
 		expect(send.indexOf("const saved = await saveBeforeStart(draftSaver, { prompt, attachments: attachmentsRef.current, owner: draftOwner, selections: draftSelections, request: sent });")).toBeGreaterThan(0);
-		expect(send.indexOf("await saveBeforeStart(")).toBeLessThan(send.indexOf("await spawn({ ...request, model: sent.model, effort: sent.effort, fastMode: sent.fastMode, clientRequestId: sent.id, onUploadProgress: setUploadProgress });"));
+		expect(send.indexOf("await saveBeforeStart(")).toBeLessThan(send.indexOf("await spawn({ ...request, model: sent.model, effort: sent.effort, fastMode: sent.fastMode, clientRequestId: sent.id });"));
 		expect(spawn).toContain("if (draft.request) requestRef.current = draft.request;");
 		// Compared by content: never by the attachments array object.
 		expect(spawn).not.toContain("requestRef.current?.attachments !== attachmentsRef.current");
@@ -443,7 +426,7 @@ describe("spawn draft", () => {
 	it("keeps the effort a Start sent with its request id", () => {
 		expect(spawn).toContain("const pickedEffort = effort !== undefined && effort === chosenEffort ? effort : undefined;");
 		expect(spawn).toContain("...(request.model ? { model: request.model } : {}), ...(request.effort ? { effort: request.effort } : {}), ...(request.fastMode ? { fastMode: true } : {}) };");
-		expect(spawn).toContain("await spawn({ ...request, model: sent.model, effort: sent.effort, fastMode: sent.fastMode, clientRequestId: sent.id, onUploadProgress: setUploadProgress });");
+		expect(spawn).toContain("await spawn({ ...request, model: sent.model, effort: sent.effort, fastMode: sent.fastMode, clientRequestId: sent.id });");
 	});
 
 	// After a Start that did not land, changed attachments must not be saved
@@ -474,12 +457,12 @@ describe("spawn draft", () => {
 	// the default came back. It now keeps choosing (autoSpawnHostId) until a
 	// machine is picked by hand or the one chosen can be used.
 	it("keeps choosing its machine until one is picked or can be used", () => {
-		const choose = between(spawn, "if (hostSettled.current) return;", "}, [cloud, cloudResolved");
+		const choose = between(spawn, "if (hostSettled.current) return;", "}, [configResolved");
 		expect(choose).toContain("const auto = autoSpawnHostId({");
 		expect(choose).toContain("if (!auto.settled) return;");
 		// Moving off a machine clears what was chosen for it, as a pick by hand does.
 		expect(choose).toContain("if (selectedHostId !== null) resetHostChoice();");
-		expect(choose).toContain("if (isCloudHost(auto.hostId) || machineHosts.some((host) => host.id === auto.hostId)) hostSettled.current = true;");
+		expect(choose).toContain("if (machineHosts.some((host) => host.id === auto.hostId)) hostSettled.current = true;");
 		expect(between(spawn, "const chooseHost = (nextHostId: string) => {", "void selectSpawnHost(")).toContain("hostSettled.current = true;");
 	});
 
@@ -517,7 +500,7 @@ describe("spawn draft", () => {
 	// machine's project id.
 	it("does not seed the old machine's project in the commit that moves the machine", () => {
 		expect(spawn).toContain("const selectHost = (hostId: string | null) => {\n\t\tselectionTarget.current = hostId;\n\t\tsetSelectedHostId(hostId);\n\t};");
-		const choose = between(spawn, "const auto = autoSpawnHostId({", "}, [cloud, cloudResolved");
+		const choose = between(spawn, "const auto = autoSpawnHostId({", "}, [configResolved");
 		expect(choose).toContain("selectHost(auto.hostId);");
 		expect(choose).not.toContain("setSelectedHostId(");
 		expect(spawn).toContain("void selectSpawnHost(nextHostId, { select: selectHost, persistDefault:");
@@ -528,11 +511,11 @@ describe("spawn draft", () => {
 	// Chosen while it reconnects, a machine's credential is not proven yet.
 	it("sends its requests only through a connection the machine has answered on", () => {
 		expect(spawn).toContain("const config = provenSpawnConfig(provenConfig.current, liveConfig, selectedHost?.connection ?? \"closed\");");
-		expect(spawn).not.toContain("const config = selectedHostId && !cloudSelected ? configForHost(selectedHostId) : null;");
+		expect(spawn).not.toContain("const config = selectedHostId ? configForHost(selectedHostId) : null;");
 	});
 
 	it("asks a machine that failed to connect again as soon as the page is open on it", () => {
-		const retry = between(spawn, "const retriedHost = useRef<string | null>(null);", "}, [cloudSelected, liveConfig");
+		const retry = between(spawn, "const retriedHost = useRef<string | null>(null);", "}, [liveConfig");
 		expect(retry).toContain("spawnHostNeedsRetry(");
 		expect(retry).toContain("retriedHost.current = selectedHostId;");
 		expect(retry).toContain("void refreshHost(selectedHostId)");
@@ -541,13 +524,13 @@ describe("spawn draft", () => {
 	it("saves the draft for the machine picked and the account signed in", () => {
 		expect(spawn).toContain("const draftOwner = useMemo(() => ({ hostId: selectedHostId, accountId: draftAccountId }), [draftAccountId, selectedHostId]);");
 		// Not before Cloud read who is signed in: saved as no account's, any account would find it.
-		expect(spawn).toContain("if (!draftRestored || !accountKnown) return;");
+		expect(spawn).toContain("if (!draftRestored) return;");
 	});
 
 	// The page stays mounted through an account change: the last account's
 	// words must not carry over to, or be saved for, the next one.
 	it("empties the composer when the account changes, and loads only the new account's draft", () => {
-		const change = spawn.slice(spawn.indexOf("const draftAccountSeen = useRef"), spawn.indexOf("}, [accountKnown, draftAccountId]);"));
+		const change = spawn.slice(spawn.indexOf("const draftAccountSeen = useRef"), spawn.indexOf("}, [draftAccountId]);"));
 		expect(change).toContain("if (previous === undefined || previous === draftAccountId) return;");
 		for (const reset of ["void draftSaver.cancel();", "setPrompt(\"\");", "attachmentsRef.current = [];", "setAttachments([]);", "startedDraft.current = null;", "requestRef.current = undefined;"]) {
 			expect(change.indexOf(reset)).toBeGreaterThan(0);
@@ -567,7 +550,7 @@ describe("spawn model default and the project's pin", () => {
 	});
 
 	it("keeps Start off on a paired machine while the project's details load", () => {
-		expect(spawn).toContain("const projectDetailsPending = !cloudSelected && Boolean(projectId) && projectId !== STANDALONE_PROJECT && projectDetailLoadedFor !== projectId;");
+		expect(spawn).toContain("const projectDetailsPending = Boolean(projectId) && projectId !== STANDALONE_PROJECT && projectDetailLoadedFor !== projectId;");
 		expect(between(spawn, "<SpawnComposerControls", "/>\n\t\t\t</Animated.View>")).toMatch(/disabled=\{[^}]*\bprojectDetailsPending\b/);
 	});
 

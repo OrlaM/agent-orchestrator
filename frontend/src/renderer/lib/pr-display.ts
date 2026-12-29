@@ -379,9 +379,7 @@ function cardPresentation(pr: SessionPRSummary, options: { noChecks?: boolean })
 		primary = cardStatus("lifecycle", "pr.card.draft", "neutral");
 	} else if (pr.mergeability.state === "mergeable") {
 		// Ready, but not for this person when only a maintainer can merge it.
-		primary = prMergeRoute(pr) === "maintainer"
-			? cardStatus("merge", "pr.card.readyForMaintainer", "neutral")
-			: cardStatus("merge", "pr.card.readyToMerge", "success");
+		primary = cardStatus("merge", "pr.card.readyToMerge", "success");
 	} else if (pr.review.decision === "approved") {
 		primary = cardStatus("review", "pr.card.reviewApproved", "success");
 	} else {
@@ -648,20 +646,6 @@ function cardStatus(
  * ("maintainer"). A local PR, or one from a control plane that doesn't say,
  * merges here as before.
  */
-export type PRMergeRoute = "ao" | "github" | "maintainer";
-
-export function prMergeRoute(pr: Pick<SessionPRSummary, "mergeAccess">): PRMergeRoute {
-	const access = pr.mergeAccess;
-	if (!access) return "ao";
-	if (access.permission === "read" || access.via === "none") return "maintainer";
-	// via is the control plane's answer to whether a merge from AO can work:
-	// "github" means AO can't write to the repository as the person (its
-	// GitHub App isn't installed there and they connected no token, or the
-	// session's owner hasn't connected GitHub), so a merge from AO is refused
-	// whatever their permission, unknown included.
-	if (access.via === "github") return "github";
-	return "ao";
-}
 
 export type PRMergeQueueEntry = NonNullable<SessionPRSummary["mergeQueue"]>;
 

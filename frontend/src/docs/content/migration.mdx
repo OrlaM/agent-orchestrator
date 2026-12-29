@@ -5,7 +5,7 @@ description: Move from the frozen npm CLI and older Orchestrator architecture to
 
 ## Move to the desktop app
 
-The desktop app is the recommended install. It runs the Go daemon and checks for updates automatically. For a terminal-only setup, the [CLI installer](/installation#install-the-cli-only) installs the current `ao` and its daemon on macOS or Linux without the app.
+The desktop app is the recommended install. It runs the Go daemon. For a terminal-only setup, the [CLI installer](/installation#install-the-cli-only) installs the current `ao` and its daemon on macOS or Linux without the app.
 
 The npm package `@aoagents/ao` is frozen at `0.10.3`. Existing users can still use it, but it will receive no new features or fixes. New users should install the desktop app or the current CLI instead.
 
@@ -90,9 +90,7 @@ Do not delete the old or new data directories until you have inspected and prese
 
 ## Updates
 
-Installed desktop builds check for updates on launch and periodically while running; **Settings → Updates** controls automatic updates and the channel. If an update is unavailable through the app, download the latest desktop artifact directly. A CLI-only install updates with `ao update`. Running a package-manager update cannot move the frozen npm package beyond `0.10.3`.
-
-<span id="next" />
+Rebuild from a newer revision of this fork to update. Upstream packages may replace the local build.
 
 ## Next steps
 

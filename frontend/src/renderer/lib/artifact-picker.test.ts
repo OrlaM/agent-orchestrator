@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest";
 import {
 	artifactDateBucket,
-	artifactMenuSections,
 	contextProjectId,
 	nameMatchRange,
 	nameMatchScore,
@@ -10,7 +9,7 @@ import {
 	rankArtifacts,
 	searchArtifacts,
 } from "./artifact-picker";
-import { artifactKey, SHARED_WITH_ME_GROUP_ID, type ArtifactGroup, type ArtifactRow } from "./artifacts";
+import { artifactKey, type ArtifactGroup, type ArtifactRow } from "./artifacts";
 
 function row(name: string, sessionId: string, updatedAt: string, extra: Partial<ArtifactRow> = {}): ArtifactRow {
 	return { path: name, name, kind: "file", updatedAt, sessionId, sessionTitle: `Session ${sessionId}`, ...extra };
@@ -21,7 +20,6 @@ const groups: ArtifactGroup[] = [
 		id: "p1",
 		name: "acme-web",
 		isScratchpad: false,
-		cloud: false,
 		rows: [
 			row("pricing-analysis.html", "s1", "2026-12-01T10:00:00Z", { projectId: "p1" }),
 			row("churn-q3.csv", "s2", "2026-12-04T10:00:00Z", { projectId: "p1" }),
@@ -32,23 +30,15 @@ const groups: ArtifactGroup[] = [
 		id: "p2",
 		name: "billing",
 		isScratchpad: false,
-		cloud: false,
 		rows: [row("board-deck.pdf", "s3", "2026-12-03T10:00:00Z", { projectId: "p2" })],
 	},
-	{
-		id: SHARED_WITH_ME_GROUP_ID,
-		name: "Shared with you",
-		isScratchpad: false,
-		cloud: true,
-		rows: [row("q4-roadmap.html", "shared:l1", "2026-12-02T10:00:00Z", { sessionTitle: "Design team", shared: { linkId: "l1", access: "restricted" } })],
-	},
+	{ id: "p3", name: "Design team", isScratchpad: false, rows: [row("q4-roadmap.html", "s4", "2026-12-02T10:00:00Z", { projectId: "p3" })] },
 ];
 
 describe("pickerArtifacts", () => {
-	it("flattens groups, leaves bundles out and names a shared link by its sharer line", () => {
+	it("flattens groups, leaves bundles out", () => {
 		const items = pickerArtifacts(groups, new Map());
 		expect(items.map((item) => item.row.name)).toEqual(["pricing-analysis.html", "churn-q3.csv", "board-deck.pdf", "q4-roadmap.html"]);
-		expect(items.find((item) => item.shared)?.groupName).toBe("Design team");
 	});
 
 	it("lists bundles only when asked, for a picker that opens rather than attaches", () => {
@@ -74,7 +64,7 @@ describe("rankArtifacts", () => {
 
 	it("puts this session's, then this project's, first among equal times", () => {
 		const same = "2026-12-01T00:00:00Z";
-		const tied: ArtifactGroup[] = [{ id: "p", name: "p", isScratchpad: false, cloud: false, rows: [
+		const tied: ArtifactGroup[] = [{ id: "p", name: "p", isScratchpad: false, rows: [
 			row("a.md", "other", same, { projectId: "elsewhere" }),
 			row("b.md", "sibling", same, { projectId: "p1" }),
 			row("c.md", "s1", same, { projectId: "p1" }),
@@ -126,7 +116,7 @@ describe("search", () => {
 	});
 
 	it("matches a session title, below every name match", () => {
-		const items = pickerArtifacts([{ id: "p", name: "Acme", isScratchpad: false, cloud: false, rows: [
+		const items = pickerArtifacts([{ id: "p", name: "Acme", isScratchpad: false, rows: [
 			row("report.pdf", "s1", "2026-12-01T00:00:00Z", { sessionTitle: "Quarterly review" }),
 			row("quarterly.csv", "s2", "2026-11-01T00:00:00Z"),
 		] }], new Map());
@@ -136,16 +126,6 @@ describe("search", () => {
 		it("finds where a query matches, case-insensitively", () => {
 		expect(nameMatchRange("Board-Deck.pdf", "deck")).toEqual([6, 10]);
 		expect(nameMatchRange("notes.md", "deck")).toBeUndefined();
-	});
-});
-
-describe("artifactMenuSections", () => {
-	it("lists shared links not already in Recently opened, newest first", () => {
-		const ranked = rankArtifacts(pickerArtifacts(groups, new Map()));
-		const { recent, shared } = artifactMenuSections(ranked, { recent: 2, shared: 3 });
-		expect(recent.map((item) => item.row.name)).toEqual(["churn-q3.csv", "board-deck.pdf"]);
-		expect(shared.map((item) => item.row.name)).toEqual(["q4-roadmap.html"]);
-		expect(artifactMenuSections(ranked, { recent: 4, shared: 3 }).shared).toEqual([]);
 	});
 });
 

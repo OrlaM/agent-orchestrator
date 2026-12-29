@@ -20,7 +20,6 @@ const fixtures = vi.hoisted(() => ({
 	cancelSignIn: vi.fn(async () => {}),
 	syncAccountHosts: vi.fn(async (): Promise<unknown> => undefined),
 	signOut: vi.fn(async (_options?: unknown) => {}),
-	CloudPushRemovalError: undefined as unknown as new (options?: { expired?: boolean }) => Error,
 	clearAccountHosts: vi.fn(async () => {}),
 	reloadConfig: vi.fn(async (): Promise<unknown> => null),
 	hostStates: [] as { hostId: string; reach: { phase: "unknown" | "connecting" | "connected" | "offline"; attempting: boolean }; connection: "closed" | "connecting" | "open"; loading: boolean }[],
@@ -101,22 +100,6 @@ vi.mock("./account", async () => {
 	};
 });
 vi.mock("./accountHosts", () => ({ clearAccountHosts: fixtures.clearAccountHosts, syncAccountHosts: (...args: unknown[]) => fixtures.syncAccountHosts(...(args as [])) }));
-// Signed out of Orchestrator Cloud: its row stays out of the machine list. Its
-// sign-out is the account's, then forgetting the account's machines.
-vi.mock("./cloud/CloudProvider", () => {
-	class CloudPushRemovalError extends Error {
-		readonly expired: boolean;
-		constructor({ expired = false }: { expired?: boolean } = {}) { super("push removal"); this.expired = expired; }
-	}
-	fixtures.CloudPushRemovalError = CloudPushRemovalError;
-	return {
-		CloudPushRemovalError,
-		useCloud: () => ({
-			status: "signed-out", connections: [], connectionsLoaded: false,
-			signOut: async (options?: { keepPush?: boolean }) => { await fixtures.signOut(options); await fixtures.clearAccountHosts(); },
-		}),
-	};
-});
 vi.mock("./config", () => ({ isConfigured: () => false }));
 vi.mock("./hosts", () => ({ activeHost: async () => fixtures.hosts[0], loadHosts: async () => fixtures.hosts }));
 vi.mock("./haptics", () => ({ haptics: { tap: vi.fn(), select: fixtures.select, success: vi.fn(), error: vi.fn() } }));
@@ -202,7 +185,7 @@ function row(root: ReactTestInstance, label: string) {
 describe("Settings", () => {
 	it("has no Developer section in a release build", async () => {
 		const root = await renderSettings();
-		expect(root.findAllByType("SettingsSection" as never).map((node) => node.props.title)).toEqual(["Account", "Machines", "Preferences", "Updates", "Support"]);
+		expect(root.findAllByType("SettingsSection" as never).map((node) => node.props.title)).toEqual(["Machines", "Preferences", "Support"]);
 	});
 
 	// Last, and saying plainly that it is only in development builds.
@@ -359,222 +342,9 @@ describe("Settings", () => {
 		for (const label of labels) expect(label).not.toMatch(/Forget|Disconnect|Edit|Rename/);
 	});
 
-	it("raises the store's own update prompt when a manual check finds a native release", async () => {
-		fixtures.checkStore.mockResolvedValueOnce({ updateAvailable: true, storeVersion: "9.9.9" });
+	it("does not offer or poll upstream software releases", async () => {
 		const root = await renderSettings();
-
-		await act(async () => { row(root, "Software update").props.onPress(); });
-		expect(fixtures.prompt).toHaveBeenCalledOnce();
-		const [prompt] = fixtures.prompt.mock.calls[0] as unknown as [{ storeConfirmed: boolean; onUpdate(): void }];
-		expect(prompt.storeConfirmed).toBe(true);
-		prompt.onUpdate();
-		expect(fixtures.openOrStartUpdate).toHaveBeenCalledWith({ updateAvailable: true, storeVersion: "9.9.9" });
-	});
-
-	// First on the page, a plain Sign in row, and no footer explaining it.
-	it("leads with the account, asking a signed-out phone to sign in", async () => {
-		fixtures.account = null;
-		const root = await renderSettings();
-		const account = root.findAllByType("SettingsSection" as never)[0];
-		expect(account.props.title).toBe("Account");
-		expect(account.props.footer).toBeUndefined();
-		expect(row(root, "Sign in to Orchestrator")).toBeTruthy();
-	});
-
-	// As the desktop's account row: the photo, the person's name, the email under
-	// it, and Sign out below.
-	it("shows the signed-in person with their photo, and Sign out below", async () => {
-		fixtures.account = { email: "me@example.com", name: "Prasad Ware", avatarUrl: "https://example.com/me.png" };
-		const root = await renderSettings();
-		const account = root.findAllByType("SettingsSection" as never)[0];
-		expect(account.props.footer).toBeUndefined();
-		const person = account.findByType("SettingsAccountRow" as never);
-		expect(person.props).toMatchObject({ name: "Prasad Ware", email: "me@example.com" });
-		expect(person.props.avatar.props.account).toMatchObject({ avatarUrl: "https://example.com/me.png" });
-		const rows = account.findAll((node) => ["SettingsAccountRow", "SettingsButtonRow"].includes(node.type as unknown as string));
-		expect(rows.map((node) => node.props.label ?? node.props.name)).toEqual(["Prasad Ware", "Sign out"]);
-	});
-
-	// Signing out forgets every machine the account synced here, so it asks first.
-	it("confirms before signing out and removing synced machines", async () => {
-		fixtures.account = { email: "me@example.com" };
-		const root = await renderSettings();
-		// No name from the provider: the email is the name, not repeated under it.
-		expect(root.findByType("SettingsAccountRow" as never).props).toMatchObject({ name: "me@example.com", email: undefined });
-		const signOut = row(root, "Sign out");
-		expect(signOut.props.destructive).toBe(true);
-
-		act(() => signOut.props.onPress());
-		expect(fixtures.signOut).not.toHaveBeenCalled();
-		const [title, , buttons] = fixtures.alert.mock.calls.at(-1)!;
-		expect(title).toBe("Sign out?");
-		expect(buttons.map((button: { text: string; style?: string }) => [button.text, button.style])).toEqual([["Cancel", "cancel"], ["Sign out", "destructive"]]);
-
-		await act(async () => { buttons[1].onPress(); });
-		expect(fixtures.signOut).toHaveBeenCalledOnce();
-		expect(fixtures.clearAccountHosts).toHaveBeenCalledOnce();
-	});
-
-	// Signing in is the person's action; bringing the account's machines over
-	// and reconnecting are not. The row stops spinning once the account lands,
-	// however long the machines take to answer.
-	it("stops the account row's spinner once sign-in lands, while the machines still sync", async () => {
-		const person = { email: "me@example.com", name: "Prasad Ware" };
-		fixtures.signIn.mockImplementation(async () => {
-			fixtures.account = person;
-			fixtures.accountState = { kind: "signed-in", account: person };
-			for (const listener of fixtures.accountListeners) listener();
-			return person;
-		});
-		fixtures.syncAccountHosts.mockImplementation(() => new Promise(() => {}));
-		fixtures.reloadConfig.mockImplementation(() => new Promise(() => {}));
-		const root = await renderSettings();
-		await act(async () => { row(root, "Sign in to Orchestrator").props.onPress(); });
-		await act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
-		expect(root.findByType("SettingsAccountRow" as never).props).toMatchObject({ name: "Prasad Ware", loading: false });
-		expect(row(root, "Sign out").props.disabled).toBe(false);
-		expect(fixtures.syncAccountHosts).toHaveBeenCalledOnce();
-	});
-
-	// Sign-out is open while a sign-in's machines still sync: that sync ending
-	// afterwards must not bring the signed-out account's machines back.
-	it("drops a sign-in's machine sync that ends after a sign-out", async () => {
-		const person = { id: "u1", email: "me@example.com", name: "Prasad Ware" };
-		let synced!: () => void;
-		fixtures.signIn.mockImplementation(async () => {
-			fixtures.account = person;
-			fixtures.accountState = { kind: "signed-in", account: person };
-			for (const listener of fixtures.accountListeners) listener();
-			return person;
-		});
-		fixtures.syncAccountHosts.mockImplementation(() => new Promise<void>((resolve) => { synced = resolve; }));
-		const root = await renderSettings();
-		await act(async () => { row(root, "Sign in to Orchestrator").props.onPress(); });
-		await act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
-		fixtures.reloadConfig.mockClear();
-		fixtures.account = null as never;
-		fixtures.accountState = { kind: "signed-out" };
-		for (const listener of fixtures.accountListeners) listener();
-		await act(async () => { synced(); for (let i = 0; i < 10; i++) await Promise.resolve(); });
-		expect(fixtures.reloadConfig).not.toHaveBeenCalled();
-	});
-
-	// Out and back in as the same person: the first sign-in's sync, ending
-	// last, is from before the sign-out and is dropped too.
-	it("drops a sign-in's machine sync once the person signed out and back in", async () => {
-		const person = { id: "u1", email: "me@example.com", name: "Prasad Ware" };
-		const syncs: (() => void)[] = [];
-		fixtures.signIn.mockImplementation(async () => {
-			fixtures.account = person;
-			fixtures.accountState = { kind: "signed-in", account: person };
-			for (const listener of fixtures.accountListeners) listener();
-			return person;
-		});
-		fixtures.syncAccountHosts.mockImplementation(() => new Promise<void>((resolve) => { syncs.push(resolve); }));
-		const root = await renderSettings();
-		await act(async () => { row(root, "Sign in to Orchestrator").props.onPress(); });
-		await act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
-		fixtures.account = null as never;
-		fixtures.accountState = { kind: "signed-out" };
-		await act(async () => { for (const listener of fixtures.accountListeners) listener(); });
-		await act(async () => { row(root, "Sign in to Orchestrator").props.onPress(); });
-		await act(async () => { syncs[1]!(); for (let i = 0; i < 10; i++) await Promise.resolve(); });
-		expect(fixtures.reloadConfig).toHaveBeenCalledOnce();
-		fixtures.reloadConfig.mockClear();
-		await act(async () => { syncs[0]!(); for (let i = 0; i < 10; i++) await Promise.resolve(); });
-		expect(fixtures.reloadConfig).not.toHaveBeenCalled();
-	});
-
-	// WorkOS ended the session: the person and their machines stay, and the
-	// account asks to be signed in again instead of reading as signed out.
-	it("asks an expired session to sign in again from the person's own row", async () => {
-		const person = { email: "me@example.com", name: "Prasad Ware" };
-		fixtures.accountState = { kind: "expired", account: person };
-		const root = await renderSettings();
-		const account = section(root, "Account");
-		const rows = account.findAll((node) => ["SettingsAccountRow", "SettingsButtonRow"].includes(node.type as unknown as string));
-		// One row for the person and the way back, not a second "Sign in again" row.
-		expect(rows.map((node) => node.props.label ?? node.props.name)).toEqual(["Prasad Ware", "Sign out"]);
-		const row = account.findByType("SettingsAccountRow" as never);
-		expect(row.props).toMatchObject({ status: { label: "Session expired", tone: "bad" }, action: "Sign in" });
-		fixtures.signIn.mockImplementation(async () => person);
-		await act(async () => { row.props.onPress(); });
-		expect(fixtures.signIn).toHaveBeenCalledOnce();
-	});
-
-	// An expired session can't turn off its Cloud notifications: Sign out says
-	// so and offers to sign in again first, or to sign out anyway.
-	it("offers to sign in again before signing an expired session out", async () => {
-		fixtures.accountState = { kind: "expired", account: { email: "me@example.com", name: "Prasad Ware" } };
-		fixtures.signOut.mockImplementationOnce(async (options?: unknown) => { if (!(options as { keepPush?: boolean } | undefined)?.keepPush) throw new fixtures.CloudPushRemovalError({ expired: true }); });
-		const root = await renderSettings();
-		act(() => row(root, "Sign out").props.onPress());
-		await act(async () => { fixtures.alert.mock.calls.at(-1)![2][1].onPress(); });
-		const [title, , buttons] = fixtures.alert.mock.calls.at(-1)!;
-		expect(title).toBe("Sign in to turn off notifications");
-		expect(buttons.map((button: { text: string }) => button.text)).toEqual(["Cancel", "Sign in again", "Sign out anyway"]);
-		await act(async () => { buttons[1].onPress(); });
-		expect(fixtures.signIn).toHaveBeenCalledOnce();
-		await act(async () => { buttons[2].onPress(); });
-		expect(fixtures.signOut).toHaveBeenLastCalledWith({ keepPush: true });
-	});
-
-	it("keeps a signed-in person's row a plain row", async () => {
-		fixtures.account = { email: "me@example.com", name: "Prasad Ware" };
-		const root = await renderSettings();
-		expect(root.findByType("SettingsAccountRow" as never).props).toMatchObject({ status: undefined, action: undefined, onPress: undefined });
-	});
-
-	// Android: back in the app with the sign-in still open in the browser (an
-	// email code to read). Not failed and not spinning: continue it or cancel.
-	it("offers to continue a first sign-in left in the browser, or cancel it", async () => {
-		fixtures.accountState = { kind: "signing-in", waitingForBrowser: true } as never;
-		const root = await renderSettings();
-		expect(rowsOf(section(root, "Account")).map((node) => node.props.label)).toEqual(["Continue signing in", "Cancel sign-in"]);
-		await act(async () => { row(root, "Continue signing in").props.onPress(); });
-		expect(fixtures.signIn).toHaveBeenCalledWith({ resume: true });
-		await act(async () => { row(root, "Cancel sign-in").props.onPress(); });
-		expect(fixtures.cancelSignIn).toHaveBeenCalledOnce();
-	});
-
-	// With a person to show, their own row follows the sign-in: one row, not two.
-	it("follows a person's sign-in left in the browser on their own row", async () => {
-		const person = { email: "me@example.com", name: "Prasad Ware" };
-		fixtures.accountState = { kind: "signing-in", account: person, waitingForBrowser: true } as never;
-		const root = await renderSettings();
-		const account = section(root, "Account");
-		const rows = account.findAll((node) => ["SettingsAccountRow", "SettingsButtonRow"].includes(node.type as unknown as string));
-		expect(rows.map((node) => node.props.label ?? node.props.name)).toEqual(["Prasad Ware", "Cancel sign-in", "Sign out"]);
-		const accountRow = account.findByType("SettingsAccountRow" as never);
-		expect(accountRow.props).toMatchObject({ status: { label: "Waiting for the browser" }, action: "Continue" });
-		await act(async () => { accountRow.props.onPress(); });
-		expect(fixtures.signIn).toHaveBeenCalledWith({ resume: true });
-	});
-
-	it("says a sign-in didn't finish on the person's row, with the way to try again", async () => {
-		const person = { email: "me@example.com", name: "Prasad Ware" };
-		fixtures.accountState = { kind: "sign-in-failed", account: person, message: "This sign-in couldn't be verified. Try again." } as never;
-		const root = await renderSettings();
-		const account = section(root, "Account");
-		const rows = account.findAll((node) => ["SettingsAccountRow", "SettingsButtonRow"].includes(node.type as unknown as string));
-		expect(rows.map((node) => node.props.label ?? node.props.name)).toEqual(["Prasad Ware", "Sign out"]);
-		const accountRow = account.findByType("SettingsAccountRow" as never);
-		expect(accountRow.props).toMatchObject({ status: { label: "Sign-in didn't finish", tone: "bad" }, action: "Try again" });
-		await act(async () => { accountRow.props.onPress(); });
-		expect(fixtures.signIn).toHaveBeenCalledWith(undefined);
-	});
-
-	// Settings is the first page of its own stack on iOS, so it adds the back
-	// chevron UIKit wouldn't draw there (lib/StackRootBack). Android's header
-	// has its own.
-	it.each(["ios", "android"])("leaves Settings by the header's back button on %s", async (platform) => {
-		fixtures.platform.OS = platform;
-		const root = await renderSettings();
-		const buttons = root.findAllByType("StackToolbarButton" as never).filter((button) => button.props.accessibilityLabel === "Back");
-		expect(buttons).toHaveLength(platform === "ios" ? 1 : 0);
-		if (platform === "ios") {
-			act(() => buttons[0].props.onPress());
-			expect(fixtures.back).toHaveBeenCalledOnce();
-		}
+		expect(root.findAllByProps({ testID: "settings-software-update" })).toHaveLength(0);
+		expect(fixtures.checkStore).not.toHaveBeenCalled();
 	});
 });

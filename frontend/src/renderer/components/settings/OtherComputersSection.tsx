@@ -93,7 +93,7 @@ export function OtherComputersSection({ kind, titleHidden }: { kind: Kind; title
 			) : null}
 			{remote.isError ? (
 				<SettingsRow label={t("settings.otherComputers.title")} description={<span className="text-error" role="alert">{remote.error.message}</span>}>
-					<Button type="button" variant="quiet" size="sm" onClick={() => void remote.refetch()}>{t("settings.compute.retry")}</Button>
+					<Button type="button" variant="quiet" size="sm" onClick={() => void remote.refetch()}>{t("common.retry")}</Button>
 				</SettingsRow>
 			) : null}
 			{error ? <p role="alert" className="px-3 pb-2 text-caption leading-4 text-error">{error}</p> : null}

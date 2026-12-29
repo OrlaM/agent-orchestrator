@@ -12,7 +12,7 @@ import { useTranslation } from "react-i18next";
 import type { ConversationActivity } from "../../types/conversation";
 import { mediaCrossOrigin } from "../../lib/file-media";
 import { MediaGalleryProvider, useMediaGalleryItem } from "../MediaViewer";
-import { useChatArtifactFiles, useChatImageSrc, useChatSessionId, useCloudWorkspaceImageSrc } from "./chat-image-source";
+import { useChatImageSrc, useChatSessionId } from "./chat-image-source";
 import { AttachmentLightbox } from "./AttachmentLightbox";
 import { Pressable } from "../ui/pressable";
 
@@ -134,15 +134,11 @@ export function ToolImageThumbsRow({
 }
 
 function ToolImageThumb({ path }: { path: string }) {
-	return useChatArtifactFiles()?.cloud ? <CloudToolImageThumb path={path} /> : <LocalToolImageThumb path={path} />;
+	return <LocalToolImageThumb path={path} />;
 }
 
 function LocalToolImageThumb({ path }: { path: string }) {
 	return <ToolImageThumbView path={path} src={useChatImageSrc(path)} />;
-}
-
-function CloudToolImageThumb({ path }: { path: string }) {
-	return <ToolImageThumbView path={path} src={useCloudWorkspaceImageSrc(path)} />;
 }
 
 function ToolImageThumbView({ path, src }: { path: string; src: string | undefined }) {

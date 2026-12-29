@@ -2,7 +2,6 @@ import { StyleSheet, View } from "react-native";
 import { experimentsAvailable, setExperiment, setExperimentsEnabled, useExperimentsState } from "../../lib/experiments/store";
 import { haptics } from "../../lib/haptics";
 import { SettingsForm, SettingsSection, SettingsToggleRow } from "../../lib/SettingsForm";
-import { trackExperimentToggled } from "../../lib/telemetry/runtime";
 import { useTheme } from "../../lib/ThemeProvider";
 
 export { RouteErrorBoundary as ErrorBoundary } from "../../lib/RouteErrorBoundary";
@@ -30,7 +29,6 @@ export default function ExperimentalScreen() {
 						onValueChange={(next) => {
 							haptics.select();
 							setExperimentsEnabled(next);
-							trackExperimentToggled({ enabled: next });
 						}}
 						testID="settings-experimental-master"
 					/>
@@ -44,7 +42,6 @@ export default function ExperimentalScreen() {
 							onValueChange={(next) => {
 								haptics.select();
 								setExperiment(experiment.id, next);
-								trackExperimentToggled({ experiment: experiment.id, enabled: next });
 							}}
 							testID={`settings-experiment-${experiment.id}`}
 						/>

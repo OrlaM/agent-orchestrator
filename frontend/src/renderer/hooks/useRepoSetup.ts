@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { components } from "../../api/schema";
-import { AoError } from "../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../packages/shared/ao-error";
 import { clientForSessionHost } from "../lib/host-clients";
 
 /**

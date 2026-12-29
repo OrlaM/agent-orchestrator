@@ -1,4 +1,4 @@
-import { AoError } from "../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../packages/shared/ao-error";
 import { createDecipheriv, createHash, pbkdf2Sync, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import {

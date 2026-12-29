@@ -8,11 +8,9 @@ import {
 	CheckWaves,
 	ChevronDown,
 	ChevronRight,
-	ChevronsUpDown,
 	Clock,
 	CircleCheck,
 	CircleX,
-	Cloud,
 	FileDiff,
 	Frame,
 	GitBranch,
@@ -20,13 +18,11 @@ import {
 	GitPullRequest,
 	GitPullRequestClosed,
 	GitPullRequestDraft,
-	Laptop,
 	List,
 	MoreHorizontal,
 	Package,
 	Settings2,
 } from "@/components/app-icons";
-import { useCloudCp } from "../hooks/useCloudCp";
 import { useCanvasEnabled, useSessionCanvas } from "../hooks/useSessionCanvas";
 import {
 	isChangedWorkspaceFile,
@@ -40,7 +36,6 @@ import { usePRNoChecksClock } from "../hooks/usePRNoChecksClock";
 import { useSessionScmSummary, type SessionPRSummary } from "../hooks/useSessionScmSummary";
 import { useTitleMarquee } from "../hooks/useTitleMarquee";
 import { openPR as openPRInSession } from "../lib/pr-tabs";
-import { markCloudTried, useCloudTried } from "../lib/cloud-tried";
 import { LOCAL_HOST, sessionUiKey } from "../lib/hosts";
 import { isMacPlatform } from "../lib/platform";
 import { sessionBranchPresentation } from "../lib/session-branch";
@@ -61,8 +56,6 @@ import { PRAvatar } from "./PRComments";
 import { ArtifactThumbnail } from "./ArtifactThumbnail";
 import { ArtifactSnapshotThumbnail } from "./ArtifactSnapshotThumbnail";
 import { ChangeCountDescription } from "./ChangedFilesList";
-import { useContinueHere } from "./cloud-suggestions/ContinueHereButton";
-import { useContinueInCloud } from "./cloud-suggestions/ContinueInCloudButton";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { blockedSentence, prMergeMethod, usePRMerge, usePRMergeAccess, usePRStateChange } from "./PRActions";
 import { SubagentIcon } from "./icons";
@@ -73,7 +66,7 @@ import { INSPECTOR_SPRING_MS } from "./SessionInspectorRail";
 import { BOARD_ARTIFACT_EXPANDED_LIMIT, BOARD_ARTIFACT_LIMIT } from "./SessionsBoardAdapters";
 import { Button } from "./ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "./ui/context-menu";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { Pressable } from "./ui/pressable";
 
@@ -151,27 +144,12 @@ function uncommittedWorkspaceFiles(data: WorkspaceFilesResponse) {
  * committed yet counts; a Cloud session has no such split and keeps its totals.
  */
 function useSessionDiffStats(session: WorkspaceSession, orchestrator: boolean, shipped: boolean, hostId?: string) {
-	const localEnabled = !orchestrator && !session.cloud && !session.needsResume && sessionWorkspaceReady(session);
+	const localEnabled = !orchestrator && !session.needsResume && sessionWorkspaceReady(session);
 	const localQuery = useQuery({
 		...sessionWorkspaceFilesQueryOptions(session.id, undefined, hostId),
 		enabled: localEnabled,
 		refetchInterval: false,
 	});
-	const { client: cloudClient, ready: cloudReady, baseUrl: cloudBaseUrl } = useCloudCp(Boolean(session.cloud));
-	const cloudOrgId = session.cloud?.orgId;
-	const cloudQuery = useQuery({
-		queryKey: ["cloud-workspace-review", cloudBaseUrl, cloudOrgId ?? "", session.id, "summary"],
-		enabled: !orchestrator && cloudReady && Boolean(session.cloud) && Boolean(cloudOrgId) && session.runtimeConnected === true,
-		refetchInterval: 5_000,
-		queryFn: () => cloudClient.getWorkspaceReview(cloudOrgId!, session.id),
-	});
-
-	if (session.cloud) {
-		const summary = cloudQuery.data?.summary;
-		return summary
-			? { files: summary.files, additions: summary.additions, deletions: summary.deletions, loaded: true }
-			: { files: 0, additions: 0, deletions: 0, loaded: false };
-	}
 
 	const data: WorkspaceFilesResponse | undefined = localQuery.data;
 	if (!data) {
@@ -235,7 +213,7 @@ export const SessionQuickDetailsPanel = memo(function SessionQuickDetailsPanel({
 	const artifactsUnseen = useUiStore((state) => Boolean(state.inspectorSessions[uiSessionId]?.artifactsUnseen));
 
 	// The design canvas lives on this computer's daemon, so only a local session has one.
-	const canvasAvailable = useCanvasEnabled(!hostId) && !session.cloud && !hostId;
+	const canvasAvailable = useCanvasEnabled(!hostId) && !hostId;
 	// The inspector beside this card keeps the canvas current; no second stream.
 	const designFrames = useSessionCanvas(session.id, canvasAvailable, false).data?.frames.length ?? 0;
 	const { branch } = sessionBranchPresentation(session);
@@ -252,8 +230,6 @@ export const SessionQuickDetailsPanel = memo(function SessionQuickDetailsPanel({
 	const scmSummary = useSessionScmSummary(
 		session.id,
 		prs.length > 0,
-		session.cloud?.orgId,
-		session.cloud ? session.autoInjectCI === true : false,
 		hostId,
 	);
 	const prSummary = (pr: PullRequestFacts) => {
@@ -285,7 +261,7 @@ export const SessionQuickDetailsPanel = memo(function SessionQuickDetailsPanel({
 	const artifacts = deliverables.length > 0 ? deliverables : (session.artifactFiles ?? []);
 	const artifactCount = artifacts.length;
 	const artifactPreviews = artifacts.slice(0, artifactsExpanded ? BOARD_ARTIFACT_EXPANDED_LIMIT : BOARD_ARTIFACT_LIMIT);
-	const showReviews = !orchestrator && (Boolean(session.cloud) || prs.some((p) => p.state === "open" || p.state === "draft"));
+	const showReviews = !orchestrator && (prs.some((p) => p.state === "open" || p.state === "draft"));
 	const showChanges = !orchestrator && (!session.needsResume || diff.files > 0);
 	const title =
 		session.workspaceId === STANDALONE_WORKSPACE_ID
@@ -524,7 +500,6 @@ export const SessionQuickDetailsPanel = memo(function SessionQuickDetailsPanel({
 			{connectorsRef ? <div ref={connectorsRef} className={heading ? undefined : "empty:h-7"} data-quick-details-connectors-slot="" /> : null}
 
 			{/* Where it runs, and the move to the other place */}
-			{!orchestrator && !hostId ? <QuickMoveMenu session={session} /> : null}
 
 			{/* Pull Requests */}
 			{prs.length > 0 ? (
@@ -574,7 +549,7 @@ export const SessionQuickDetailsPanel = memo(function SessionQuickDetailsPanel({
 							const links = prLinkEntries(pr.url, summary);
 							const copies = prCopyEntries(pr.url, summary);
 							// A Cloud PR merges through the control plane, from its card on the provider.
-							return summary && !session.cloud
+							return summary
 								? <QuickPRRow copies={copies} facts={pr} hostId={hostId} key={pr.url || pr.number} links={links} pr={summary} row={row} sessionId={session.id} />
 								: <QuickRow {...row} key={pr.url || pr.number} menuEntries={[...links, { kind: "separator", id: "pr-copy-sep" }, ...copies]} />;
 						})}
@@ -701,76 +676,6 @@ export const SessionQuickDetailsPanel = memo(function SessionQuickDetailsPanel({
 	);
 });
 
-/**
- * Where the session runs, This computer or Cloud, as a menu of the two places
- * with the current one checked. Picking the other place opens the move dialog, which
- * says what moves and, signed out of Orchestrator Cloud, offers the sign-in
- * there: the menu itself never opens the browser. Shown only while that move
- * is offered. On a project where nobody has tried Cloud yet on this device, a
- * local session's icon wears a blue notification dot on its corner until the
- * menu or a move is opened.
- */
-function QuickMoveMenu({ session }: { session: WorkspaceSession }) {
-	const { t } = useTranslation();
-	const toCloud = useContinueInCloud(session);
-	const toHere = useContinueHere(session);
-	const openMoveSession = useUiStore((state) => state.openMoveSession);
-	const cloudTried = useCloudTried(session.workspaceId);
-	const available = session.cloud ? toHere.available : toCloud.available;
-	if (!available) return null;
-	const place = session.cloud ? "cloud" : "local";
-	const Icon = session.cloud ? Cloud : Laptop;
-	const invite = !session.cloud && !cloudTried;
-	return (
-		<DropdownMenu
-			onOpenChange={(open) => {
-				if (open) markCloudTried(session.workspaceId);
-			}}
-		>
-			<DropdownMenuTrigger asChild>
-				<Pressable
-					className="group flex w-full min-w-0 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-interactive-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-					data-quick-details-row=""
-					data-testid="quick-details-move-row"
-					type="button"
-				>
-					<span className="flex min-w-0 items-center gap-2 text-foreground group-hover:text-foreground">
-						<span className="relative inline-flex shrink-0">
-							<Icon aria-hidden="true" className="size-icon-sm text-muted-foreground group-hover:text-foreground" />
-							{invite ? (
-								<span
-									aria-hidden="true"
-									className="pointer-events-none absolute -right-1 -top-1 size-2 rounded-full bg-status-working ring-2 ring-(--quick-details-fill)"
-									data-cloud-invite-badge=""
-								/>
-							) : null}
-						</span>
-						<span className="truncate font-medium">{session.cloud ? t("shell.cloudProjectBadge") : t("shell.orchestratorPreview.thisComputer")}</span>
-					</span>
-					<ChevronsUpDown aria-hidden="true" className="size-icon-xs shrink-0 text-muted-foreground group-hover:text-foreground" />
-				</Pressable>
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="min-w-48">
-				<DropdownMenuRadioGroup
-					value={place}
-					onValueChange={(value) => {
-						if (value !== place) openMoveSession(session);
-					}}
-				>
-					<DropdownMenuRadioItem data-testid="quick-details-move-local" value="local">
-						<Laptop aria-hidden="true" />
-						{t("shell.orchestratorPreview.thisComputer")}
-					</DropdownMenuRadioItem>
-					<DropdownMenuRadioItem data-testid="quick-details-move-cloud" value="cloud">
-						<Cloud aria-hidden="true" />
-						{t("shell.cloudProjectBadge")}
-					</DropdownMenuRadioItem>
-				</DropdownMenuRadioGroup>
-			</DropdownMenuContent>
-		</DropdownMenu>
-	);
-}
-
 function QuickArtifactPreviewTile({
 	artifact,
 	hostId,
@@ -788,7 +693,6 @@ function QuickArtifactPreviewTile({
 		...artifact,
 		sessionId: session.id,
 		sessionTitle: session.title ?? "",
-		cloud: session.cloud,
 		hostId,
 	};
 	return (
@@ -804,7 +708,7 @@ function QuickArtifactPreviewTile({
 				{/* A local page shows its cached snapshot, like the gallery's cards: a live
 				    preview here kept the page running, about 10% CPU and a frame drawn
 				    every vsync for a card 129 px wide. */}
-				{row.kind === "html" && !row.cloud && (!row.hostId || row.hostId === LOCAL_HOST)
+				{(row.kind === "html") && (!row.hostId || row.hostId === LOCAL_HOST)
 					? <ArtifactSnapshotThumbnail key={`${row.rawUrl}:${row.inlineUrl}:${row.updatedAt}`} previewLive={previewLive} row={row} size="16:10" />
 					: <ArtifactThumbnail key={`${row.rawUrl}:${row.inlineUrl}:${row.updatedAt}`} previewLive={previewLive} row={row} />}
 			</span>
@@ -1367,7 +1271,7 @@ export function SessionQuickDetailsFloatingPanel({
 			// another session) must not turn it off for every session.
 			const area = cardRef.current?.closest(".session-split");
 			if (!area?.contains(target)) return;
-			if (target.closest('[data-testid="quick-details-trigger"], [data-telemetry-id="topbar.inspector"]')) return;
+			if (target.closest('[data-testid="quick-details-trigger"], [data-inspector-toggle="true"]')) return;
 			if (target.closest("[data-radix-popper-content-wrapper], [role='dialog'], [role='menu']")) return;
 			onDismiss();
 		};

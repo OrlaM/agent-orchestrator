@@ -24,7 +24,7 @@ import (
 
 func startShutdownTestLAN(t *testing.T, handler http.Handler) (*LANManager, string) {
 	t.Helper()
-	m := NewMobileLAN(handler, "", 0, nil, nil)
+	m := NewMobileLAN(handler, "", 0, nil)
 	m.SetPasswordHash(mobilebridge.HashPassword("secret12"))
 	port, err := m.Start(0)
 	if err != nil {
@@ -295,7 +295,7 @@ func TestLANManagerPasswordRotationClosesHijackedWebSocket(t *testing.T) {
 	fresh.CloseNow()
 }
 
-func TestLANManagerAccountRotationClosesOnlyRetiredTokenWebSockets(t *testing.T) {
+func TestLANManagerRefusesAccountTokensButKeepsDirectPairing(t *testing.T) {
 	m, base := startShutdownTestLAN(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
@@ -326,18 +326,13 @@ func TestLANManagerAccountRotationClosesOnlyRetiredTokenWebSockets(t *testing.T)
 		t.Cleanup(func() { _ = conn.CloseNow() })
 		return conn
 	}
-	retired, paired := open("account-a"), open("secret12")
-	m.SetAccountTokenHash(mobilebridge.HashPassword("account-b"))
-	if _, _, err := retired.Read(ctx); err == nil || errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("retired account WebSocket remained usable: %v", err)
-	}
+	paired := open("secret12")
 	if err := paired.Write(ctx, websocket.MessageText, []byte("still paired")); err != nil {
 		t.Fatal(err)
 	}
 	if _, data, err := paired.Read(ctx); err != nil || string(data) != "still paired" {
 		t.Fatalf("pairing-password connection was interrupted: %v", err)
 	}
-	open("account-b")
 	if stale, response, err := websocket.Dial(ctx, base+"/mux", &websocket.DialOptions{
 		HTTPHeader: http.Header{"Authorization": {"Bearer account-a"}},
 	}); err == nil {
@@ -421,7 +416,7 @@ func TestRotatedPasswordStaysOutOfLockoutAfterDaemonRestart(t *testing.T) {
 
 	second := NewMobileLAN(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
-	}), "", 0, nil, nil)
+	}), "", 0, nil)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -452,7 +447,7 @@ func TestLANManagerStopBeforeServeRegistersListener(t *testing.T) {
 	defer ln.Close()
 	streamCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	m := NewMobileLAN(http.NotFoundHandler(), "", 0, nil, nil)
+	m := NewMobileLAN(http.NotFoundHandler(), "", 0, nil)
 	// This is Start's published state before its Serve goroutine is scheduled.
 	// Delay Serve explicitly so this ownership boundary is deterministic.
 	m.ln = &lanListener{Listener: ln, conns: make(map[*lanConn]struct{})}

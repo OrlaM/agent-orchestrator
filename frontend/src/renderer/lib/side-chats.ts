@@ -11,10 +11,9 @@ import type { WorkspaceSession } from "../types/workspace";
 export function useSideChatsAvailable(session: WorkspaceSession | undefined, hostId?: string): boolean {
 	// Keep existing side chats accessible while the parent controller hibernates.
 	return Boolean(
-		session &&
+		(session &&
 			!hostId &&
-			session.mode === "chat" &&
-			(!session.cloud || session.cloud.sideChats?.available === true) &&
+			session.mode === "chat") &&
 			!session.isTerminated,
 	);
 }

@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5/middleware"
-
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/activitydispatch"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
@@ -320,16 +318,6 @@ type fixedSessionOperationGate bool
 func (g fixedSessionOperationGate) SessionMutationInProgress(domain.SessionID) bool {
 	return bool(g)
 }
-
-type telemetrySink struct {
-	events []ports.TelemetryEvent
-}
-
-func (s *telemetrySink) Emit(_ context.Context, ev ports.TelemetryEvent) {
-	s.events = append(s.events, ev)
-}
-
-func (*telemetrySink) Close(context.Context) error { return nil }
 
 func (f *fakeMessenger) Send(_ context.Context, id domain.SessionID, msg string) error {
 	f.mu.Lock()
@@ -2334,37 +2322,6 @@ func TestMarkSpawned_StampsUTCActivity(t *testing.T) {
 	}
 }
 
-func TestActivity_WaitingInputEntryAndExitEmitTelemetry(t *testing.T) {
-	st := newFakeStore()
-	sink := &telemetrySink{}
-	m := New(st, nil, WithTelemetry(sink))
-	now := time.Unix(100, 0).UTC()
-	m.clock = func() time.Time { return now }
-	st.sessions["mer-1"] = domain.SessionRecord{
-		ID:        "mer-1",
-		ProjectID: "mer",
-		Activity:  domain.Activity{State: domain.ActivityIdle, LastActivityAt: now.Add(-time.Minute)},
-	}
-
-	if err := m.ApplyActivitySignal(ctx, "mer-1", ports.ActivitySignal{Valid: true, State: domain.ActivityWaitingInput, Timestamp: now}); err != nil {
-		t.Fatal(err)
-	}
-	now = now.Add(3 * time.Second)
-	if err := m.ApplyActivitySignal(ctx, "mer-1", ports.ActivitySignal{Valid: true, State: domain.ActivityActive, Timestamp: now}); err != nil {
-		t.Fatal(err)
-	}
-
-	if len(sink.events) != 2 {
-		t.Fatalf("events = %#v, want waiting_input entered/exited", sink.events)
-	}
-	if sink.events[0].Name != "ao.sessions.input_wait_started" || sink.events[1].Name != "ao.sessions.input_wait_ended" {
-		t.Fatalf("event names = %#v", []string{sink.events[0].Name, sink.events[1].Name})
-	}
-	if got := sink.events[1].Payload["dwell_ms"]; got != int64(3000) {
-		t.Fatalf("dwell_ms = %#v, want 3000", got)
-	}
-}
-
 func TestPRObservation_CIFailingNudgesAgentWithLogs(t *testing.T) {
 	m, st, msg := newManager()
 	st.sessions["mer-1"] = working("mer-1")
@@ -2709,7 +2666,7 @@ func TestPRObservation_AutoInjectReviewRequiresSessionAndFeedbackPolicy(t *testi
 		rec.AutoInjectReview = false
 		st.sessions[rec.ID] = rec
 
-		outcome, err := m.sendOnce(ctx, rec.ID, "pr1", "comment:pr1:1", "sig", "fix this", reviewMaxNudge, false, feedbackFacts{})
+		outcome, err := m.sendOnce(ctx, rec.ID, "pr1", "comment:pr1:1", "sig", "fix this", reviewMaxNudge, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2723,7 +2680,7 @@ func TestPRObservation_AutoInjectReviewRequiresSessionAndFeedbackPolicy(t *testi
 		// Re-enabling AutoInjectReview later must not retro-deliver the suppressed key.
 		rec.AutoInjectReview = true
 		st.sessions[rec.ID] = rec
-		if _, err := m.sendOnce(ctx, rec.ID, "pr1", "comment:pr1:1", "sig", "fix this", reviewMaxNudge, false, feedbackFacts{}); err != nil {
+		if _, err := m.sendOnce(ctx, rec.ID, "pr1", "comment:pr1:1", "sig", "fix this", reviewMaxNudge, false); err != nil {
 			t.Fatal(err)
 		}
 		if len(msg.msgs) != 0 {
@@ -2893,34 +2850,6 @@ func TestPRObservation_ChangesRequestedReviewUsesPersistedBodyAndDecision(t *tes
 // The chat shows a PR event at the time the reviewer wrote it, read from the
 // nudge text. A nudge can be delivered long after (held while the session
 // waited on the user), so the delivery time is not the event time.
-func TestPRObservation_ReviewNudgesCarryProviderTime(t *testing.T) {
-	m, st, msg := newManager()
-	st.sessions["mer-1"] = working("mer-1")
-	posted := time.Date(2026, 11, 16, 7, 54, 42, 0, time.FixedZone("IST", 5*3600+1800))
-	submitted := time.Date(2026, 11, 16, 7, 54, 41, 0, time.UTC)
-	st.comments["pr1"] = []domain.PullRequestComment{{ID: "1", Author: "alice", File: "telemetry.ts", Line: 12, Body: "fix this", CreatedAt: posted, AutoInjectReview: true}}
-	st.reviews["pr1"] = []domain.PullRequestReview{{ID: "r1", Author: "bob", State: domain.ReviewChangesRequest, Body: "change this", SubmittedAt: submitted, AutoInjectReview: true}}
-	o := ports.PRObservation{Fetched: true, URL: "pr1", Review: domain.ReviewChangesRequest}
-	if err := m.ApplyPRObservation(ctx, "mer-1", o); err != nil {
-		t.Fatal(err)
-	}
-	msgs := batchItems(msg.msgs)
-	if len(msgs) != 2 {
-		t.Fatalf("want comment and review nudges, got %v", msg.msgs)
-	}
-	// The time ends the first line, where older chat clients do not look; the
-	// comment heading keeps the shape they parse.
-	if first := strings.SplitN(msgs[0], "\n", 2)[0]; !strings.HasSuffix(first, " Newest comment posted at 2026-11-16T02:24:42Z.") {
-		t.Fatalf("comment nudge first line missing UTC posted time: %q", first)
-	}
-	if !strings.Contains(msgs[0], "\n1. telemetry.ts:12 (@alice):\nfix this") {
-		t.Fatalf("comment heading changed shape:\n%s", msgs[0])
-	}
-	if first := strings.SplitN(msgs[1], "\n", 2)[0]; first != "A changes-requested review from @bob is on your PR. Submitted at 2026-11-16T07:54:41Z." {
-		t.Fatalf("review nudge first line missing submitted time: %q", first)
-	}
-}
-
 type discussionStore struct {
 	*fakeStore
 	details    map[string]domain.PullRequestDetails
@@ -4619,7 +4548,7 @@ func TestLifecycleNudgeStartupGateUsesAdapterCapability(t *testing.T) {
 				Activity: domain.Activity{State: domain.ActivityIdle},
 			}
 
-			outcome, err := m.sendOnce(ctx, "mer-1", "", "tracker-comment:1", "1", "review this", 0, false, feedbackFacts{})
+			outcome, err := m.sendOnce(ctx, "mer-1", "", "tracker-comment:1", "1", "review this", 0, false)
 			if err != nil {
 				t.Fatalf("sendOnce: %v", err)
 			}
@@ -5059,8 +4988,7 @@ func TestActivity_WaitingInputToBlockedDoesNotReNotify(t *testing.T) {
 	// entry/exit pair.
 	st := newFakeStore()
 	sink := &fakeNotificationSink{}
-	tele := &telemetrySink{}
-	m := New(st, nil, WithNotificationSink(sink), WithTelemetry(tele))
+	m := New(st, nil, WithNotificationSink(sink))
 	now := time.Date(2026, 7, 2, 10, 0, 0, 0, time.UTC)
 	m.clock = func() time.Time { return now }
 	st.sessions["mer-1"] = domain.SessionRecord{ID: "mer-1", ProjectID: "mer", Activity: domain.Activity{State: domain.ActivityWaitingInput, LastActivityAt: now.Add(-time.Minute)}, FirstSignalAt: now.Add(-time.Minute)}
@@ -5070,40 +4998,6 @@ func TestActivity_WaitingInputToBlockedDoesNotReNotify(t *testing.T) {
 	}
 	if len(sink.intents) != 0 {
 		t.Fatalf("in-family escalation emitted notification: %+v", sink.intents)
-	}
-	if len(tele.events) != 0 {
-		t.Fatalf("in-family escalation emitted telemetry: %+v", tele.events)
-	}
-}
-
-func TestActivity_BlockedEntryAndExitEmitTelemetry(t *testing.T) {
-	st := newFakeStore()
-	sink := &telemetrySink{}
-	m := New(st, nil, WithTelemetry(sink))
-	now := time.Unix(100, 0).UTC()
-	m.clock = func() time.Time { return now }
-	st.sessions["mer-1"] = domain.SessionRecord{
-		ID:        "mer-1",
-		ProjectID: "mer",
-		Activity:  domain.Activity{State: domain.ActivityIdle, LastActivityAt: now.Add(-time.Minute)},
-	}
-
-	if err := m.ApplyActivitySignal(ctx, "mer-1", ports.ActivitySignal{Valid: true, State: domain.ActivityBlocked, Timestamp: now}); err != nil {
-		t.Fatal(err)
-	}
-	now = now.Add(2 * time.Second)
-	if err := m.ApplyActivitySignal(ctx, "mer-1", ports.ActivitySignal{Valid: true, State: domain.ActivityActive, Timestamp: now}); err != nil {
-		t.Fatal(err)
-	}
-
-	if len(sink.events) != 2 {
-		t.Fatalf("events = %#v, want entered/exited", sink.events)
-	}
-	if sink.events[0].Name != "ao.sessions.input_wait_started" || sink.events[1].Name != "ao.sessions.input_wait_ended" {
-		t.Fatalf("event names = %#v (family events keep the waiting_input_* names)", []string{sink.events[0].Name, sink.events[1].Name})
-	}
-	if got := sink.events[0].Payload["state"]; got != "blocked" {
-		t.Fatalf("entered payload state = %#v, want blocked", got)
 	}
 }
 
@@ -6252,49 +6146,6 @@ func TestActivitySignalRetryPreservesCursorPermissionCorrelation(t *testing.T) {
 // HTTP-driven activity signal must tag its events with the request id so the
 // lifecycle rows join to the request, while reaper/poller ticks (a plain
 // background context) must keep an empty request id.
-func TestEmitTelemetryStampsRequestID(t *testing.T) {
-	cases := []struct {
-		name string
-		ctx  context.Context
-		want string
-	}{
-		{
-			name: "request scoped",
-			ctx:  context.WithValue(context.Background(), middleware.RequestIDKey, "req-1"),
-			want: "req-1",
-		},
-		{name: "background context", ctx: context.Background(), want: ""},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			st := newFakeStore()
-			sink := &telemetrySink{}
-			m := New(st, nil, WithTelemetry(sink))
-			now := time.Unix(100, 0).UTC()
-			m.clock = func() time.Time { return now }
-			st.sessions["mer-1"] = domain.SessionRecord{
-				ID:        "mer-1",
-				ProjectID: "mer",
-				Activity:  domain.Activity{State: domain.ActivityIdle, LastActivityAt: now.Add(-time.Minute)},
-			}
-
-			signal := ports.ActivitySignal{Valid: true, State: domain.ActivityWaitingInput, Timestamp: now}
-			if err := m.ApplyActivitySignal(tc.ctx, "mer-1", signal); err != nil {
-				t.Fatal(err)
-			}
-			if len(sink.events) == 0 {
-				t.Fatal("no telemetry events emitted")
-			}
-			for _, ev := range sink.events {
-				if ev.RequestID != tc.want {
-					t.Fatalf("%s RequestID = %q, want %q", ev.Name, ev.RequestID, tc.want)
-				}
-			}
-		})
-	}
-}
-
 // Each unresolved comment gets its own dedup slot. Sharing one key per PR made
 // every poll re-send whichever comments were not the most recent signature
 // written, and made them share the reviewMaxNudge budget so a PR with more

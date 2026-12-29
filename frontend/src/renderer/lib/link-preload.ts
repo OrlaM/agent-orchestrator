@@ -1,4 +1,4 @@
-import { linkOrigin, linkPreviewQueryKey, preloadLinkPreview } from "../hooks/useLinkPreview";
+import { externalPreviewsEnabled, linkOrigin, linkPreviewQueryKey, preloadLinkPreview } from "../hooks/useLinkPreview";
 import { preloadPullRequestPreview } from "../hooks/usePullRequestPreview";
 import { useUiStore } from "../stores/ui-store";
 import { sessionArtifactFileQueryOptions } from "../hooks/useSessionWorkspaceFiles";
@@ -61,7 +61,7 @@ function findLocalArtifact(target: ArtifactLinkTarget) {
 	const workspaces = queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKey);
 	const workspace = workspaces?.find((candidate) => candidate.id === target.projectId);
 	const session = workspace?.sessions.find((candidate) => candidate.id === target.sessionId);
-	if (!session || session.cloud || (session.hostId && session.hostId !== LOCAL_HOST)) return undefined;
+	if (!session || (session.hostId && session.hostId !== LOCAL_HOST)) return undefined;
 	const artifact = artifactAtPath(session.artifactFiles, target.path);
 	return artifact ? { artifact, session } : undefined;
 }
@@ -82,7 +82,7 @@ async function preloadArtifact(href: string, target: ArtifactLinkTarget) {
 }
 
 function preloadTask(href: string): (() => Promise<void>) | undefined {
-	if (isPullRequestLink(href)) return () => preloadPullRequest(href);
+	if (externalPreviewsEnabled() && isPullRequestLink(href)) return () => preloadPullRequest(href);
 	const artifact = parseArtifactLink(href);
 	return artifact ? () => preloadArtifact(href, artifact) : undefined;
 }
@@ -157,6 +157,7 @@ const DRAFT_URL = /\bhttps?:\/\/[^\s<>"'`)\]]+/gi;
  * above. An http link's root is asked for over HTTPS, never in the clear.
  */
 function faviconOrigin(href: string): string | undefined {
+	if (!externalPreviewsEnabled()) return undefined;
 	let url: URL;
 	try {
 		url = new URL(href);

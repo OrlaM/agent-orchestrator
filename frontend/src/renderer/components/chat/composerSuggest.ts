@@ -11,7 +11,7 @@
  * ordinary text for the agent.
  */
 
-import type { ComposerMention } from "../../lib/cloud-mentions";
+import type { ComposerMention } from "../../lib/composer-mentions";
 import type { ArtifactKind } from "../../types/workspace";
 import type { ChatSkill } from "../../types/conversation";
 import type { ComposerFeature, ComposerFeatureId } from "./composerFeatures";

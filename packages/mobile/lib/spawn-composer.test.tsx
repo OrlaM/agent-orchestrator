@@ -370,24 +370,6 @@ describe("SpawnComposer", () => {
 			expect(panel(root).props.kind).toBe("skills");
 		});
 
-		it("lists nothing for an @, a / after text, an unknown command, or without skills to offer", async () => {
-			const props = baseProps({ prompt: "", onLoadSkills: async () => skills });
-			const root = await render(props);
-			await act(async () => root.findByType("TextInput" as never).props.onFocus());
-			await typed(props, "@src");
-			expect(panel(root)).toBeUndefined();
-			await typed(props, "fix /re");
-			expect(panel(root)).toBeUndefined();
-			await typed(props, "/usr/bin");
-			expect(panel(root)).toBeUndefined();
-
-			const cloud = baseProps({ prompt: "" });
-			const cloudRoot = await render(cloud);
-			await act(async () => cloudRoot.findByType("TextInput" as never).props.onFocus());
-			await typed(cloud, "/");
-			expect(panel(cloudRoot)).toBeUndefined();
-		});
-
 		it("hands the list to the page's host, with the composer's height, instead of drawing it in its column", async () => {
 			const overlays: (SpawnSuggestionOverlay | null)[] = [];
 			const host = (overlay: SpawnSuggestionOverlay | null) => { overlays.push(overlay); };

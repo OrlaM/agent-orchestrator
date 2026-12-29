@@ -3,24 +3,6 @@ import type { BrowseTarget, NewLocalProject } from "./useNewLocalProject";
 import type { RemoteMode, RemoteSetup } from "./useRemoteSetup";
 import type { FormFocus } from "../formFocus";
 
-/** Where a new project lives: on one of the paired machines, or in Orchestrator Cloud. */
-export type ProjectPlacement = "local" | "cloud";
-
-export const PLACEMENT_OPTIONS: readonly { key: ProjectPlacement; label: string }[] = [
-	{ key: "local", label: "Local" },
-	{ key: "cloud", label: "Cloud" },
-];
-
-/**
- * The Local and Cloud switch at the top of either form, drawn only when both
- * can make a project.
- */
-export type PlacementChoice = {
-	value: ProjectPlacement;
-	onChange(next: ProjectPlacement): void;
-	/** A create is running: the switch holds still until it ends. */
-	disabled?: boolean;
-};
 
 export const LOCAL_SOURCE_OPTIONS: readonly { key: LocalProjectSource; label: string }[] = [
 	{ key: "folder", label: "Folder" },
@@ -56,10 +38,6 @@ export function nameNote(source: LocalProjectSource, newPath: string | undefined
 	return newPath ? `Creates ${newPath}` : undefined;
 }
 
-/** Above the GitHub matches: how many repositories there are to search. */
-export function githubSearchHint(count: number): string {
-	return `Or find one of ${count} ${count === 1 ? "repository" : "repositories"} the Orchestrator GitHub App can reach.`;
-}
 
 export function noFolderMatchesNote(filter: string): string {
 	return `No folder matches “${filter.trim()}”.`;
@@ -72,7 +50,6 @@ export function cloneTargetNote(preview: string | undefined): string | undefined
 
 export type LocalProjectFormProps = {
 	project: NewLocalProject;
-	placement?: PlacementChoice;
 	/** iOS: tracks the form's text fields, so Create can take focus off them first (see useFormFocus). */
 	focus?: FormFocus;
 };

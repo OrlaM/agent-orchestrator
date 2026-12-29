@@ -32,7 +32,6 @@ beforeEach(() => {
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	fixtures.connected = true;
 	fixtures.backend = {
-		cloud: false,
 		settings: vi.fn(async () => ({
 			reviewers: [{ id: "codex", label: "Codex", selectable: true }],
 			selectedReviewer: "",

@@ -57,7 +57,6 @@ export type ArtifactSnapshotJob = {
 	rawUrl?: string;
 	previewUrl?: string;
 	sessionTitle: string;
-	cloud?: { orgId: string };
 	/**
 	 * The host the session runs on; absent or "local" for this computer. Another host's page is read
 	 * through its loopback proxy's artifact origin, the same URL a live card frames.
@@ -72,7 +71,7 @@ export type ArtifactSnapshotJob = {
 };
 
 /** What names a snapshot: the file, its version, the theme and the shape. Its URLs are not part of it. */
-export type ArtifactSnapshotIdentity = Pick<ArtifactSnapshotJob, "hostId" | "cloud" | "sessionId" | "path" | "updatedAt" | "theme" | "styleTheme" | "size">;
+export type ArtifactSnapshotIdentity = Pick<ArtifactSnapshotJob, "hostId" | "sessionId" | "path" | "updatedAt" | "theme" | "styleTheme" | "size">;
 
 const MAX_FIELD = 4_096;
 
@@ -81,8 +80,8 @@ const MAX_FIELD = 4_096;
  * session's, or one on another host, which is reached only while signed in. These are kept apart
  * and cleared on sign-out.
  */
-export function isAccountBoundSnapshot(snapshot: Pick<ArtifactSnapshotIdentity, "cloud" | "hostId">): boolean {
-	return Boolean(snapshot.cloud) || Boolean(snapshot.hostId && snapshot.hostId !== LOCAL_SNAPSHOT_HOST);
+export function isAccountBoundSnapshot(snapshot: Pick<ArtifactSnapshotIdentity, "hostId">): boolean {
+	return Boolean(snapshot.hostId && snapshot.hostId !== LOCAL_SNAPSHOT_HOST);
 }
 const FIELDS = ["sessionId", "path", "name", "kind", "updatedAt", "sessionTitle", "styleTheme"] as const;
 const URL_FIELDS = ["inlineUrl", "rawUrl", "previewUrl"] as const;
@@ -101,8 +100,6 @@ export function parseArtifactSnapshotJob(value: unknown): ArtifactSnapshotJob | 
 	const hostId = input.hostId;
 	if (hostId !== undefined && (typeof hostId !== "string" || hostId.length > MAX_FIELD)) return undefined;
 	if (!input.sessionId || !input.path || (input.theme !== "light" && input.theme !== "dark")) return undefined;
-	const cloud = input.cloud;
-	if (cloud !== undefined && (typeof cloud !== "object" || cloud === null || typeof (cloud as { orgId?: unknown }).orgId !== "string")) return undefined;
 	const size = isArtifactSnapshotSize(input.size) ? input.size : undefined;
 	if (input.size !== undefined && !size) return undefined;
 	return {
@@ -115,7 +112,6 @@ export function parseArtifactSnapshotJob(value: unknown): ArtifactSnapshotJob | 
 		inlineUrl: input.inlineUrl as string | undefined,
 		rawUrl: input.rawUrl as string | undefined,
 		previewUrl: input.previewUrl as string | undefined,
-		cloud: cloud ? { orgId: (cloud as { orgId: string }).orgId } : undefined,
 		hostId: hostId || undefined,
 		theme: input.theme,
 		styleTheme: input.styleTheme as string,
@@ -127,7 +123,6 @@ export function parseArtifactSnapshotJob(value: unknown): ArtifactSnapshotJob | 
 export function artifactSnapshotUrl(identity: ArtifactSnapshotIdentity): string {
 	const params = new URLSearchParams({ s: identity.sessionId, p: identity.path, u: identity.updatedAt, t: identity.theme, y: identity.styleTheme });
 	if (identity.hostId) params.set("h", identity.hostId);
-	if (identity.cloud) params.set("o", identity.cloud.orgId);
 	// A 16:9 snapshot's URL names no shape, as it did before there were others.
 	if (identity.size && identity.size !== DEFAULT_ARTIFACT_SNAPSHOT_SIZE) params.set("z", identity.size);
 	return `${ARTIFACT_SNAPSHOT_SCHEME}://${SNAPSHOT_URL_HOST}/?${params}`;
@@ -144,7 +139,6 @@ export function parseArtifactSnapshotUrl(value: string): ArtifactSnapshotIdentit
 	};
 	const [sessionId, path, updatedAt, theme, styleTheme] = [field("s"), field("p"), field("u"), field("t"), field("y")];
 	const hostId = field("h");
-	const orgId = field("o");
 	const sizeField = field("z");
 	const size = isArtifactSnapshotSize(sizeField) ? sizeField : undefined;
 	if (!sessionId || !path || updatedAt === undefined || styleTheme === undefined || (theme !== "light" && theme !== "dark")) return undefined;
@@ -156,7 +150,6 @@ export function parseArtifactSnapshotUrl(value: string): ArtifactSnapshotIdentit
 		theme,
 		styleTheme,
 		hostId: hostId || undefined,
-		cloud: orgId !== undefined ? { orgId } : undefined,
 		size: size === DEFAULT_ARTIFACT_SNAPSHOT_SIZE ? undefined : size,
 	};
 }

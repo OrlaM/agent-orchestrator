@@ -19,7 +19,6 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before choosing an issue. Then read the 
 | `frontend/src/docs/` | Source of the public manual, https://docs.orchestrator.inc (a separate npm package) |
 | `packages/mobile/` | Expo iOS/Android app, a thin client of the daemon |
 | `packages/product-ui/`, `packages/shared/` | Presentation code shared by desktop and web; plain TypeScript shared by desktop and mobile |
-| `packages/cloud-client/`, `contracts/cloud/` | Typed client and API contract for AO Cloud. The control plane is private (`OrchestratorInc/ao-control-plane`); code here reaches it only through this contract, and `scripts/check-public-boundary.sh` enforces that |
 | `packages/ao*` | Frozen npm packages (see Distribution) |
 | `integrations/grok-bot/` | Grok Bot integration. Never edit or delete anything under its `published/` folder |
 | `scripts/`, `.github/` | Installers, CI helpers and workflows |
@@ -40,7 +39,6 @@ Run the narrowest check first, then the full one for each area you touched. `npm
 | SQL queries or migrations | `npm run sqlc`, then `cd backend && go test ./internal/storage/sqlite/...` | Commit `gen/` |
 | Desktop UI | `cd frontend && npx vitest run <test file>` and `npm run typecheck` | `npm test` and `npm run lint:design` in `frontend/` |
 | `packages/product-ui/` | `npm run product-ui:check` from the root | Same |
-| `packages/cloud-client/`, `contracts/cloud/` | `npm run cloud:check` from the root | Same |
 | `packages/mobile/` | `cd packages/mobile && npm run typecheck && npm test` | Same |
 | Public manual | `cd frontend/src/docs && npm test` | `npm run check:i18n` and `npm run build` there |
 | Docs, `AGENTS.md`, `README.md` | `node scripts/check-doc-links.mjs` | Same |

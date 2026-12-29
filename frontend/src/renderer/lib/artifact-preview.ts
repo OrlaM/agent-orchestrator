@@ -104,7 +104,6 @@ export function artifactSnapshotJob(row: ArtifactRow, appearance: string, size: 
 		rawUrl: row.rawUrl,
 		previewUrl: row.previewUrl,
 		sessionTitle: row.sessionTitle,
-		cloud: row.cloud ? { orgId: row.cloud.orgId } : undefined,
 		hostId: row.hostId,
 		theme,
 		styleTheme,
@@ -179,7 +178,7 @@ export async function markSnapshotRendered(url: string, accountBound = false) {
 }
 
 export function warmArtifactSnapshot(row: ArtifactRow, size?: ArtifactSnapshotSize): void {
-	if (typeof Image === "undefined" || row.cloud || (row.hostId && row.hostId !== LOCAL_HOST)) return;
+	if ((typeof Image === "undefined") || (row.hostId && row.hostId !== LOCAL_HOST)) return;
 	const job = artifactSnapshotJob(row, snapshotThemeKey(), size);
 	if (isAccountBoundSnapshot(job)) return;
 	const url = artifactSnapshotUrl(job);
@@ -214,7 +213,7 @@ export function warmSessionArtifactPreviews(
 	hostId = session?.hostId,
 	options?: { speculative?: boolean },
 ): void {
-	if (!session || session.cloud || (hostId && hostId !== LOCAL_HOST)) return;
+	if (!session || (hostId && hostId !== LOCAL_HOST)) return;
 	speculativeDownscaleController?.abort();
 	speculativeDownscaleController = undefined;
 	if (!options?.speculative) {

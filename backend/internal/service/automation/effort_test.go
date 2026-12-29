@@ -7,7 +7,7 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
-	"github.com/aoagents/agent-orchestrator/backend/internal/observe/sentryobs"
+	"github.com/aoagents/agent-orchestrator/backend/internal/observe/faults"
 )
 
 func requireUnsupportedEffort(t *testing.T, err error) {
@@ -16,7 +16,7 @@ func requireUnsupportedEffort(t *testing.T, err error) {
 	if !errors.As(err, &apiErr) || apiErr.Kind != apierr.KindInvalid || apiErr.Code != "UNSUPPORTED_EFFORT" {
 		t.Fatalf("err = %v, want an Invalid UNSUPPORTED_EFFORT", err)
 	}
-	if sentryobs.IsFault(apiErr.Code, err) {
+	if faults.IsFault(apiErr.Code, err) {
 		t.Fatal("a refused effort the caller chose was reported as a daemon fault")
 	}
 }

@@ -329,8 +329,6 @@ describe("settledFailure", () => {
 	it("settles the machine's answers about a file", () => {
 		expect(settledFailure(Object.assign(new Error("x"), { status: 404 }))).toBe(true);
 		expect(settledFailure(Object.assign(new Error("x"), { status: 403 }))).toBe(true);
-		expect(settledFailure(Object.assign(new Error("gone"), { code: "CLOUD_ARTIFACT_GONE" }))).toBe(true);
-		expect(settledFailure(Object.assign(new Error("refused"), { code: "CLOUD_ARTIFACT_REFUSED" }))).toBe(true);
 	});
 
 	it("reads the status from a native download's error, as each platform words it", () => {

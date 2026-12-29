@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { AoError } from "../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../packages/shared/ao-error";
 import { chromeFromCatalog, deviceChromeRoutes, type DeviceChrome } from "../lib/device-chrome";
 
 /** How long the stream waits for the frame before starting inside the drawn one. */

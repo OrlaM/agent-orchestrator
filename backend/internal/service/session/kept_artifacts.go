@@ -165,7 +165,6 @@ func (s *Service) keptFiles(ctx context.Context, keeper keptArtifactStore, id do
 		return nil, err
 	}
 	files := observation.Apply(rows)
-	s.shareLinks.Apply(id, files)
 	return files, nil
 }
 
@@ -250,6 +249,3 @@ func isNotFound(err error) bool {
 	var apiErr *apierr.Error
 	return errors.As(err, &apiErr) && apiErr.Kind == apierr.KindNotFound
 }
-
-// ShareLinks is the record of published artifact links this service reads.
-func (s *Service) ShareLinks() *sessionartifacts.ShareLinks { return s.shareLinks }

@@ -1,4 +1,4 @@
-import { artifactKey, SHARED_WITH_ME_GROUP_ID, type ArtifactGroup, type ArtifactRow } from "./artifacts";
+import { artifactKey, type ArtifactGroup, type ArtifactRow } from "./artifacts";
 
 /** One artifact a picker can offer: the composer's Artifacts menu and Browse all, and the command palette. */
 export type PickerArtifact = {
@@ -6,7 +6,6 @@ export type PickerArtifact = {
 	row: ArtifactRow;
 	/** The project (or Scratchpad, or kept/no-project) group's name; the sharer's line for a shared link. */
 	groupName: string;
-	shared: boolean;
 	/** When this person last opened it here, epoch ms; undefined when never. */
 	openedAt?: number;
 	/** The file's last change, epoch ms. */
@@ -30,8 +29,7 @@ export function pickerArtifacts(groups: readonly ArtifactGroup[], opened: Readon
 		return [{
 			key,
 			row,
-			groupName: group.id === SHARED_WITH_ME_GROUP_ID ? row.sessionTitle : group.name,
-			shared: Boolean(row.shared),
+			groupName: group.name,
 			...(opened.has(key) ? { openedAt: opened.get(key) } : {}),
 			updatedAt,
 		}];
@@ -145,16 +143,6 @@ export function searchArtifacts(ranked: readonly PickerArtifact[], query: string
 	return scored.sort((left, right) => right.score - left.score || left.index - right.index).map(({ item }) => item);
 }
 
-/** The submenu's two lists: what was opened or changed last, and links shared with this person not already in the first. */
-export function artifactMenuSections(ranked: readonly PickerArtifact[], limits: { recent: number; shared: number }) {
-	const recent = ranked.slice(0, limits.recent);
-	const listed = new Set(recent.map((item) => item.key));
-	const shared = ranked
-		.filter((item) => item.shared && !listed.has(item.key))
-		.sort((left, right) => right.updatedAt - left.updatedAt)
-		.slice(0, limits.shared);
-	return { recent, shared };
-}
 
 export type ArtifactDateBucket = "today" | "week" | "earlier";
 

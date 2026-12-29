@@ -4,7 +4,6 @@ import type { components } from "../../api/schema";
 import { apiClient } from "../lib/api-client";
 import { foldClaudeAliasDefault } from "../lib/agent-model-choices";
 import { cacheAgentModels, clearCachedAgentModels, readCachedAgentModels, withCachedModelUsage } from "../lib/agent-model-cache";
-import { modelCatalogScope } from "../lib/cloud-agents";
 import { clientForHost } from "../lib/host-clients";
 import { LOCAL_HOST } from "../lib/hosts";
 
@@ -25,7 +24,7 @@ export const agentModelsQueryPrefix = (agentId: string) =>
 // agent. `scope` only distinguishes a cloud credential scope (credentialModelScope);
 // any other value, including a project id, reads the device catalog.
 export const agentModelsQueryKey = (agentId: string, scope: string, hostId?: string) => {
-	const catalogScope = modelCatalogScope(scope);
+	const catalogScope = scope.startsWith("@cred:") && scope.slice(6).trim() ? scope : "";
 	return hostId ? ["agent-models", hostId, agentId, catalogScope] as const : [...agentModelsQueryPrefix(agentId), catalogScope] as const;
 };
 
@@ -39,7 +38,7 @@ async function requestAgentModels(
 ): Promise<AgentModelCatalog> {
 	const client = hostId ? clientForHost(hostId) : apiClient;
 	const path = { agent: agentId };
-	const catalogScope = modelCatalogScope(scope);
+	const catalogScope = scope.startsWith("@cred:") && scope.slice(6).trim() ? scope : "";
 	const result =
 		mode === "cached"
 			? await client.GET("/api/v1/agents/{agent}/models", {
@@ -63,7 +62,7 @@ async function requestAgentModels(
 }
 
 export function agentModelsQueryOptions(agentId: string, scope: string, hostId?: string, catalogOnly = false) {
-	const catalogScope = modelCatalogScope(scope);
+	const catalogScope = scope.startsWith("@cred:") && scope.slice(6).trim() ? scope : "";
 	const key = agentModelsQueryKey(agentId, catalogScope, hostId);
 	return queryOptions<AgentModelCatalog>({
 		// Both read the shared daemon catalog; only task responses add recency.

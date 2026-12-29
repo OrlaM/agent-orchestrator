@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { apiErrorMessage } from "../../lib/api-client";
 import { Button } from "../ui/button";
 import { BotRepoAdder } from "./BotRepoAdder";
-import { CloudRepoAddRow } from "./CloudRepoSources";
 import { useBotRepoAdd } from "./BotRepoSetup";
 import { type BotView, useBotOps } from "./bot-ops";
 
@@ -53,7 +52,7 @@ export function BotRepoTray({ bot }: { bot: BotView }) {
 			) : null}
 			{ops.repoKind === "github" ? (
 				// A cloud orchestrator's repos are GitHub repositories: From GitHub, or a folder that joins as one.
-				<CloudRepoAddRow bot={bot} saveRepos={ops.saveRepos} cloudOrgId={ops.cloudOrgId} disabled={ops.savingRepos} trigger={trayTrigger} cardClassName="basis-full pt-1" />
+				null
 			) : (
 				<>
 					<BotRepoAdder

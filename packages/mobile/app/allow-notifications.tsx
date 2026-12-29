@@ -7,8 +7,6 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import MASCOT from "../assets/mascot.png";
 import { completeOnboarding } from "../lib/onboardingNavigation";
 import { askForPushPermission } from "../lib/push";
-import { MOBILE_EVENTS } from "../lib/telemetry/events";
-import { mobileTelemetry } from "../lib/telemetry/runtime";
 import { useTheme, useThemedStyles, useThemeState } from "../lib/ThemeProvider";
 import type { Theme } from "../lib/theme";
 import { Button, MASCOT_ASPECT } from "../lib/ui";
@@ -27,7 +25,6 @@ export default function AllowNotificationsScreen() {
 	const [asking, setAsking] = useState(false);
 
 	function finish(choice: "allow" | "not_now", granted: boolean) {
-		mobileTelemetry()?.capture(MOBILE_EVENTS.pushPromptAnswered, { choice, granted, from: "onboarding" });
 		completeOnboarding(navigation);
 	}
 

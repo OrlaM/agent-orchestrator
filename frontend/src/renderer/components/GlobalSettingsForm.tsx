@@ -7,15 +7,7 @@ import { SettingsPageTitleContext } from "./settings/SettingsSection";
 export type GlobalSettingsSection = GlobalSettingsPage | "all";
 
 export function GlobalSettingsForm({
-	cloudEnabled = true,
-	customCoder = false,
-	byoCompute = false,
-	selfServeBilling = false,
-	signedOut = false,
-	teams = "none",
 	notifications = false,
-	apiKeys = false,
-	secrets = false,
 	focusAgentId,
 	hostId,
 	harnessView,
@@ -24,25 +16,12 @@ export function GlobalSettingsForm({
 	showDiagnostics,
 	section = "all",
 }: {
-	cloudEnabled?: boolean;
-	/** The org's offering includes coder (SettingsDialog reads useCloudOffering). */
-	customCoder?: boolean;
-	byoCompute?: boolean;
-	/** The org is on self-serve billing. */
-	selfServeBilling?: boolean;
-	/** Not signed in to AO Cloud, so Upgrade shows the plans to sign in for. */
-	signedOut?: boolean;
-	/** What the Teams page offers (SettingsDialog reads the offering and the person's teams). */
-	teams?: "manage" | "member" | "none";
 	/** The control plane serves mention alert preferences (SettingsDialog reads them). */
 	notifications?: boolean;
-	/** Signed in to a Cloud org, where any member makes API keys (SettingsDialog reads the offering). */
-	apiKeys?: boolean;
-	secrets?: boolean;
 	focusAgentId?: string;
 	hostId?: string;
-	harnessView?: "local" | "cloud";
-	onHarnessViewChange?: (view: "local" | "cloud") => void;
+	harnessView?: "local";
+	onHarnessViewChange?: (view: "local") => void;
 	startLogin?: boolean;
 	showDiagnostics?: HarnessDiagnosticsRequest;
 	section?: GlobalSettingsSection;
@@ -52,7 +31,7 @@ export function GlobalSettingsForm({
 
 	const developerMode = useUiStore((state) => state.developerMode);
 	const all = section === "all";
-	const context = { cloudEnabled, developerMode, diagnostics, customCoder, byoCompute, selfServeBilling, signedOut, teams, notifications, apiKeys, secrets, focusAgentId, hostId, harnessView, onHarnessViewChange, startLogin, showDiagnostics, singlePage: !all };
+	const context = { developerMode, diagnostics, notifications, focusAgentId, hostId, harnessView, onHarnessViewChange, startLogin, showDiagnostics, singlePage: !all };
 	const items = globalSettingsItemsFor(section, context);
 	// On a single page the pane's title names it; SettingsSection hides only a
 	// heading that would repeat that title, so other section headings show.

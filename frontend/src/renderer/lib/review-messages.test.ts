@@ -43,34 +43,6 @@ describe("utf8Length", () => {
 	});
 });
 
-describe("worker messages without a limit, for chat and Cloud delivery", () => {
-	it("sends a long walkthrough whole, as before the limit existed", () => {
-		expect(reviewCommentWorkerMessage(comment({ body: walkthrough }), block)).toBe([
-			"An external PR review from coderabbitai[bot] has feedback for your pull request. Address the actionable items, run relevant tests, commit the fixes, and push the branch.",
-			"",
-			"Review summary:",
-			walkthrough,
-			"",
-			`Review URL: ${PR_URL}#issuecomment-1`,
-		].join("\n"));
-	});
-
-	it("keeps every comment of a large batch, whole, and includes them all", () => {
-		const many = Array.from({ length: 80 }, (_, index) => comment({ key: `c${index}`, sentKey: `c${index}`, author: `reviewer-${index}`, body: walkthrough, url: `${PR_URL}#issuecomment-${index}` }));
-		const { text, included } = reviewCommentsWorkerMessage(block, many);
-
-		expect(included).toEqual(many);
-		expect(text.match(/^\d+\. @reviewer-\d+ · /gm)).toHaveLength(80);
-		expect(text).not.toContain("Shortened");
-		expect(text).not.toContain("more open comments");
-	});
-
-	it("leaves a long location as written", () => {
-		const file = `${"d/".repeat(1950)}a.ts`;
-		expect(formatInlineReviewCommentMessage({ body: "Rename this.", file, line: 3, reviewerId: "maya" })).toContain(`Location: ${file}:3\n`);
-	});
-});
-
 describe("worker messages under the daemon's limit", () => {
 	it("sends a comment that fits whole, with no note", () => {
 		const message = reviewCommentWorkerMessage(comment(), block, SEND_MESSAGE_MAX_BYTES);

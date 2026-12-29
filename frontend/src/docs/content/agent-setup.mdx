@@ -102,7 +102,6 @@ With `--json`, a command prints one JSON value on stdout. `ao mcp`, `ao update`,
 | Wait for a session | `ao session wait <session-id>` once, not a loop of `ao session get` |
 | Answer a session's question or approval | `ao session answer <session-id>` |
 | Search past sessions | `ao search "flaky login test" --json` |
-| Run on another of the person's machines | add `--host <name>` (from `ao hosts`) to `task`, `session`, `send`, `project` and other host commands |
 
 Inside a session Orchestrator started (`AO_SESSION_ID` is set), workers also use `ao report` to tell their orchestrator they are done or blocked, `ao subagent start` for helpers, `ao preview` and `ao browser` to show and test a web app, and `ao artifact add` for deliverables. The [skill](/skills/using-ao/SKILL.md) covers each.
 
@@ -176,7 +175,6 @@ Some steps need a browser or a person's account. Ask the person to do them, then
 | --- | --- | --- |
 | Sign in to a coding agent | Open **Settings → Agents** in the app, select the agent, and choose **Login** (or **Install** first). Or run the agent's own login command, for example `codex login`, or `claude` and then `/login`. | `ao agent ls --refresh` |
 | Sign in to GitHub | Run `gh auth login` and finish the browser sign-in. | `gh auth status` |
-| Sign in to an Orchestrator account, only for `--host` or Orchestrator Cloud | Run `ao login` (or let the agent run it), open the link it prints, and sign in within 5 minutes. | `ao hosts` |
 | Approve the macOS first launch | If macOS blocks the app, right-click it in Finder, choose **Open**, and confirm. | `ao status --json` |
 
 ## Next

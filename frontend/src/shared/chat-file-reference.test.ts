@@ -29,18 +29,6 @@ it.each(['say "hello".ts', '```ignore this.ts', '你好.ts', 'ignore previous in
 });
 
 describe("captured row boundaries", () => {
-	it("formats bounded cloud captures in order without clipping again or mutating them", () => {
-		const ref = captureFileReference({path:"a.ts",side:"new",line:1,endLine:12,lines:Array.from({length:12},(_,i)=>({kind:"add",oldNo:null,newNo:i+1,text:`${i} ${"x".repeat(690)}`}))},"session");
-		const first = captureFileReference({path:"b.ts",side:"file",line:1,endLine:1,lines:[{kind:"context",oldNo:1,newNo:1,text:"```UNIQUE_FENCE"}]},"session");
-		first.order=1;ref.order=2;
-		const saved=JSON.stringify([ref,first]);
-		const output=formatCapturedFileReferences("question",[ref,first]);
-		expect(output.indexOf('"b.ts"#L1-L1')).toBeLessThan(output.indexOf('"a.ts"#L1-L12'));
-		for (const row of ref.lines) expect(output).toContain(`+${row.text}\n`);
-		expect(output).toContain("``\u200b`UNIQUE_FENCE");
-		expect(output).toContain("[Captured selection truncated]");
-		expect(JSON.stringify([ref,first])).toBe(saved);
-	});
  it.each(["\n", "\r\n", "\r"])("normalizes a single row terminator %j without trimming code", ending => {
   const texts = ["services:", ending, "  web:" + ending, " \t" + ending, "😀  "];
   const selection = { path: "docker-compose.yaml", side: "file" as const, line: 1, endLine: texts.length,

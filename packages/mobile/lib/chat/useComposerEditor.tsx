@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { Platform, Pressable, StyleSheet, type LayoutChangeEvent, type TextInput, type View, type TextInputInstance, type ViewInstance } from "react-native";
+import { Platform, Pressable, StyleSheet, type LayoutChangeEvent, type TextInputInstance, type ViewInstance } from "react-native";
 import { KeyboardController } from "react-native-keyboard-controller";
 import { AppSymbol } from "../AppSymbol";
 import { haptics } from "../haptics";

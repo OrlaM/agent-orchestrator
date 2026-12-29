@@ -29,6 +29,9 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+beforeEach(() => { vi.stubEnv("VITE_AO_LINK_PREVIEWS", "on"); });
+afterEach(() => { vi.unstubAllEnvs(); });
+
 describe("AppLink link preview", () => {
 	it("opens the original URL from the preview title and domain using the chat browser context", async () => {
 		const originalUrl = "https://click.example.com/original";

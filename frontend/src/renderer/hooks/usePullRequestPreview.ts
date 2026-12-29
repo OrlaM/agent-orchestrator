@@ -1,3 +1,4 @@
+import { externalPreviewsEnabled } from "./useLinkPreview";
 import { useQuery } from "@tanstack/react-query";
 import type { components } from "../../api/schema";
 import { apiClient } from "../lib/api-client";
@@ -30,6 +31,7 @@ function pullRequestPreviewQueryOptions(url: string) {
 
 /** Reads a pull request's state into the cache its chip and card read. Never rejects. */
 export async function preloadPullRequestPreview(url: string): Promise<void> {
+	if (!externalPreviewsEnabled()) return;
 	await queryClient.prefetchQuery(pullRequestPreviewQueryOptions(url));
 }
 
@@ -40,5 +42,5 @@ export async function preloadPullRequestPreview(url: string): Promise<void> {
  * queryClient directly, so it works outside a QueryClientProvider.
  */
 export function usePullRequestPreview(url: string, fetch: boolean) {
-	return useQuery({ ...pullRequestPreviewQueryOptions(url), enabled: fetch }, queryClient);
+	return useQuery({ ...pullRequestPreviewQueryOptions(url), enabled: fetch && externalPreviewsEnabled() }, queryClient);
 }

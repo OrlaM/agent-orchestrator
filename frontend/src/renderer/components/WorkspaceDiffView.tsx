@@ -971,7 +971,6 @@ export function PanelMessage({ action, children, compact = false }: { action?: R
 				compact ? "min-h-16 p-3" : "min-h-[180px] p-6",
 			)}
 			data-file-panel-message=""
-			data-telemetry-zone="files.message"
 		>
 			<div className="flex max-w-sm flex-col items-center gap-3">
 				<p>{children}</p>

@@ -4,7 +4,7 @@ import { useUiStore } from "../stores/ui-store";
 import { STANDALONE_WORKSPACE_ID } from "../types/workspace";
 import { aoBridge } from "./bridge";
 import { type ChatDraftScope, newChatDraftScope, readChatSessionDraft, writeChatComposerText } from "./chat-drafts";
-import { captureRendererEvent, routeSurface } from "./telemetry";
+import { routeSurface } from "./diagnostic-context";
 
 export type ReportProblemDiagnostics = {
 	appVersion: string;
@@ -104,7 +104,6 @@ export async function startProblemReport(daemonState: DaemonStatus["state"]): Pr
 	} catch {
 		failure = t("report.failed");
 	}
-	void captureRendererEvent("ao.renderer.support_submitted", { destination, outcome: failure ? "failed" : "succeeded" });
 	return failure;
 }
 

@@ -33,7 +33,6 @@ import {
 	type RenderTheme,
 } from "./renderFrameModel";
 import { RenderSkeleton } from "./RenderSkeleton";
-import { useCloudRenderUrl } from "./cloudRenderSource";
 import { startRenderHeightStore } from "./renderHeightStore";
 import { useLastVerifiedConfig } from "../useLastVerifiedConfig";
 import { ARTIFACT_MEDIA_PLAYBACK } from "../artifactMediaPlayback";
@@ -69,23 +68,19 @@ export function useRenderTheme(): RenderTheme {
  * when it cannot load at all (no machine connected, or Cloud refused);
  * `cloud` says which of the two it is.
  */
-export function useRenderSource(path: string, attempt = 0): { uri?: string; headers?: Record<string, string>; available: boolean; cloud: boolean } {
+export function useRenderSource(path: string, attempt = 0): { uri?: string; headers?: Record<string, string>; available: boolean; } {
 	const verified = useAppSelector((state) => state.config);
 	const machine = useAppSelector((state) => state.machine);
 	// A page on screen keeps what it loaded with through an app switch, so it
 	// does not reload; one mounted while the connection is away waits for it to
 	// be verified (see useLastVerifiedConfig).
 	const config = useLastVerifiedConfig(verified, machine);
-	const cloud = useCloudRenderUrl(path, attempt);
 	// Keyed on the headers' content: the connection verified again after an app
 	// switch is a new object for the same credential, and must not reload the page.
 	const headers = config ? JSON.stringify(authHeaders(config)) : null;
 	const local = useMemo(() => (headers ? JSON.parse(headers) as Record<string, string> : undefined), [headers]);
-	if (cloud) return { uri: cloud.url, headers: NO_HEADERS, available: !cloud.failed, cloud: true };
-	return { uri: config ? `${httpBase(config)}${path}` : undefined, headers: local, available: Boolean(config), cloud: false };
+	return { uri: config ? `${httpBase(config)}${path}` : undefined, headers: local, available: Boolean(config) };
 }
-
-const NO_HEADERS: Record<string, string> = {};
 
 /**
  * The page in a WebView. The daemon (or a cloud session's control plane)
@@ -204,7 +199,7 @@ export const RenderFrame = memo(function RenderFrame({ render }: { render: Rende
 	const [attempt, setAttempt] = useState(0);
 	// Held through an app switch: the frame stays as it is instead of folding to
 	// its title and loading its page again on return.
-	const { available, cloud } = useRenderSource(render.path, attempt);
+	const { available } = useRenderSource(render.path, attempt);
 	const frame = useRef<ViewInstance>(null);
 	const { height: viewportHeight } = useWindowDimensions();
 	const [width, setWidth] = useState<number>();
@@ -267,7 +262,7 @@ export const RenderFrame = memo(function RenderFrame({ render }: { render: Rende
 	}, [render.path, width, ready]);
 
 	// A cloud page that could not be had is retried like one that failed to load.
-	const retryable = available || cloud;
+	const retryable = available;
 	if (!available || failed) {
 		return <Pressable
 			disabled={!retryable}

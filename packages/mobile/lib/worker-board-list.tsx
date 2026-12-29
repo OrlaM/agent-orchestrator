@@ -25,8 +25,6 @@ import { statusVisual } from "./theme";
 import { useTheme, useThemedStyles } from "./ThemeProvider";
 import { ListSectionHeader } from "./ui";
 import { MenuRowWidthScope, type MenuRowWidths } from "./useMenuRowWidth";
-import { ARCHIVE_CLOUD_SESSION_CONFIRM } from "./cloud/sessionMenu";
-import { isCloudHost } from "./cloud/mapping";
 import { ARCHIVE_SESSION_CONFIRM } from "./worker-action-model";
 import { WorkerListRow } from "./worker-list-row";
 import { filterWorkerSessions } from "./worker-search";
@@ -495,7 +493,7 @@ function WorkerBoard({
 	const confirmDeleteSession = useCallback((session: DashboardSession) => {
 		haptics.warning();
 		// A cloud session's attached files go with it, which its copy says.
-		const copy = isCloudHost(sessionHostId(session)) ? ARCHIVE_CLOUD_SESSION_CONFIRM : ARCHIVE_SESSION_CONFIRM;
+		const copy = ARCHIVE_SESSION_CONFIRM;
 		Alert.alert(
 			copy.title,
 			copy.message,

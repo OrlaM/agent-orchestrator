@@ -9,7 +9,6 @@ import {
 	interfaceTransitionNextPoll,
 	mobileInterfaceTransitionIsActive,
 } from "./interfaceTransition";
-import { trackFeature } from "../telemetry/runtime";
 
 export {
 	interfaceSwitchAlert,
@@ -258,11 +257,7 @@ export function useInterfaceTransitionWith(
 				// interface, so it is no handoff.
 				const transition = settings?.targetHarness
 					? await cfg.start(sessionId, targetMode, policy, settings)
-					: await trackFeature(
-						"handoff",
-						() => cfg.start(sessionId, targetMode, policy, settings),
-						{ mode: targetMode },
-					);
+					: await cfg.start(sessionId, targetMode, policy, settings);
 				noteRequestLanded();
 				setStatus((current) => ({
 					supported: current?.supported ?? true,

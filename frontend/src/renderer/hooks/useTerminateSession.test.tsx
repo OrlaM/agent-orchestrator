@@ -1,15 +1,11 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { STANDALONE_WORKSPACE_ID, type WorkspaceSession, type WorkspaceSummary } from "../types/workspace";
-import { settingsQueryKey } from "./useSettings";
 import { useUiStore } from "../stores/ui-store";
-import { useArtifactCommentsStore } from "../stores/artifact-comments-store";
-import { aoBridge } from "../lib/bridge";
 
-const { createCloudClientMock, deleteSessionMock, postMock, remotePostMock } = vi.hoisted(() => ({
-	createCloudClientMock: vi.fn(),
+const { deleteSessionMock, postMock, remotePostMock } = vi.hoisted(() => ({
 	deleteSessionMock: vi.fn(),
 	postMock: vi.fn(),
 	remotePostMock: vi.fn(),
@@ -19,29 +15,13 @@ vi.mock("../lib/api-client", () => ({
 	apiClient: { POST: postMock },
 	apiErrorMessage: (_error: unknown, fallback: string) => fallback,
 }));
-
-vi.mock("./useCloudCp", () => ({
-	createRendererCloudCpClient: createCloudClientMock,
-}));
 vi.mock("../lib/host-clients", () => ({
 	clientForHost: (hostId: string) => ({ POST: (...args: unknown[]) => remotePostMock(hostId, ...args) }),
 }));
 
-vi.mock("../lib/telemetry", () => ({ captureRendererEvent: vi.fn() }));
 
 import { useProjectTerminateSessionStates, useTerminateSession, useTerminateSessionState } from "./useTerminateSession";
 import { remoteWorkspaceQueryKey, workspaceQueryKey } from "./useWorkspaceQuery";
-
-const localSession: WorkspaceSession = {
-	id: "session-1",
-	workspaceId: "project-1",
-	workspaceName: "Project",
-	title: "Local worker",
-	provider: "claude-code",
-	status: "working",
-	updatedAt: "2026-09-01T00:00:00Z",
-	prs: [],
-};
 
 const session = {
 	activity: { state: "active", lastActivityAt: "2026-06-10T00:00:00Z" },
@@ -78,120 +58,13 @@ function newQueryClient() {
 }
 
 beforeEach(() => {
-	createCloudClientMock.mockReset();
 	deleteSessionMock.mockReset().mockResolvedValue({ session: { id: "session-1", desiredState: "deleted" } });
-	createCloudClientMock.mockReturnValue({ deleteSession: deleteSessionMock });
 	postMock.mockReset().mockResolvedValue({ data: { ok: true }, error: undefined });
 	remotePostMock.mockReset().mockResolvedValue({ data: { ok: true }, error: undefined });
 });
 
 describe("useTerminateSession", () => {
-	it.each([true, false])("clears review state only after a successful cloud termination (success=%s)", async (succeeds) => {
-		useUiStore.setState({ inspectorSessions: {} });
-		useUiStore.getState().setCloudReviewSelection(localSession.id, "sibling", { scope: "committed", commitSha: "abc123" });
-		useUiStore.getState().setCloudReviewRepository(localSession.id, "sibling");
-		useUiStore.getState().setCloudReviewUi(localSession.id, "sibling", { filter: "src" });
-		const before = useUiStore.getState().inspectorSessions[localSession.id];
-		if (!succeeds) deleteSessionMock.mockRejectedValue(new Error("delete failed"));
-		const queryClient = newQueryClient();
-		queryClient.setQueryData(settingsQueryKey, { cloudControlPlaneUrl: "https://cp.example.com" });
-		const { result } = renderHook(() => useTerminateSession(), { wrapper: wrapper(queryClient) });
-		await act(async () => {
-			await result.current.mutateAsync({ ...localSession, cloud: { orgId: "org-1" } }).catch(() => undefined);
-		});
-		const after = useUiStore.getState().inspectorSessions[localSession.id];
-		if (succeeds) {
-			expect(after.cloudReviewSelection).toBeUndefined();
-			expect(after.cloudReviewRepository).toBeUndefined();
-			expect(after.cloudReviewUi).toBeUndefined();
-		} else {
-			expect(after).toBe(before);
-		}
-	});
 
-	describe("published links of deleted artifacts", () => {
-		const published = {
-			...localSession,
-			outputType: "artifact",
-			artifactFiles: [{ id: "art-1", kind: "markdown", name: "a.md", path: "a.md", size: 1, updatedAt: "2026-09-01T00:00:00Z", shareUrl: "https://l/a" }],
-		} satisfies WorkspaceSession;
-		const archive = async (request: WorkspaceSession & { deleteArtifacts?: boolean }) => {
-			const queryClient = newQueryClient();
-			queryClient.setQueryData(settingsQueryKey, { cloudControlPlaneUrl: "https://cp.example.com" });
-			const { result } = renderHook(() => useTerminateSession(), { wrapper: wrapper(queryClient) });
-			await act(async () => { await result.current.mutateAsync(request); });
-		};
-		const order: string[] = [];
-		beforeEach(() => {
-			order.length = 0;
-			useUiStore.setState({ globalToasts: [] });
-			vi.spyOn(aoBridge.cloudShare, "inspect").mockImplementation(async () => {
-				order.push("inspect");
-				return { name: "a.md", unsupported: false, fingerprint: "f", shareId: "share-1" };
-			});
-			vi.spyOn(aoBridge.cloudShare, "unpublish").mockImplementation(async () => { order.push("unpublish"); });
-			vi.mocked(aoBridge.cloudShare.inspect).mockClear();
-			vi.mocked(aoBridge.cloudShare.unpublish).mockClear();
-			postMock.mockImplementation(async () => {
-				order.push("kill");
-				return { data: { ok: true, artifactsDeleted: true }, error: undefined };
-			});
-		});
-
-		it("looks the links up, archives, then unpublishes them once the files are deleted", async () => {
-			await archive({ ...published, deleteArtifacts: true });
-			expect(order).toEqual(["inspect", "kill", "unpublish"]);
-			expect(aoBridge.cloudShare.inspect).toHaveBeenCalledWith({ sessionId: "session-1", path: "a.md", projectId: "project-1", artifactId: "art-1", baseUrl: "https://cp.example.com" }, { linkOnly: true });
-			expect(aoBridge.cloudShare.unpublish).toHaveBeenCalledWith("https://cp.example.com", "share-1");
-		});
-
-		it("keeps the links of files the archive kept", async () => {
-			await archive(published);
-			postMock.mockResolvedValue({ data: { ok: true, artifactsDeleted: false }, error: undefined });
-			await archive({ ...published, deleteArtifacts: true });
-			expect(aoBridge.cloudShare.unpublish).not.toHaveBeenCalled();
-		});
-
-		it("warns that a link still works when it could not be unpublished", async () => {
-			vi.mocked(aoBridge.cloudShare.unpublish).mockRejectedValue(new Error("signed out"));
-			await archive({ ...published, deleteArtifacts: true });
-			expect(useUiStore.getState().globalToasts.map((toast) => toast.title)).toContain("1 public link still works");
-		});
-	});
-
-	it.each([
-		{ name: "a local session", request: {}, hostId: undefined },
-		{ name: "a remote host's session", request: { hostId: "box" }, hostId: "box" },
-		{ name: "a Cloud session", request: { cloud: { orgId: "org-1" } }, hostId: undefined },
-	])("drops $name's comments only once its files are deleted", async ({ request, hostId }) => {
-		const pruneSession = vi.spyOn(useArtifactCommentsStore.getState(), "pruneSession");
-		onTestFinished(() => pruneSession.mockRestore());
-		const queryClient = newQueryClient();
-		queryClient.setQueryData(settingsQueryKey, { cloudControlPlaneUrl: "https://cp.example.com" });
-		const { result } = renderHook(() => useTerminateSession(), { wrapper: wrapper(queryClient) });
-		const confirm = (artifactsDeleted: boolean) => {
-			for (const post of [postMock, remotePostMock]) post.mockResolvedValue({ data: { ok: true, artifactsDeleted }, error: undefined });
-			deleteSessionMock.mockResolvedValue({ session: { id: "session-1", desiredState: "deleted" }, artifactsDeleted });
-		};
-		confirm(false);
-		await act(async () => { await result.current.mutateAsync({ ...localSession, ...request, deleteArtifacts: true }); });
-		expect(pruneSession).not.toHaveBeenCalled();
-		confirm(true);
-		await act(async () => { await result.current.mutateAsync({ ...localSession, ...request, deleteArtifacts: true }); });
-		expect(pruneSession).toHaveBeenCalledExactlyOnceWith("session-1", hostId);
-	});
-
-	it("routes local sessions to the local daemon", async () => {
-		const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-		const { result } = renderHook(() => useTerminateSession(), { wrapper: wrapper(queryClient) });
-
-		await act(async () => result.current.mutateAsync(localSession));
-
-		expect(postMock).toHaveBeenCalledWith("/api/v1/sessions/{sessionId}/kill", {
-			params: { path: { sessionId: "session-1" } },
-		});
-		expect(createCloudClientMock).not.toHaveBeenCalled();
-	});
 
 	it("isolates a pending remote kill from matching local and other-host session IDs", async () => {
 		let finishKill: (() => void) | undefined;
@@ -223,48 +96,6 @@ describe("useTerminateSession", () => {
 		});
 		expect(postMock).not.toHaveBeenCalled();
 		await act(async () => finishKill?.());
-	});
-
-	it("routes cloud sessions to their control-plane organization", async () => {
-		const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-		queryClient.setQueryData(settingsQueryKey, { cloudControlPlaneUrl: "https://cp.example.com" });
-		const cloudSession: WorkspaceSession = { ...localSession, cloud: { orgId: "org-1" } };
-		const { result } = renderHook(() => useTerminateSession(), { wrapper: wrapper(queryClient) });
-
-		await act(async () => result.current.mutateAsync(cloudSession));
-
-		expect(createCloudClientMock).toHaveBeenCalledWith("https://cp.example.com");
-		expect(deleteSessionMock).toHaveBeenCalledWith("org-1", "session-1");
-		expect(postMock).not.toHaveBeenCalled();
-	});
-
-	it.each([
-		[true, []],
-		[false, [expect.objectContaining({ title: "Session archived, artifacts kept", tone: "error" })]],
-	])("asks the control plane to delete a cloud session's artifacts (confirmed=%s)", async (confirmed, toasts) => {
-		useUiStore.setState({ globalToasts: [] });
-		deleteSessionMock.mockResolvedValue({ session: { id: "session-1", desiredState: "deleted" }, artifactsDeleted: confirmed });
-		const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-		queryClient.setQueryData(settingsQueryKey, { cloudControlPlaneUrl: "https://cp.example.com" });
-		const cloudSession = { ...localSession, cloud: { orgId: "org-1" }, deleteArtifacts: true };
-		const { result } = renderHook(() => useTerminateSession(), { wrapper: wrapper(queryClient) });
-
-		await act(async () => result.current.mutateAsync(cloudSession));
-
-		expect(deleteSessionMock).toHaveBeenCalledWith("org-1", "session-1", { deleteArtifacts: true });
-		expect(useUiStore.getState().globalToasts).toEqual(toasts);
-	});
-
-	it("fails closed when a cloud session has no configured control plane", async () => {
-		const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-		const cloudSession: WorkspaceSession = { ...localSession, cloud: { orgId: "org-1" } };
-		const { result } = renderHook(() => useTerminateSession(), { wrapper: wrapper(queryClient) });
-
-		await expect(act(async () => result.current.mutateAsync(cloudSession))).rejects.toThrow(
-			"The cloud control plane is not configured.",
-		);
-		expect(deleteSessionMock).not.toHaveBeenCalled();
-		expect(postMock).not.toHaveBeenCalled();
 	});
 
 	// Success waits for the workspace refresh so a CDC/refetch cannot resurrect

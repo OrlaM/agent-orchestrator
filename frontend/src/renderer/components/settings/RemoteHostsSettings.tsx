@@ -6,12 +6,8 @@ import { aoBridge } from "../../lib/bridge";
 import { disconnectHost } from "../../lib/host-clients";
 import { requestRemoteHostsRefresh } from "../../hooks/useRemoteHosts";
 import { compareVersions, hostUpdateAction, hostUpdateError, startHostUpdate, useHostUpdateStore } from "../../hooks/useHostUpdates";
-import { useCloudLocalAuth } from "../../hooks/useCloudLocalAuth";
 import { useUpdateStatus } from "../../hooks/useUpdateStatus";
-import { useCloudSession } from "../../lib/cloud-session";
 import { removeRemoteHost } from "../../lib/remote-host-removal";
-import { useSettings } from "../../hooks/useSettings";
-import { useLocalSignInDialogStore } from "../../stores/local-signin-dialog-store";
 import { useUiStore } from "../../stores/ui-store";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { Button } from "../ui/button";
@@ -19,7 +15,6 @@ import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
 import { SettingsRow } from "./SettingsRow";
 import { SettingsSection } from "./SettingsSection";
-import { ThisComputerAccess } from "./ThisComputerAccess";
 
 type SavedHost = { hostId: string; label: string; url: string };
 
@@ -27,13 +22,6 @@ export function RemoteHostsSettings({ titleHidden }: { titleHidden?: boolean }) 
 	const { t } = useTranslation();
 	const enabled = useUiStore((state) => state.remoteHosts);
 	const setEnabled = useUiStore((state) => state.setRemoteHosts);
-	const autoUpdate = useUiStore((state) => state.autoUpdateRemoteHosts);
-	const setAutoUpdate = useUiStore((state) => state.setAutoUpdateRemoteHosts);
-	const { status, signIn } = useCloudSession();
-	const { settings } = useSettings();
-	const cloudBaseUrl = settings?.cloudControlPlaneUrl ?? "";
-	const { available: localAuthAvailable } = useCloudLocalAuth();
-	const openLocalSignIn = useLocalSignInDialogStore((state) => state.openDialog);
 	const [saved, setSaved] = useState<SavedHost[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [loadError, setLoadError] = useState("");
@@ -67,11 +55,10 @@ export function RemoteHostsSettings({ titleHidden }: { titleHidden?: boolean }) 
 	};
 
 	useEffect(() => {
-		if (status === "authenticated") void load();
-		else setSaved([]);
+		void load();
 		// The bridge is fixed for the lifetime of this Settings page.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [status]);
+	}, []);
 
 	const askAppHost = async (host: SavedHost) => {
 		if (askingUpdate) return;
@@ -117,8 +104,6 @@ export function RemoteHostsSettings({ titleHidden }: { titleHidden?: boolean }) 
 			if (health === "incompatible") throw new Error(t("remote.hostIncompatible"));
 			if (editing?.hostId) await disconnectHost(editing.hostId);
 			if (editing && !editing.hostId && editing.url !== nextUrl) await aoBridge.remotes.remove(editing.url);
-			const current = (await listRemoteHosts()).find((item) => item.url === nextUrl);
-			if (current?.hostId && cloudBaseUrl) await aoBridge.remotes.linkAccountHost(current.url);
 			await load();
 			resetForm();
 			if (!enabled) setEnabled(true);
@@ -135,7 +120,7 @@ export function RemoteHostsSettings({ titleHidden }: { titleHidden?: boolean }) 
 		setRemoveBusy(true);
 		setRemoveError("");
 		try {
-			await removeRemoteHost(confirmingRemoval, cloudBaseUrl);
+			await removeRemoteHost(confirmingRemoval);
 			await load();
 			setConfirmingRemoval(null);
 		} catch (cause) {
@@ -145,16 +130,6 @@ export function RemoteHostsSettings({ titleHidden }: { titleHidden?: boolean }) 
 		}
 	};
 
-	if (status !== "authenticated") return (
-		<SettingsSection title={t("settings.remoteHosts")} sectionId="remoteHosts" titleHidden={titleHidden} grouped>
-			<SettingsRow label={t("remote.aoCloud")} description={t("remote.signInDescription")}>{status === "unauthenticated" ? (
-				<Button onClick={() => localAuthAvailable ? openLocalSignIn() : signIn()} size="sm" type="button" variant="quiet">
-					{t("shell.signIn")}
-				</Button>
-			) : null}</SettingsRow>
-		</SettingsSection>
-	);
-
 	return <>
 		<SettingsSection title={t("settings.remoteHosts")} sectionId="remoteHosts" titleHidden={titleHidden} grouped>
 			<SettingsRow label={t("remote.enable")} description={t("remote.enableDescription")}>
@@ -162,16 +137,9 @@ export function RemoteHostsSettings({ titleHidden }: { titleHidden?: boolean }) 
 			</SettingsRow>
 		</SettingsSection>
 
-		<ThisComputerAccess />
-
 		<SettingsSection title={t("remote.savedHosts")} grouped>
 			{loading && saved.length === 0 ? <div className="settings-row-bar text-sm text-settings-muted" role="status">{t("remote.loadingHosts")}</div> : null}
 			{!loading && saved.length === 0 && !loadError ? <div className="settings-row-bar text-pretty text-sm text-settings-muted">{t("remote.emptyHosts")}</div> : null}
-			{saved.length > 0 ? (
-				<SettingsRow label={t("remote.autoUpdateHosts")} description={t("remote.autoUpdateHostsDescription")}>
-					<Switch aria-label={t("remote.autoUpdateHosts")} checked={autoUpdate} onCheckedChange={setAutoUpdate} />
-				</SettingsRow>
-			) : null}
 			{saved.map((host) => {
 				const version = hostUpdates[host.url]?.view?.version;
 				const update = hostUpdateAction(hostUpdates[host.url], localVersion);
@@ -257,7 +225,7 @@ export function RemoteHostsSettings({ titleHidden }: { titleHidden?: boolean }) 
 		<ConfirmDialog
 			busy={removeBusy}
 			confirmLabel={t("shell.remove")}
-			description={confirmingRemoval?.hostId && cloudBaseUrl ? t("remote.removeAccountDescription", { label: confirmingRemoval.label }) : t("remote.removeDescription")}
+			description={t("remote.removeDescription")}
 			destructive
 			error={removeError || null}
 			onConfirm={() => void remove()}

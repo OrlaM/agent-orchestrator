@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildGoGraph, pickGoTargets } from './ci-go-affected.mjs';
 
-const FRONTEND = /^(frontend\/(?!src\/docs\/|native\/)|packages\/(product-ui|shared|cloud-client)\/)/;
+const FRONTEND = /^(frontend\/(?!src\/docs\/|native\/)|packages\/(product-ui|shared)\/)/;
 const DOCS_REFERENCE = /^backend\/(cmd\/docsref\/|internal\/(cli\/|skillassets\/|adapters\/(agent\/|chatdriver\/|reviewer\/|registry\.go$)|domain\/(harness|reviewerharness)\.go$)|go\.(mod|sum)$)/;
 
 export const LANES = {
@@ -11,7 +11,6 @@ export const LANES = {
   frontend: [FRONTEND],
   docs: [/^frontend\/src\/docs\//, DOCS_REFERENCE],
   boundary: [FRONTEND, /^backend\/internal\/httpd\//],
-  cloud: [/^packages\/cloud-client\//, /^contracts\/cloud\//],
   'product-ui': [/^packages\/product-ui\//],
   // The app copies the desktop's harness marks; its parity test reads them and the daemon's harness list.
   mobile: [/^packages\/(mobile|shared)\//, /^frontend\/src\/renderer\/(assets\/agents\/|components\/AgentAvatar\.tsx$)/, /^backend\/internal\/domain\/harness\.go$/],
@@ -19,7 +18,7 @@ export const LANES = {
   config: [/^\.github\//, /^scripts\//, /^integrations\/grok-bot\//],
 };
 
-export const FRONTEND_WORKFLOW_LANES = ['frontend', 'docs', 'boundary', 'cloud', 'product-ui', 'mac-native'];
+export const FRONTEND_WORKFLOW_LANES = ['frontend', 'docs', 'boundary', 'product-ui', 'mac-native'];
 
 const EVERY_LANE = /^(\.github\/(workflows|actions)\/|scripts\/ci-(lanes|go-affected)\.mjs$)/;
 const ALL_VITEST = /^(frontend\/(package(-lock)?\.json|vite[^/]*\.ts|vitest[^/]*\.ts|tsconfig[^/]*\.json|src\/renderer\/test\/|scripts\/)|packages\/(product-ui|shared)\/)/;

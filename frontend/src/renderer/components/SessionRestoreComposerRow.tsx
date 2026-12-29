@@ -3,7 +3,6 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Archive, RotateCcw } from "@/components/app-icons";
-import { useCloudSessionStartRequestInFlight } from "../hooks/useCloudWorkspaceReady";
 import { conversationQueryKey, refreshRemoteConversation } from "../hooks/useConversation";
 import { useRestoreSession } from "../hooks/useRestoreSession";
 import { workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
@@ -24,8 +23,7 @@ function restoreMutationKey(session: WorkspaceSession, hostId?: string) {
  * "send a message to restore" for a restore already running.
  */
 export function useSessionRestoreInFlight(session: WorkspaceSession, hostId?: string): boolean {
-	const cloudRestoring = useCloudSessionStartRequestInFlight(session.cloud?.orgId, session.id);
-	return useIsMutating({ mutationKey: restoreMutationKey(session, hostId) }) > 0 || cloudRestoring;
+	return useIsMutating({ mutationKey: restoreMutationKey(session, hostId) }) > 0;
 }
 
 /**
@@ -50,14 +48,12 @@ export function SessionRestoreComposerRow({
 	const [restoreError, setRestoreError] = useState<string | undefined>();
 	const [restoreUnavailable, setRestoreUnavailable] = useState(false);
 
-	const contentExpired = useSessionContentExpired(session.cloud ? session.id : undefined);
+	const contentExpired = useSessionContentExpired(undefined);
 	const canRestore =
-		!readOnly &&
-		!sessionIsActive(session) &&
-		session.cloud?.shared !== true &&
+		(!readOnly &&
+		!sessionIsActive(session)) &&
 		!contentExpired &&
-		!session.movedTo &&
-		!session.cloud?.movedAway;
+		!session.movedTo;
 
 	const sessionHostId = session.hostId ?? hostId;
 	const mutationKey = restoreMutationKey(session, hostId);
@@ -67,16 +63,14 @@ export function SessionRestoreComposerRow({
 		mutationKey,
 		mutationFn: async () => {
 			setRestoreError(undefined);
-			const result = await restoreSessionById(session.id, sessionHostId, session.cloud?.orgId);
+			const result = await restoreSessionById(session.id, sessionHostId);
 			const alreadyLive = result.status === "error" && result.code === "SESSION_NOT_RESTORABLE";
 			if (result.status === "success" || alreadyLive) {
 				if (alreadyLive) {
 					await queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(sessionHostId) }).catch(() => {});
 				}
-				if (!session.cloud) {
-					if (sessionHostId) await refreshRemoteConversation(queryClient, session.id, sessionHostId).catch(() => {});
-					else await queryClient.invalidateQueries({ queryKey: conversationQueryKey(session.id) }).catch(() => {});
-				}
+				if (sessionHostId) await refreshRemoteConversation(queryClient, session.id, sessionHostId).catch(() => {});
+				else await queryClient.invalidateQueries({ queryKey: conversationQueryKey(session.id) }).catch(() => {});
 			}
 			return result;
 		},

@@ -30,7 +30,7 @@ describe("classifyRoute", () => {
 		expect(classifyRoute("/files/abc/review", ["files", "[sessionId]", "review"], { sessionId: "abc" })).toEqual({
 			kind: "transient",
 		});
-		expect(classifyRoute("/cloud/new-project", ["cloud", "new-project"], {})).toEqual({ kind: "transient" });
+		expect(classifyRoute("/new-project", [ "new-project"], {})).toEqual({ kind: "transient" });
 		expect(classifyRoute("/connect", ["connect"], {})).toEqual({ kind: "transient" });
 	});
 
@@ -39,7 +39,6 @@ describe("classifyRoute", () => {
 			kind: "page",
 			href: "/files/abc/file?path=a.ts",
 		});
-		expect(classifyRoute("/cloud/terminal", ["cloud", "terminal"], {})).toEqual({ kind: "page", href: "/cloud/terminal" });
 	});
 
 	it("leaves sheets, onboarding and pairing to the page underneath", () => {

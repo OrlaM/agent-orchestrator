@@ -691,7 +691,6 @@ export function FooterDevicesMenu({
 								aria-label={anyLive ? `${label}, ${t("devices.connected")}` : label}
 								aria-describedby={attention ? triggerDescriptionId : undefined}
 								className={cn(FOOTER_RAIL_BUTTON_CLASS, "relative")}
-								data-telemetry-id="sidebar.devices"
 								data-testid="rail-devices-menu"
 								tabIndex={tabIndex}
 								type="button"
@@ -716,7 +715,6 @@ export function FooterDevicesMenu({
 							aria-label={anyLive ? `${label}, ${t("devices.connected")}` : label}
 								aria-describedby={attention ? triggerDescriptionId : undefined}
 							className="relative [&_svg]:size-icon-md"
-							data-telemetry-id="sidebar.devices"
 							data-testid="footer-devices-menu"
 							size="icon-sm"
 							tabIndex={tabIndex}

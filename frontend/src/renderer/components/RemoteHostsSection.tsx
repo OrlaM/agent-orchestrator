@@ -2,7 +2,6 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Folder, MoreVertical, RotateCw, Settings2, Trash2 } from "@/components/app-icons";
 import type { RemoteHost } from "../hooks/useRemoteHosts";
-import { useSettings } from "../hooks/useSettings";
 import { removeRemoteHost } from "../lib/remote-host-removal";
 import { offlineReason, retryWithFeedback } from "../lib/remote-host-offline";
 import { useUiStore } from "../stores/ui-store";
@@ -22,8 +21,6 @@ type Props = {
 /** Only host-specific chrome lives here; project and session rows are shared. */
 export function RemoteHostsSection({ hosts, workspaces, failedHostIds = [], renderProject, onRetry }: Props) {
 	const { t } = useTranslation();
-	const { settings } = useSettings();
-	const cloudBaseUrl = settings?.cloudControlPlaneUrl ?? "";
 	// Hosts whose Retry the user clicked and that are still showing its feedback.
 	const [retrying, setRetrying] = useState<ReadonlySet<string>>(() => new Set());
 	// Hosts whose last Retry the user clicked failed: their reason shows under the row.
@@ -89,7 +86,7 @@ export function RemoteHostsSection({ hosts, workspaces, failedHostIds = [], rend
 		setRemoveBusy(true);
 		setRemoveError("");
 		try {
-			await removeRemoteHost(removing, cloudBaseUrl);
+			await removeRemoteHost(removing);
 			if (mounted.current) setRemoving(null);
 		} catch (cause) {
 			if (mounted.current) setRemoveError(cause instanceof Error ? cause.message : t("remote.removeHostFailed"));
@@ -163,7 +160,7 @@ export function RemoteHostsSection({ hosts, workspaces, failedHostIds = [], rend
 		<ConfirmDialog
 			busy={removeBusy}
 			confirmLabel={t("shell.remove")}
-			description={removing?.hostId && cloudBaseUrl ? t("remote.removeAccountDescription", { label: removing.label }) : t("remote.removeDescription")}
+			description={t("remote.removeDescription")}
 			destructive
 			error={removeError || null}
 			onConfirm={() => void remove()}

@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { LINK_PREVIEW_SETTLE_MS, useLinkPreview } from "./useLinkPreview";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LINK_PREVIEW_SETTLE_MS, preloadLinkPreview, useLinkPreview } from "./useLinkPreview";
 
 const { getMock } = vi.hoisted(() => ({ getMock: vi.fn() }));
 
@@ -17,7 +17,19 @@ afterEach(() => {
 	getMock.mockReset();
 });
 
+beforeEach(() => { vi.stubEnv("VITE_AO_LINK_PREVIEWS", "on"); });
+afterEach(() => { vi.unstubAllEnvs(); });
+
 describe("useLinkPreview", () => {
+	it("keeps preloads and hovers local without an explicit opt-in", async () => {
+		vi.stubEnv("VITE_AO_LINK_PREVIEWS", undefined);
+		const url = "https://private.example.test/?token=secret";
+		await preloadLinkPreview(url);
+		const { result } = renderHook(() => useLinkPreview(url, true));
+		expect(result.current.isPending).toBe(false);
+		expect(getMock).not.toHaveBeenCalled();
+	});
+
 	it("does not fetch until enabled", async () => {
 		renderHook(() => useLinkPreview("https://idle.example.test/", false));
 		await new Promise((resolve) => setTimeout(resolve, 50));

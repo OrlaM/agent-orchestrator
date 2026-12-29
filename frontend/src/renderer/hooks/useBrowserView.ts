@@ -17,8 +17,6 @@ import type {
 } from "../../shared/browser-annotations";
 import type { BrowserProfileViewState } from "../../shared/browser-profiles";
 import { aoBridge } from "../lib/bridge";
-import { appI18n } from "../i18n";
-import { hostLoopbackUrl } from "../lib/loopback";
 import { isMacPlatform } from "../lib/platform";
 import { subscribeBrowserOverlaySync } from "../lib/browser-overlay-sync";
 import { INSPECTOR_SWEEP_END, INSPECTOR_SWEEP_START } from "../lib/inspector-width";
@@ -68,10 +66,6 @@ type UseBrowserViewOptions = {
 	sessionId: string;
 	/** Source daemon for preview URLs; omitted for the local daemon. */
 	origin?: { hostId: string; sessionId: string; proxyBase: string };
-	/** A cloud session, whose agent browser the control plane serves. */
-	cloudAgentBrowser?: { baseUrl: string; orgId: string; sessionId: string };
-	/** True when this session runs on Cloud, even while Cloud readiness is offline. */
-	isCloudSession?: boolean;
 	active: boolean;
 	poppedOut: boolean;
 	/**
@@ -207,12 +201,12 @@ type CachedNativeView = {
 	tabsState: BrowserTabsState;
 };
 const nativeViewBySession = new Map<string, CachedNativeView>();
-const remoteOrCloudSessions = new Set<string>();
+const remoteSessions = new Set<string>();
 const pendingTemporaryCleanupSessions = new Set<string>();
 
 export function resetNativeViewCacheForTest(): void {
 	nativeViewBySession.clear();
-	remoteOrCloudSessions.clear();
+	remoteSessions.clear();
 	pendingTemporaryCleanupSessions.clear();
 }
 
@@ -351,8 +345,6 @@ export type ObservedBrowserAgentActivity = BrowserAgentActivityState & { startOb
 export function useBrowserView({
 	sessionId,
 	origin,
-	cloudAgentBrowser,
-	isCloudSession,
 	active,
 	poppedOut,
 	previewUnavailable,
@@ -361,11 +353,11 @@ export function useBrowserView({
 	previewUrl,
 	previewRevision,
 }: UseBrowserViewOptions): BrowserViewModel {
-	if (origin || cloudAgentBrowser || isCloudSession) {
-		remoteOrCloudSessions.add(sessionId);
+	if (origin) {
+		remoteSessions.add(sessionId);
 	}
-	const isRemoteOrCloudRef = useRef(Boolean(origin || cloudAgentBrowser || isCloudSession || remoteOrCloudSessions.has(sessionId)));
-	isRemoteOrCloudRef.current = Boolean(origin || cloudAgentBrowser || isCloudSession || remoteOrCloudSessions.has(sessionId));
+	const isRemoteRef = useRef(false);
+	isRemoteRef.current = Boolean(origin || remoteSessions.has(sessionId));
 	const lifecycleRef = useRef({ sessionId, sessionEnded: Boolean(sessionEnded) });
 	lifecycleRef.current = { sessionId, sessionEnded: Boolean(sessionEnded) };
 	const transientClosedRef = useRef(false);
@@ -660,7 +652,7 @@ export function useBrowserView({
 			let initialProfile: BrowserProfileViewState | undefined;
 			const needsTemporaryCleanup =
 				lifecycleRef.current.sessionEnded &&
-				isRemoteOrCloudRef.current &&
+				isRemoteRef.current &&
 				(cached?.sessionEnded === false || pendingTemporaryCleanupSessions.has(sessionId));
 			if (needsTemporaryCleanup) {
 				pendingTemporaryCleanupSessions.add(sessionId);
@@ -788,14 +780,14 @@ export function useBrowserView({
 		let cancelled = false;
 		const prevViewId = viewIdRef.current;
 		const prevInstanceId = viewInstanceIdRef.current;
-		if (isRemoteOrCloudRef.current) {
+		if (isRemoteRef.current) {
 			pendingTemporaryCleanupSessions.add(sessionId);
 		}
 		void window.ao?.browser.ensure(sessionId, false).then(async (state) => {
 			if (cancelled || lifecycleRef.current.sessionId !== sessionId) return;
 			const initialProfile = await window.ao?.browser.getProfile(state.viewId).catch(() => undefined);
 			if (cancelled || lifecycleRef.current.sessionId !== sessionId) return;
-			if (isRemoteOrCloudRef.current && initialProfile?.temporary) {
+			if (isRemoteRef.current && initialProfile?.temporary) {
 				sendHiddenBounds(state.viewId);
 				window.ao?.browser.destroy(state.viewId);
 				pendingTemporaryCleanupSessions.delete(sessionId);
@@ -1435,11 +1427,6 @@ export function useBrowserView({
 		},
 		[hasNativeBrowser, withView],
 	);
-
-	// A Cloud session's localhost is its sandbox's, not this computer's. An
-	// address typed for it loads in the agent's browser tab, which drives the
-	// sandbox's Chromium; with that browser not up yet it opens here, and says so.
-	const cloudSession = Boolean(cloudAgentBrowser) && !sessionEnded;
 	const navigateFromAddress = useCallback(
 		async (url: string) => {
 			if (!hasNativeBrowser) return navigate(url);
@@ -1455,25 +1442,9 @@ export function useBrowserView({
 				if (activeTab?.remote) return openTab(url);
 				return navigate(url);
 			}
-			if (!cloudSession || !hostLoopbackUrl(url)) return navigate(url);
-			if (!id) return navigate(url);
-			const expectedActiveTabId = tabsStateRef.current.activeTabId;
-			const tabs = (await window.ao!.browser.getTabs(id).catch(() => null))?.tabs;
-			if (viewIdRef.current !== id) return;
-			if (expectedActiveTabId && tabsStateRef.current.activeTabId !== expectedActiveTabId) return;
-			const activeTab = tabs?.find((tab) => tab.active);
-			if (expectedActiveTabId && activeTab && activeTab.id !== expectedActiveTabId) return;
-			if (activeTab?.remote) return navigate(url);
-			const agentTab = tabs?.find((tab) => tab.remote);
-			if (agentTab) {
-				await selectTab(agentTab.id);
-				if (viewIdRef.current !== id) return;
-				return navigate(url);
-			}
-			showTabNotice(appI18n.t("browser.localhostOnThisComputer"));
 			return navigate(url);
 		},
-		[cloudSession, hasNativeBrowser, navigate, openTab, selectTab, sessionEnded, showTabNotice],
+		[ hasNativeBrowser, navigate, openTab, selectTab, sessionEnded, showTabNotice],
 	);
 
 	// A preview never lands in an agent tab: it goes to the person's preview
@@ -1501,9 +1472,7 @@ export function useBrowserView({
 	useEffect(() => {
 		const agentBrowserUrl = origin
 			? () => aoBridge.remotes.agentBrowserUrl(origin.hostId, origin.sessionId)
-			: cloudAgentBrowser
-				? () => aoBridge.cloudCp.agentBrowserUrl(cloudAgentBrowser.baseUrl, cloudAgentBrowser.orgId, cloudAgentBrowser.sessionId)
-				: undefined;
+			: undefined;
 		if (!hasNativeBrowser || !agentBrowserUrl || !viewId || viewIdRef.current !== viewId) return;
 		if (sessionEnded) {
 			void window.ao?.browser
@@ -1537,7 +1506,7 @@ export function useBrowserView({
 			cancelled = true;
 			window.clearTimeout(retry);
 		};
-	}, [hasNativeBrowser, origin?.hostId, origin?.sessionId, origin?.proxyBase, cloudAgentBrowser?.baseUrl, cloudAgentBrowser?.orgId, cloudAgentBrowser?.sessionId, sessionEnded, viewId]);
+	}, [hasNativeBrowser, origin?.hostId, origin?.sessionId, origin?.proxyBase, sessionEnded, viewId]);
 
 	const clear = useCallback(() => {
 		if (!hasNativeBrowser) {

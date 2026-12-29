@@ -1,13 +1,11 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ChevronLeft, Search, Users } from "@/components/app-icons";
+import { ChevronLeft, Search } from "@/components/app-icons";
 import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { useAllArtifacts } from "../../hooks/useAllArtifacts";
-import { useCloudCp } from "../../hooks/useCloudCp";
 import { readArtifactAsFile } from "../../lib/artifact-attachment";
 import {
 	artifactDateBucket,
-	artifactMenuSections,
 	contextProjectId,
 	nameMatchRange,
 	pickerArtifacts,
@@ -19,7 +17,6 @@ import {
 	type PickerArtifact,
 } from "../../lib/artifact-picker";
 import type { ArtifactRow } from "../../lib/artifacts";
-import { aoBridge } from "../../lib/bridge";
 import { formatTimeCompact } from "../../lib/format-time";
 import { readOpenedArtifacts } from "../../lib/opened-artifacts";
 import { isMacPlatform } from "../../lib/platform";
@@ -35,21 +32,13 @@ import type { AddArtifacts, ArtifactFileReader } from "./ComposerArtifactEntry";
 import type { ComposerArtifactCandidate } from "./composerMenuTree";
 
 const MENU_RECENT = 6;
-const MENU_SHARED = 3;
 const MENU_RESULTS = 8;
 
 /** The artifact reader for this window: daemons directly, Cloud and shared links through the main process. */
 function useArtifactFileReader(): ArtifactFileReader {
-	const { client, ready, baseUrl } = useCloudCp();
 	return useCallback((row: ArtifactRow) => readArtifactAsFile(row, {
 		fetch: (url, init) => fetch(url, init),
-		fetchCloudFile: (url) => aoBridge.cloudArtifact.fetch(url),
-		fetchSharedFile: (linkId) => aoBridge.cloudArtifact.fetchShared(linkId),
-		cloudBaseUrl: ready ? baseUrl : "",
-		...(ready ? {
-			createSessionArtifactAccess: (orgId: string, sessionId: string, options?: { signal?: AbortSignal }) => client.createSessionArtifactAccess(orgId, sessionId, options),
-		} : {}),
-	}), [client, ready, baseUrl]);
+	}), []);
 }
 
 /**
@@ -80,16 +69,11 @@ function MatchedName({ name, query }: { name: string; query: string }) {
 	);
 }
 
-function SharedMark({ className }: { className?: string }) {
-	return <Users aria-hidden="true" className={cn("size-icon-xs shrink-0 text-muted-foreground", className)} />;
-}
-
 /** Where a picked artifact is from: its session and project, kept, or shared with this person. */
 function useArtifactSource() {
 	const { t } = useTranslation();
 	return useCallback((item: PickerArtifact, sessionId: string | undefined): string => {
 		const { row } = item;
-		if (row.shared) return item.groupName ? `${t("artifacts.owner.shared")} · ${item.groupName}` : t("artifacts.owner.shared");
 		if (row.kept) return `${t(row.kept === "session-deleted" ? "artifacts.deletedSession" : "artifacts.removedProject")} · ${item.groupName}`;
 		if (sessionId && row.sessionId === sessionId) return `${t("artifactPicker.thisSession")} · ${item.groupName}`;
 		return row.sessionTitle ? `${row.sessionTitle} · ${item.groupName}` : item.groupName;
@@ -143,7 +127,7 @@ function ArtifactMenuList({ sessionId, projectId, onAdd, onBrowse, onClose, onBa
 		return () => cancelAnimationFrame(frame);
 	}, []);
 	const results = useMemo(() => query.trim() ? searchArtifacts(ranked, query).slice(0, MENU_RESULTS) : undefined, [ranked, query]);
-	const sections = useMemo(() => artifactMenuSections(ranked, { recent: MENU_RECENT, shared: MENU_SHARED }), [ranked]);
+	const recent = ranked.slice(0, MENU_RECENT);
 	const pick = (item: PickerArtifact) => onAdd([item.row], read);
 	const row = (item: PickerArtifact) => <ArtifactMenuRow key={item.key} item={item} query={query} onPick={pick} />;
 	const onSearchKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -163,7 +147,7 @@ function ArtifactMenuList({ sessionId, projectId, onAdd, onBrowse, onClose, onBa
 		if (event.key === "Enter") {
 			event.preventDefault();
 			// With a search, only its own first match; no match picks nothing.
-			const first = results ? results[0] : sections.recent[0];
+			const first = results ? results[0] : recent[0];
 			if (!first) return;
 			pick(first);
 			// Picking from the field closes the menu as a selected row does.
@@ -203,20 +187,14 @@ function ArtifactMenuList({ sessionId, projectId, onAdd, onBrowse, onClose, onBa
 				) : results ? results.map(row) : (
 					<>
 						<OptionMenuLabel>{t("artifactPicker.recent")}</OptionMenuLabel>
-						{sections.recent.map(row)}
-						{sections.shared.length > 0 ? (
-							<>
-								<OptionMenuLabel>{t("artifacts.ownerFilter.shared")}</OptionMenuLabel>
-								{sections.shared.map(row)}
-							</>
-						) : null}
+						{recent.map(row)}
 					</>
 				)}
 				{/* Rows already in stay; the sources still loading add theirs below. */}
 				{more && !empty ? <OptionMenuItem disabled>{t("common.loading")}</OptionMenuItem> : null}
 			</div>
 			<div className="-mx-(--space-1) -mb-(--space-1) shrink-0 border-t border-border px-(--space-1) py-1">
-				<OptionMenuItem onSelect={onBrowse} data-telemetry-id="composer.artifacts.browse">
+				<OptionMenuItem onSelect={onBrowse}>
 					<span className="min-w-0 flex-1 truncate">{t("artifactPicker.browseAll")}</span>
 				</OptionMenuItem>
 			</div>
@@ -230,13 +208,12 @@ const ArtifactMenuRow = memo(function ArtifactMenuRow({ item, query, onPick }: {
 		<OptionMenuItem onSelect={() => onPick(item)} title={item.row.path} className="gap-2">
 			<Icon aria-hidden="true" className="size-icon-sm shrink-0 text-muted-foreground" />
 			<span className="min-w-0 flex-1 truncate text-foreground"><MatchedName name={item.row.name} query={query} /></span>
-			{item.shared ? <SharedMark /> : null}
 			<span className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatTimeCompact(new Date(pickerTime(item)).toISOString())}</span>
 		</OptionMenuItem>
 	);
 });
 
-type BrowseFilter = "all" | "session" | "project" | "shared";
+type BrowseFilter = "all" | "session" | "project";
 type BrowseEntry = { kind: "heading"; bucket: ArtifactDateBucket } | { kind: "row"; item: PickerArtifact };
 
 const BUCKET_LABEL: Record<ArtifactDateBucket, "artifactPicker.today" | "artifactPicker.thisWeek" | "artifactPicker.earlier"> = {
@@ -288,7 +265,7 @@ function ArtifactBrowseBody({ sessionId, knownProjectId, room, onAdd, onClose }:
 		const scoped = ranked.filter((item) => filter === "all"
 			|| (filter === "session" && Boolean(sessionId) && item.row.sessionId === sessionId)
 			|| (filter === "project" && Boolean(projectId) && item.row.projectId === projectId)
-			|| (filter === "shared" && item.shared));
+		);
 		return searchArtifacts(scoped, query);
 	}, [ranked, filter, sessionId, projectId, query]);
 	const searching = query.trim() !== "";
@@ -358,7 +335,6 @@ function ArtifactBrowseBody({ sessionId, knownProjectId, room, onAdd, onClose }:
 		{ id: "all", label: t("artifacts.locationAll"), shown: true },
 		{ id: "session", label: t("artifactPicker.thisSession"), shown: Boolean(sessionId) },
 		{ id: "project", label: t("artifactPicker.thisProject"), shown: Boolean(projectId) },
-		{ id: "shared", label: t("artifacts.ownerFilter.shared"), shown: ranked.some((item) => item.shared) },
 	];
 	const tooMany = selected.size > room;
 	const status = tooMany
@@ -476,7 +452,6 @@ const BrowseRow = memo(function BrowseRow({ id, item, query, active, checked, so
 			<span className="flex min-w-0 flex-1 flex-col">
 				<span className="truncate text-sm text-foreground"><MatchedName name={item.row.name} query={query} /></span>
 				<span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-					{item.shared ? <SharedMark /> : null}
 					<span className="truncate">{source}</span>
 				</span>
 			</span>
@@ -494,7 +469,6 @@ const BrowseRow = memo(function BrowseRow({ id, item, query, active, checked, so
  * up the reader.
  */
 export function ComposerArtifactDrop({ rows, onAdd }: { rows: readonly ArtifactRow[]; onAdd: AddArtifacts }) {
-	const { loading } = useCloudCp();
 	const read = useArtifactFileReader();
 	const onAddRef = useRef(onAdd);
 	onAddRef.current = onAdd;
@@ -503,11 +477,11 @@ export function ComposerArtifactDrop({ rows, onAdd }: { rows: readonly ArtifactR
 	useEffect(() => {
 		// Only a Cloud artifact is read through the Cloud session; any other goes at once,
 		// even while that session is still being looked up.
-		const waiting = rows.filter((row) => !handed.current.has(row) && !(loading && row.cloud));
+		const waiting = rows.filter((row) => !handed.current.has(row));
 		if (waiting.length === 0) return;
 		for (const row of waiting) handed.current.add(row);
 		onAddRef.current(waiting, read);
-	}, [loading, rows, read]);
+	}, [rows, read]);
 	return null;
 }
 

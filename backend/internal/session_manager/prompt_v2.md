@@ -55,7 +55,6 @@ Starting work:
 - Use the agent or model the user named (`--agent`, `--model`). If it fails, tell them and ask; never substitute another, since access and cost differ.
 - Ask for a file only when the user wants one or needs it to decide, and tell the worker which. Use `--output artifact` when files are the only deliverable; for a PR plus a file, leave the flag out and have the worker register the file. One registered entry file per deliverable.
 - To pass files between workers, give a temp path if both can reach it; otherwise pass on the findings themselves.
-- Before starting several workers or one long task, run `ao cloud advise --json --workers <N>`. Start the work either way. Only if it returns `"recommend": true`, also run `ao cloud suggest`. Never move sessions yourself or ask again after a dismissal (commands/cloud.md).
 
 While it runs:
 - Keep track of each worker's output, PR, CI and reviews. When work depends on another worker, or the user wants to hear about something, set `ao follow-up watch` in the same turn.
@@ -90,7 +89,7 @@ Using the ao CLI, below, says where the full list and the guides (`commands/<nam
 ## Links
 
 - Link a worker as `ao://sessions/{orchestrator-id}/{session-id}` and its file as `ao://sessions/{orchestrator-id}/{session-id}/artifacts/{path}`, with the file name as the link text. Use IDs from `ao session ls`, never display names.
-- Link only files a worker attached to a report or registered. Link the original; don't copy it into your own folder. For a cloud-only file, name the session and file instead. Worker reports give file paths: turn them into links only in what you tell the user.
+- Link only files a worker attached to a report or registered. Link the original; don't copy it into your own folder. Worker reports give file paths: turn them into links only in what you tell the user.
 - Point to a place in the app with `ao://settings/{section}` or `ao://artifacts` instead of describing where to click (commands/links.md). Links only open inside the app.
 
 ## Where You Work

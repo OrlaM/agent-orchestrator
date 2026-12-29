@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { AoError } from "../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../packages/shared/ao-error";
 import type { components } from "../../api/schema";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -18,7 +18,7 @@ type Project = components["schemas"]["Project"];
 export function useMoveTargets(session: { hostId?: string; workspaceId: string } | undefined, { cachedOnly = false } = {}) {
 	const { t } = useTranslation();
 	const options = { enabled: Boolean(session) && !cachedOnly, subscribed: Boolean(session) };
-	const localQuery = useWorkspaceQuery({ ...options, includeCloud: false });
+	const localQuery = useWorkspaceQuery({ ...options });
 	const remoteQuery = useRemoteWorkspaces(options);
 	const local = localQuery.data ?? [];
 	const remote = (remoteQuery.data ?? []).filter((workspace) => workspace.hostId && !remoteQuery.failedHostIds.includes(workspace.hostId));

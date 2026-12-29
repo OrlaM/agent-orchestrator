@@ -49,8 +49,6 @@ import {
 	ChevronDown,
 	ChevronRight,
 	ChevronUp,
-	CircleMinus,
-	Cookie,
 	Copy,
 	Download,
 	Eye,
@@ -106,8 +104,6 @@ import { useBrowserDownloads } from "../hooks/useBrowserDownloads";
 import { BrowserDownloadsList } from "./BrowserDownloadsList";
 import { isWebLink, openLinkInSystemBrowser } from "../lib/external-link-policy";
 import { aoBridge } from "../lib/bridge";
-import { bridgeErrorMessage, CloudSigninsDialog } from "./CloudSigninsDialog";
-import { uiUsage } from "../lib/ui-usage-telemetry";
 import { hostLoopbackUrl, isHostLocalWebLink } from "../lib/loopback";
 import { EASE_OUT, MOTION_S } from "@/lib/motion";
 
@@ -519,7 +515,6 @@ export const BrowserPanelView = memo(function BrowserPanelView({
 	const [devicePreset, setDevicePreset] = useState<string | null>(null);
 	// Counts a person picking a different device frame, not re-picking the same one.
 	const chooseDevicePreset = (preset: string | null) => {
-		if (preset !== devicePreset) uiUsage.browserUsed("device_preset_change");
 		setDevicePreset(preset);
 	};
 	const [customDeviceWidth, setCustomDeviceWidth] = useState("390");
@@ -758,22 +753,6 @@ export const BrowserPanelView = memo(function BrowserPanelView({
 	const canUseDevTools = hasNativeBrowser && Boolean(viewId) && Boolean(navState.url || devtoolsState.open);
 	const canTakeScreenshot = hasNativeBrowser && Boolean(viewId) && Boolean(navState.url);
 	const showGlobalToast = useUiStore((state) => state.showGlobalToast);
-	const signinsTarget = session?.cloud && !session.cloud.shared && session.workspaceId
-		? { orgId: session.cloud.orgId, projectId: session.workspaceId }
-		: null;
-	const [signinsOpen, setSigninsOpen] = useState(false);
-	useEffect(() => setSigninsOpen(false), [signinsTarget?.orgId, signinsTarget?.projectId]);
-	const clearSignins = useCallback(async () => {
-		if (!signinsTarget) return;
-		const project = session?.workspaceName;
-		try {
-			const cleared = await aoBridge.cloud.clearBrowserSignins(signinsTarget);
-			const done = t("browser.signins.cleared", { project });
-			showGlobalToast(cleared.failed > 0 ? `${done} ${t("browser.signins.notReloaded", { count: cleared.failed })}` : done, undefined, "top-center");
-		} catch (reason) {
-			showGlobalToast(bridgeErrorMessage(reason), undefined, "top-center");
-		}
-	}, [session?.workspaceName, showGlobalToast, signinsTarget?.orgId, signinsTarget?.projectId, t]);
 	const browserDownloads = useBrowserDownloads();
 	const [downloadsOpen, setDownloadsOpen] = useState(false);
 	const knownDownloadIds = useRef<Set<string> | null>(null);
@@ -929,7 +908,6 @@ export const BrowserPanelView = memo(function BrowserPanelView({
 		setUrlInput(url);
 		setHistorySuggestions([]);
 		setActiveHistorySuggestion(-1);
-		uiUsage.browserUsed("addressbar_navigation");
 		void navigateFromAddress(url);
 	};
 
@@ -1030,7 +1008,6 @@ export const BrowserPanelView = memo(function BrowserPanelView({
 	// A blank new tab has nowhere to go on its own, so send focus straight to
 	// the URL bar afterward instead of leaving the user to click into it.
 	const handleOpenTab = useCallback(async () => {
-		uiUsage.browserUsed("tab_new");
 		await openTab();
 		urlInputRef.current?.focus();
 		urlInputRef.current?.select();
@@ -1774,18 +1751,6 @@ export const BrowserPanelView = memo(function BrowserPanelView({
 									<Download aria-hidden="true" className="size-icon-md shrink-0" />
 									<span className="flex-1">{t("browser.downloads.title")}</span>
 								</DropdownMenuItem>
-								{signinsTarget ? (
-									<>
-										<DropdownMenuItem className="gap-2" onSelect={() => setSigninsOpen(true)}>
-											<Cookie aria-hidden="true" />
-											<span className="flex-1">{t("browser.signins.menuSend")}</span>
-										</DropdownMenuItem>
-										<DropdownMenuItem className="gap-2" onSelect={() => void clearSignins()}>
-											<CircleMinus aria-hidden="true" />
-											<span className="flex-1">{t("browser.signins.menuClear")}</span>
-										</DropdownMenuItem>
-									</>
-								) : null}
 								{closedTabs.length > 0 ? (
 									<DropdownMenuItem className="gap-2" onSelect={() => void reopenClosedTab()}>
 										<RotateCcw aria-hidden="true" className="size-icon-md shrink-0" />
@@ -1796,18 +1761,6 @@ export const BrowserPanelView = memo(function BrowserPanelView({
 						)}
 					</DropdownMenuContent>
 				</DropdownMenu>
-				{signinsTarget ? (
-					<CloudSigninsDialog
-						onOpenChange={setSigninsOpen}
-						onSent={(sites, failed) => {
-							const done = t("browser.signins.sent", { count: sites, project: session?.workspaceName });
-							showGlobalToast(failed > 0 ? `${done} ${t("browser.signins.notReloaded", { count: failed })}` : done, undefined, "top-center");
-						}}
-						open={signinsOpen}
-						orgId={signinsTarget.orgId}
-						projectId={signinsTarget.projectId}
-					/>
-				) : null}
 		</>
 	);
 	const unifiedBrowserToolbar = (

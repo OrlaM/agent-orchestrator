@@ -1,5 +1,5 @@
 import { encodeButton as encodeButtonFrame, encodeTouch as encodeTouchFrame, type DeviceButton, type DevicePlatform, type TouchPhase } from "../../shared/devices/device-input";
-import { AoError } from "../../shared/telemetry/ao-error";
+import { AoError } from "../../shared/ao-error";
 import { authHeaders, httpBase, type ServerConfig } from "./config";
 import { request } from "./request";
 

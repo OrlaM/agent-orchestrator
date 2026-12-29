@@ -1,6 +1,7 @@
+import { hashKey } from "@tanstack/react-query";
+import { useCallback, useSyncExternalStore } from "react";
 import { useEffect, useMemo, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCachedQueryData } from "../hooks/useCloudScriptRuns";
 import { markRemoteNotificationsRead, remoteNotificationsQueryKey } from "../hooks/useRemoteNotifications";
 import { useWindowAttention } from "../hooks/useWindowAttention";
 import { useMainViewVisible } from "../lib/main-view-visibility";
@@ -49,4 +50,14 @@ export function SessionNotificationReader({ sessionId, hostId, conversationShown
 		});
 	}, [attentive, conversationShown, hostId, mainViewVisible, queryClient, settingsOpen, unreadKey]);
 	return null;
+}
+
+function useCachedQueryData<T>(queryKey: readonly unknown[], enabled: boolean): T | undefined {
+	const queryClient = useQueryClient();
+	const hash = hashKey(queryKey);
+	const subscribe = useCallback((notify: () => void) => queryClient.getQueryCache().subscribe((event) => {
+		if (event.query.queryHash === hash) notify();
+	}), [hash, queryClient]);
+	const read = useCallback(() => (enabled ? queryClient.getQueryData<T>(queryKey) : undefined), [enabled, hash, queryClient]); // eslint-disable-line react-hooks/exhaustive-deps
+	return useSyncExternalStore(subscribe, read, read);
 }

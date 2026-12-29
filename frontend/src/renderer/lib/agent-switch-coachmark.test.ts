@@ -1,11 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const telemetry = vi.hoisted(() => ({ shown: vi.fn(), clicked: vi.fn(), dismissed: vi.fn() }));
-vi.mock("./nudges/telemetry", () => ({
-	reportNudgeShown: telemetry.shown,
-	reportNudgeClicked: telemetry.clicked,
-	reportNudgeDismissed: telemetry.dismissed,
-}));
 
 import {
 	ACTIVE_TICK_MS,
@@ -58,11 +52,9 @@ describe("agent switch coachmark eligibility", () => {
 		withActiveTime(COACHMARK_ACTIVE_MS);
 		markCoachmarkShown("a", "s1");
 		markCoachmarkShown("a", "s1");
-		expect(telemetry.shown).toHaveBeenCalledTimes(1);
 		expect(coachmarkMayShow(store(), "a")).toBe(true);
 		expect(coachmarkMayShow(store(), "b")).toBe(false);
 		markCoachmarkShown("b", "s2");
-		expect(telemetry.shown).toHaveBeenCalledTimes(1);
 		relaunch();
 		expect(coachmarkMayShow(store(), "a")).toBe(false);
 	});
@@ -81,43 +73,27 @@ describe("agent switch coachmark dismissal", () => {
 		expect(coachmarkMayShow(store(), "a")).toBe(false);
 		relaunch();
 		expect(store().done).toBe("dismissed");
-		expect(telemetry.dismissed).toHaveBeenCalledWith({ kind: "agent_switch", key: "agent_switch" }, "chat", "close");
-		expect(telemetry.clicked).not.toHaveBeenCalled();
 	});
 
 	it("opening the selector ends it and counts as its action", () => {
 		dismissCoachmark("open_selector");
 		dismissCoachmark("close");
 		expect(coachmarkMayShow(store(), "a")).toBe(false);
-		expect(telemetry.dismissed).toHaveBeenCalledTimes(1);
-		expect(telemetry.clicked).toHaveBeenCalledWith(expect.anything(), "chat", "open_selector");
 	});
 
 	it("switching ends it and reports the switch once, only for a session it was seen in", () => {
 		markAgentSwitched("other");
-		expect(telemetry.clicked).not.toHaveBeenCalled();
-		expect(telemetry.dismissed).toHaveBeenCalledWith(expect.anything(), "chat", "switched");
 		markAgentSwitched("s1");
 		markAgentSwitched("s1");
-		expect(telemetry.clicked).toHaveBeenCalledTimes(1);
-		expect(telemetry.clicked).toHaveBeenCalledWith(expect.anything(), "chat", "switch_agent");
 		expect(coachmarkMayShow(store(), "a")).toBe(false);
 	});
 
 	it("Show me and the time limit end it for good; Show me counts as its action", () => {
 		dismissCoachmark("show_me");
-		expect(telemetry.dismissed).toHaveBeenCalledWith(expect.anything(), "chat", "show_me");
-		expect(telemetry.clicked).toHaveBeenCalledWith(expect.anything(), "chat", "show_me");
 		relaunch();
 		expect(coachmarkMayShow(store(), "a")).toBe(false);
 	});
 
-	it("a switch after opening the selector is still its conversion", () => {
-		dismissCoachmark("open_selector");
-		markAgentSwitched("s1");
-		expect(telemetry.clicked).toHaveBeenCalledWith(expect.anything(), "chat", "switch_agent");
-		expect(telemetry.dismissed).toHaveBeenCalledTimes(1);
-	});
 });
 
 describe("active time", () => {

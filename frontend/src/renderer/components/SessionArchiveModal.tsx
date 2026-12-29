@@ -241,7 +241,7 @@ export function SessionArchiveModal({
 	const showProject = useMemo(() => new Set(sessions.map((session) => session.workspaceId)).size > 1, [sessions]);
 	const canDelete = (session: WorkspaceSession) =>
 		// The control plane owns a cloud session's record; this daemon cannot delete it.
-		!session.cloud && restoringSessionId !== session.id;
+		restoringSessionId !== session.id;
 	const activeDeletable = activeSession !== undefined && restoreAvailable && canDelete(activeSession);
 
 	// One page per render: a burst of scroll events must not mount several.
@@ -292,7 +292,7 @@ export function SessionArchiveModal({
 
 	const restore = async (session: WorkspaceSession) => {
 		// A session that moved to Orchestrator Cloud continues there.
-		if (!restoreAvailable || session.movedTo || session.cloud?.movedAway) return;
+		if (!restoreAvailable || session.movedTo) return;
 		const scope = resetKeyRef.current;
 		const generation = restoreGenerationRef.current;
 		const stillHere = () => generation === restoreGenerationRef.current && resetKeyRef.current === scope;
@@ -493,7 +493,6 @@ export function SessionArchiveModal({
 	return (
 		<>
 			<CommandDialog
-				telemetrySurface="archive_modal"
 				plain
 				open={open}
 				onOpenChange={onOpenChange}

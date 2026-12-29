@@ -13,7 +13,7 @@ import { Popover, PopoverAnchor, PopoverArrow, PopoverContent } from "../ui/popo
 import { AgentSwitchDemo } from "./AgentSwitchDemo";
 
 /** The composer's agent/model selector (AgentModelPicker's trigger). */
-const PICKER_SELECTOR = '[data-telemetry-id="composer.model_picker"]';
+const PICKER_SELECTOR = '[data-model-picker="true"]';
 /** Another dialog, popover, menu or the first-run onboarding is up: the coachmark waits. */
 const BLOCKING_SELECTOR = [
 	'[role="dialog"][data-state="open"]:not([data-agent-switch-coachmark])',

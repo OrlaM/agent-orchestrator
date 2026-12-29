@@ -25,7 +25,7 @@ export function readsChatHistory(queryClient: QueryClient, sessionId: string): b
 export function readsSessionChatHistory(session: WorkspaceSession | undefined): boolean {
 	if (!hasTrustedApiBaseUrl()) return false;
 	// An imported chat has no conversation to read until it resumes on open.
-	return session?.mode === "chat" && !session.cloud && !session.needsResume;
+	return (session?.mode === "chat") && !session.needsResume;
 }
 
 /**

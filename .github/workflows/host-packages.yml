@@ -48,12 +48,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            target: darwin-arm64
-            file: "Mach-O 64-bit executable arm64"
-          - os: macos-15-intel
-            target: darwin-x64
-            file: "Mach-O 64-bit executable x86_64"
+          # macOS targets are disabled: this fork gets no macOS runners. Uncomment to re-enable.
+          # - os: macos-latest
+          #   target: darwin-arm64
+          #   file: "Mach-O 64-bit executable arm64"
+          # - os: macos-15-intel
+          #   target: darwin-x64
+          #   file: "Mach-O 64-bit executable x86_64"
           # Native, not cross-built: tmux compiles from source and Node is
           # per-arch. 22.04 is the desktop build's glibc baseline.
           - os: ubuntu-22.04
@@ -61,10 +62,6 @@ jobs:
             file: "x86-64"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
-    env:
-      # build-daemon.mjs bakes it in, so `ao remote-host link` signs in with the
-      # desktop's WorkOS client.
-      VITE_WORKOS_CLIENT_ID: ${{ vars.VITE_WORKOS_CLIENT_ID }}
     defaults:
       run:
         working-directory: frontend
@@ -95,13 +92,6 @@ jobs:
             .cache/bundled-tmux/*/complete.json
             .cache/bundled-tmux/*/licenses
           key: bundled-tmux-v1-${{ matrix.os }}-${{ matrix.target }}-${{ hashFiles('frontend/scripts/build-tmux.mjs', 'frontend/scripts/tmux-version.mjs') }}
-      - name: Verify WorkOS build configuration
-        if: inputs.version != ''
-        run: |
-          if [ -z "$VITE_WORKOS_CLIENT_ID" ]; then
-            echo "::error::Repository variable VITE_WORKOS_CLIENT_ID is required for release artifacts." >&2
-            exit 1
-          fi
       - name: Stamp version
         if: inputs.version != ''
         env:

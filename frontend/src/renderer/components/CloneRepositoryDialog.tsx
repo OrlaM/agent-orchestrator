@@ -1,5 +1,4 @@
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
-import { useTelemetrySurface } from "../lib/ui-usage-telemetry";
 import { ChevronLeft, Folder, Link2, LoaderCircle } from "@/components/app-icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
@@ -291,10 +290,9 @@ export default function CloneRepositoryDialog({
 		});
 	};
 
-	useTelemetrySurface("onboarding", open && firstRun);
 	return (
 		<Dialog open={open} onOpenChange={(next) => !next && !disabled && !firstRun && onClose()}>
-			<DialogContent showCloseButton={false} overlay={backdrop ? undefined : false} data-telemetry-surface={firstRun ? "onboarding" : undefined} onEscapeKeyDown={firstRun ? (event) => event.preventDefault() : undefined} onInteractOutside={firstRun ? (event) => event.preventDefault() : undefined} className={`flex max-h-[min(640px,calc(100svh-24px))] w-[min(560px,calc(100vw-24px))] flex-col overflow-hidden p-0 gap-0 max-w-none ${shake || externalShake ? "modal-shake" : ""}`}>
+			<DialogContent showCloseButton={false} overlay={backdrop ? undefined : false} onEscapeKeyDown={firstRun ? (event) => event.preventDefault() : undefined} onInteractOutside={firstRun ? (event) => event.preventDefault() : undefined} className={`flex max-h-[min(640px,calc(100svh-24px))] w-[min(560px,calc(100vw-24px))] flex-col overflow-hidden p-0 gap-0 max-w-none ${shake || externalShake ? "modal-shake" : ""}`}>
 				{(() => {
 					const render = (gh: GitHubState) => {
 					const showRepoPicker = firstRun && gh.hasGitHub;

@@ -24,35 +24,14 @@ import { installFakeAgent, installFakeBridge } from "./support/fake-bridge";
 
 // #2483 INS-001.
 test("renderer: packaged bundle launches and paints @T0 @INS", async ({ page }) => {
-	// The real "deb/zip installs cleanly on the reference image" check is a pod
-	// packaging step with no renderer surface. The renderer-observable proof that
-	// the install produced a runnable app is that the bundle loads, the shell
-	// paints, and the app carries a real version string (bundle integrity). The
-	// on-image install itself stays in the pod INS script.
 	await installFakeBridge(page, { version: "9.9.9-test" });
 	await page.goto("/");
 	// Home is the New session page, and stays Home (not /new). Recents need data, so they are not required.
-	await expect(page.locator('[data-telemetry-surface="new_chat"]')).toBeVisible();
+	await expect(page.getByTestId("new-chat")).toBeVisible();
 	await expect(page).not.toHaveURL(/\/new\b/);
 	await page.goto("/#/settings");
 	await expect(page.getByTestId("settings-page")).toBeVisible();
-	await page.getByRole("button", { name: "Updates" }).click();
-	await expect(page.getByTestId("app-version")).toContainText(/v\d+\.\d+\.\d+/);
-});
-
-// #2483 INS-007.
-test("renderer: update settings surface renders (feed/checksum checks are pod) @T0 @INS", async ({ page }) => {
-	// INS-007 (updater feed ymls reference real uploaded assets with matching
-	// checksums) is a release-artifact check with no renderer surface — it belongs
-	// to the pod/CI updater leg. The renderer slice we can lock is that the update
-	// settings surface (channel + version) renders, i.e. the app is wired to a
-	// feed at all. Checksum + asset-existence verification stays in the pod.
-	await installFakeBridge(page, { version: "9.9.9-test" });
-	await page.goto("/#/settings");
-	await expect(page.getByTestId("settings-page")).toBeVisible();
-	await page.getByRole("button", { name: "Updates" }).click();
-	await expect(page.locator('[data-testid="settings-section"][data-section="updates"]')).toBeVisible();
-	await expect(page.getByTestId("app-version")).toContainText("v9.9.9-test");
+	await expect(page.getByRole("button", { name: "Updates" })).toHaveCount(0);
 });
 
 // #2483 INS-002.
@@ -64,7 +43,7 @@ test("renderer: first-run home renders with the app launched @T0 @INS", async ({
 	// for the real empty-dir pod run.
 	await page.goto("/");
 	// Home is the New session page, and stays Home (not /new). Recents need data, so they are not required.
-	await expect(page.locator('[data-telemetry-surface="new_chat"]')).toBeVisible();
+	await expect(page.getByTestId("new-chat")).toBeVisible();
 	await expect(page).not.toHaveURL(/\/new\b/);
 	await expect(page.getByTestId("daemon-status")).toBeAttached();
 	await expect(page.getByText("Projects", { exact: true })).toBeVisible();
@@ -79,15 +58,6 @@ test("renderer: reflects a ready daemon (data dir + config initialized) @T0 @INS
 	await installFakeBridge(page, { daemonState: "ready", daemonPort: 8080 });
 	await page.goto("/");
 	await expect(page.getByTestId("daemon-status")).toHaveAttribute("data-state", "ready");
-});
-
-// #2483 INS-004.
-test("renderer: app version string renders as expected @T0 @INS", async ({ page }) => {
-	await installFakeBridge(page, { version: "9.9.9-test" });
-	await page.goto("/#/settings");
-	await expect(page.getByTestId("settings-page")).toBeVisible();
-	await page.getByRole("button", { name: "Updates" }).click();
-	await expect(page.getByTestId("app-version")).toContainText("v9.9.9-test");
 });
 
 // ── DMN: daemon lifecycle / health ──────────────────────────────────────────
@@ -181,7 +151,7 @@ test("renderer: route nav home to board to session detail and back @T0 @BRD", as
 	// home
 	await page.goto("/");
 	// Home is the New session page, and stays Home (not /new). Recents need data, so they are not required.
-	await expect(page.locator('[data-telemetry-surface="new_chat"]')).toBeVisible();
+	await expect(page.getByTestId("new-chat")).toBeVisible();
 	await expect(page).not.toHaveURL(/\/new\b/);
 
 	// → project board
@@ -204,12 +174,8 @@ test("renderer: route nav home to board to session detail and back @T0 @BRD", as
 
 // #2483 SET-001.
 test("renderer: global settings page renders all sections @T0 @SET", async ({ page }) => {
-	// The settings revamp (#2797) reduced the page to General + Updates + Help;
-	// Help renders the report action and support links inline.
 	await page.goto("/#/settings");
 	await expect(page.getByTestId("settings-page")).toBeVisible();
-	await page.getByRole("button", { name: "Updates" }).click();
-	await expect(page.locator('[data-testid="settings-section"][data-section="updates"]')).toBeVisible();
 	await page.getByRole("button", { name: "Help" }).click();
 	await expect(page.getByRole("button", { name: "Report a problem" })).toBeVisible();
 });

@@ -34,11 +34,11 @@ export function PRWorkerRow({ worker, hostId, restorable, restoring, disabled, o
 	const t = useTheme();
 	const styles = useThemedStyles(makeStyles);
 	const feedback = usePressFeedback("row");
-	const { hostStates, allProjects, cloud } = useApp();
+	const { hostStates, allProjects } = useApp();
 	const [restoreWidth, setRestoreWidth] = useState<number>();
 	const projectName = allProjects.find((project) => project.hostId === hostId && project.id === worker.projectId)?.name;
 	// Named only where there is another to tell it from, as on the board.
-	const hosts = [...hostStates, ...(cloud ? [cloud] : [])];
+	const hosts = [...hostStates];
 	const host = hosts.length > 1 ? hosts.find((candidate) => candidate.hostId === hostId) : undefined;
 	const machine = host && { name: host.name, appearance: machineAppearance({ id: host.hostId, name: host.name, appearance: host.appearance }) };
 	// A worker whose spawn failed before it had a workspace cannot be restored: it only opens.

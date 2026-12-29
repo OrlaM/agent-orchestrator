@@ -7,7 +7,6 @@ import { filterCommands, type CommandItem } from "./command-palette";
 import { APP_LOCALES, type AppLocale } from "../i18n/locales";
 import { useLocaleStore } from "../stores/locale-store";
 import { useSoundNotificationsStore } from "../stores/sound-notifications-store";
-import { captureRendererEvent } from "./telemetry";
 import { useUiStore, type ChatFollowUpMode, type ChatSendKeyMode } from "../stores/ui-store";
 import type { ThemePreference, ThemeStyle } from "./theme";
 import { THEMES } from "./theme-palettes";
@@ -123,8 +122,6 @@ const SETTINGS_ENTRIES: SettingsEntry[] = [
 	{ id: "copy-on-select", section: "general", label: "settings.terminalCopyOnSelect", keywords: ["terminal copy", "selection", "clipboard"] },
 	{ id: "terminal-clicks", section: "general", label: "settings.terminalClicks", keywords: ["terminal mouse", "mouse reporting", "select text", "option drag"] },
 	{ id: "privacy", section: "general", label: "settings.privacy", keywords: ["data", "tracking"] },
-	{ id: "analytics", section: "general", label: "settings.analytics.label", keywords: ["telemetry", "tracking", "opt out", "posthog"] },
-	{ id: "error-events", section: "general", label: "settings.telemetryEvents.label", keywords: ["crash reports", "sentry", "telemetry"] },
 	{ id: "developer-mode", section: "general", label: "settings.developerMode", keywords: ["advanced", "debug", "experimental"] },
 	{ id: "cli-link", section: "general", label: "settings.cliLink.label", keywords: ["cli", "terminal command", "install"], when: "notWindows" },
 	{ id: "split-panes", section: "general", label: "settings.splitPanes", keywords: ["split", "side by side", "panes", "drag tabs"], when: "developerMode" },
@@ -178,10 +175,6 @@ const TOGGLES = {
 	"render-math": (on: boolean) => useUiStore.getState().setRenderMath(on),
 	"open-orchestrator-on-project-click": (on: boolean) => {
 		useUiStore.getState().setOpenOrchestratorOnProjectClick(on);
-		void captureRendererEvent("ao.projects.click_target_changed", {
-			opens_orchestrator: on,
-			source: "cmdk",
-		});
 	},
 	"navigation-gestures": (on: boolean) => useUiStore.getState().setNavigationGestures(on),
 	"copy-on-select": (on: boolean) => useUiStore.getState().setTerminalCopyOnSelect(on),

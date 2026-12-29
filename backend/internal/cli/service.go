@@ -245,11 +245,6 @@ func buildServiceSpec(goos, home, exe string, env map[string]string, port int, i
 			carried[k] = v
 		}
 	}
-	for k, v := range env {
-		if strings.HasPrefix(k, "AO_TELEMETRY_") && v != "" {
-			carried[k] = v
-		}
-	}
 	switch goos {
 	case "darwin":
 		name := serviceLaunchdLabel + suffix

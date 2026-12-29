@@ -5,7 +5,7 @@ import * as ImagePicker from "expo-image-picker";
 import { useIsFocused } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { switchOffersFast } from "../agentSwitch";
-import { AccessibilityInfo, ActivityIndicator, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance, type ViewInstance } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, View, type TextInputInstance, type ViewInstance } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import Animated, { FadeIn, FadeOut, interpolate, measure, useAnimatedReaction, useAnimatedRef, useAnimatedStyle, useFrameCallback, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
 import { useReanimatedFocusedInput, useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
@@ -152,7 +152,6 @@ function Composer({
 	pullRequestListRequest,
 	onExpandedChange,
 	sessionId,
-	config,
 	machine,
 	changes,
 	device,
@@ -210,7 +209,6 @@ function Composer({
 	queuePlaceholder,
 	fileUploads,
 	attachmentsUnavailable,
-	cloud = false,
 	machineState,
 	onRetryMachine,
 }: {
@@ -357,8 +355,6 @@ function Composer({
 	fileUploads?: { maxBytes: number };
 	/** Nothing can be attached here (an organization whose plan takes no files): attach stays in place, dimmed. */
 	attachmentsUnavailable?: boolean;
-	/** An Orchestrator Cloud chat, which has no Ultracode, as on desktop. */
-	cloud?: boolean;
 	/**
 	 * The chat's machine is not answering (see composerMachineState): the pill
 	 * shimmers while it reconnects, and dims once it is down or the phone is
@@ -678,7 +674,7 @@ function Composer({
 			const { harness: running, switchTo, switchUltracode } = receiving.current;
 			const switching = route === "steer" ? undefined : switchTo;
 			const asksUltracode = switching
-				? switching === ULTRACODE_HARNESS && switchUltracode && !cloud
+				? switching === ULTRACODE_HARNESS && switchUltracode
 				: running === ULTRACODE_HARNESS && ultracodeOn.current();
 			const sentText = asksUltracode ? withUltracode(trimmed) : trimmed;
 			const typed: [] | [string] = sentText === trimmed ? [] : [trimmed];
@@ -740,7 +736,7 @@ function Composer({
 			if (clearedAtSend && draftKey && sendsInFlight.get(draftKey) === text) sendsInFlight.delete(draftKey);
 			setSubmitting(false);
 		}
-	}, [quotes, attachments, steerEligible, sendWaits, onSteer, onSend, onSendStart, onAcknowledgeSend, draftKey, canSubmit, keyboardSend.begin, attachmentKey, dismissAttachmentNotice, cloud]);
+	}, [quotes, attachments, steerEligible, sendWaits, onSteer, onSend, onSendStart, onAcknowledgeSend, draftKey, canSubmit, keyboardSend.begin, attachmentKey, dismissAttachmentNotice]);
 	// The full-screen editor sends long after it opened: it calls the send that
 	// matches the draft as it is then, not as it was when the editor opened.
 	const latestSubmit = useRef(submit);
@@ -881,19 +877,19 @@ function Composer({
 	const heldSettings = useHeldSettings(snapshot, configOptions ?? NO_OPTIONS, onSettings, onConfigOption);
 	const settingsProps = { snapshot: heldSettings.snapshot, models, options: heldSettings.options, disabled: disabled || settingsLocked || stopped || pending || submitting, onSettings: heldSettings.onSettings, onOption: heldSettings.onOption };
 	// Ultracode has no field on the daemon: it is kept per conversation here.
-	const effort = useChatEffort({ ...settingsProps, ultracodeKey: machine ? ultracodeKey(machine, sessionId) : null, cloud });
+	const effort = useChatEffort({ ...settingsProps, ultracodeKey: machine ? ultracodeKey(machine, sessionId) : null });
 	// Claude's Fast, learned for New task: the model this chat runs offers it,
 	// so New task offers the bolt for it; and a task started there with Fast on
 	// has it turned on here, once Claude reports it (see learnedFast).
 	const fastModelLabel = useMemo(() => (effort.fast ? turnSettingsParts(snapshot, models, configOptions ?? NO_OPTIONS).model : ""), [effort.fast, snapshot, models, configOptions]);
 	useEffect(() => {
-		if (machine && !cloud && fastModelLabel) void rememberFastModel(machine, snapshot.harness, fastModelLabel);
-	}, [machine, cloud, fastModelLabel, snapshot.harness]);
-	usePendingFast(machine && !cloud ? fastPendingKey(machine, sessionId) : null, effort.fast, Boolean(configOptions?.length));
+		if (machine && fastModelLabel) void rememberFastModel(machine, snapshot.harness, fastModelLabel);
+	}, [machine, fastModelLabel, snapshot.harness]);
+	usePendingFast(machine ? fastPendingKey(machine, sessionId) : null, effort.fast, Boolean(configOptions?.length));
 	// The agent's settings as it reports them, kept for New task's pickers (chatSettingsTemplate).
 	useEffect(() => {
-		if (machine && !cloud && configOptions?.length) void rememberChatSettings(machine, snapshot.harness, configOptions);
-	}, [machine, cloud, configOptions, snapshot.harness]);
+		if (machine && configOptions?.length) void rememberChatSettings(machine, snapshot.harness, configOptions);
+	}, [machine, configOptions, snapshot.harness]);
 	// Read as the message goes.
 	ultracodeOn.current = effort.sendsUltracode;
 	keepUltracode.current = effort.keepUltracode;
@@ -903,7 +899,6 @@ function Composer({
 	const pendingAgent = otherAgents?.pending;
 	const pendingSwitchPermissions = useMemo(() => {
 		if (!pendingAgent || !otherAgents) return undefined;
-		if (cloud) return null;
 		const pick = otherAgents.onPick;
 		return {
 			harness: pendingAgent.harness,
@@ -912,7 +907,7 @@ function Composer({
 			modes: otherAgents.pendingPermissionModes,
 			onPick: (mode: ApprovalMode) => pick({ ...pendingAgent, approvalMode: mode }),
 		};
-	}, [pendingAgent, otherAgents, cloud]);
+	}, [pendingAgent, otherAgents]);
 	const permissions = useChatPermissions({ ...settingsProps, pendingSwitch: pendingSwitchPermissions });
 	// Busy keeps an open picker up through a save; a lock is no save, and puts them away.
 	const effortSlider = effort.slider;
@@ -935,10 +930,10 @@ function Composer({
 		return { on: Boolean(pendingPick.fastMode), toggle: () => pick({ ...pendingPick, fastMode: !pendingPick.fastMode || undefined }) };
 	}, [pendingPick, otherAgents]);
 	const switchUltracode = useMemo(() => {
-		if (!pendingPick || !otherAgents || pendingPick.harness !== ULTRACODE_HARNESS || cloud) return undefined;
+		if (!pendingPick || !otherAgents || pendingPick.harness !== ULTRACODE_HARNESS) return undefined;
 		const pick = otherAgents.onPick;
 		return { on: Boolean(pendingPick.ultracode), toggle: () => pick({ ...pendingPick, ultracode: !pendingPick.ultracode || undefined }) };
-	}, [pendingPick, otherAgents, cloud]);
+	}, [pendingPick, otherAgents]);
 	const effortFast = pendingPick ? switchFast : effort.fast;
 	const effortUltracode = pendingPick ? switchUltracode : effort.ultracode;
 	// The gauge shows the switches that are on, and opens the slider for them

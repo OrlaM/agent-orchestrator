@@ -8,7 +8,7 @@ import { AgentLogo } from "./AgentLogo";
 import type { ReviewRun } from "./api";
 import { AppSymbol } from "./AppSymbol";
 import { GitHubComment, WorkerSessionsProvider } from "./chat/AutomationMessage";
-import { AoError } from "../../shared/telemetry/ao-error";
+import { AoError } from "../../shared/ao-error";
 import { RECONNECTING_ACTION_COPY, userFacingError } from "./connectionError";
 import { rowDividerWidth } from "./divider";
 import { haptics } from "./haptics";
@@ -61,7 +61,6 @@ export const ReviewCommentsSection = memo(function ReviewCommentsSection({
 	backend,
 	sessionId,
 	sentScope,
-	runs,
 	details,
 	onRetryDetails,
 	onChanged,
@@ -169,7 +168,7 @@ export const ReviewCommentsSection = memo(function ReviewCommentsSection({
 	// Cloud delivers an Orchestrator review it stored through its own queue; everything else is a message to the worker.
 	const deliver = async (comment: ReviewComment) => {
 		const connection = live();
-		const run = connection.cloud && comment.source === "orchestrator" && comment.kind === "summary" ? runs.find((item) => item.id === comment.runId) : undefined;
+		const run = undefined;
 		if (run) await connection.sendRun(sessionId, run);
 		else await connection.sendToWorker(sessionId, reviewCommentWorkerMessage(comment, block, connection.messageMaxBytes));
 	};
@@ -203,18 +202,10 @@ export const ReviewCommentsSection = memo(function ReviewCommentsSection({
 		setSectionError("");
 		try {
 			const connection = live();
-			if (connection.cloud) {
-				// One delivery each, marked as it lands: a failure partway leaves only the rest to send again.
-				for (const comment of batch) {
-					await deliver(comment);
-					markReviewCommentsSent(sentScope, [comment.sentKey]);
-				}
-			} else {
-				// A batch too large for one message leaves its last comments out; they stay unsent.
-				const message = reviewCommentsWorkerMessage(block, batch, connection.messageMaxBytes);
-				await connection.sendToWorker(sessionId, message.text);
-				markReviewCommentsSent(sentScope, message.included.map((comment) => comment.sentKey));
-			}
+			// A batch too large for one message leaves its last comments out; they stay unsent.
+			const message = reviewCommentsWorkerMessage(block, batch, connection.messageMaxBytes);
+			await connection.sendToWorker(sessionId, message.text);
+			markReviewCommentsSent(sentScope, message.included.map((comment) => comment.sentKey));
 			haptics.success();
 		} catch (cause) {
 			setSectionError(userFacingError(cause, "Could not send the open comments to the agent."));

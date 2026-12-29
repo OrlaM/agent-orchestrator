@@ -270,7 +270,6 @@ type Controller struct {
 	prCreated          func(domain.SessionID, []string)
 	// turnsDispatched is Options.TurnsDispatched; set after construction.
 	turnsDispatched        func(domain.SessionID, []string)
-	telemetry              *chatTelemetry
 	onCodexCapacityChanged func(domain.SessionID, string, ports.CodexCapacityObservation)
 	// queuedSwitch asks for the switch the message at the head of the queue waits
 	// for. It returns at once; the switch drains the queue again when it is done.
@@ -2068,7 +2067,7 @@ func (c *Controller) sendLocked(
 func (c *Controller) RetryTurn(ctx context.Context, turnID string) (domain.ConversationTurn, error) {
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
-	return c.retryTurnLocked(ctx, turnID, false, LimitResolvedRetried)
+	return c.retryTurnLocked(ctx, turnID, false)
 }
 
 // sendBlocked is why the provider cannot take a prompt now, such as a rollback
@@ -2113,7 +2112,7 @@ func (c *Controller) finishRecordedRollback(ctx context.Context, err error) bool
 	return true
 }
 
-func (c *Controller) retryTurnLocked(ctx context.Context, turnID string, autoResume bool, resolution string) (domain.ConversationTurn, error) {
+func (c *Controller) retryTurnLocked(ctx context.Context, turnID string, autoResume bool) (domain.ConversationTurn, error) {
 	if c.handoffActive() || c.endpointRefreshActive() {
 		return domain.ConversationTurn{}, ErrControllerHandoff
 	}
@@ -2239,9 +2238,6 @@ func (c *Controller) retryTurnLocked(ctx context.Context, turnID string, autoRes
 		AuthoredByUser:  prompt.AuthoredByUser,
 		ClientMessageID: key,
 	}, now, false, nil, nil)
-	if err == nil {
-		c.reportLimitResolved(source, resolution)
-	}
 	return turn, err
 }
 
@@ -2509,7 +2505,6 @@ func (c *Controller) dispatch(
 	if err != nil {
 		c.cancelSnapshot()
 		waitBaseline()
-		captureChatFault(ctx, err, c.harness, "chat_turn", "send")
 		failFollowers("batch delivery to provider is uncertain: " + err.Error())
 		c.mu.Lock()
 		if c.dispatchingTurnID == turnID {
@@ -4254,7 +4249,6 @@ func (c *Controller) projectUnit(
 	if err != nil && persistent {
 		c.log.Error("persistent chat projection stopped; provider retained for replay",
 			"session", c.sessionID, "kind", event.Kind, "error", err)
-		captureChatFault(ctx, err, c.harness, "chat_projection", "stop")
 		c.mu.Lock()
 		c.preserveProviderOnStop = true
 		c.state = ports.ChatControllerStopped
@@ -4271,7 +4265,6 @@ func (c *Controller) projectUnit(
 		// internally consistent and a later provider replay may retry it.
 		c.log.Error("failed to project chat event",
 			"session", c.sessionID, "kind", event.Kind, "error", err)
-		captureChatFault(ctx, err, c.harness, "chat_projection", "")
 	} else if projected {
 		c.afterProject(ctx, event, primaryTurn)
 	}
@@ -4348,9 +4341,6 @@ func (c *Controller) projectEvent(ctx context.Context, event ports.ChatEvent) (b
 	projected, err := c.archive(ctx, event, func(txCtx context.Context) error { return c.apply(txCtx, event) })
 	if err != nil || !projected {
 		return projected, false, err
-	}
-	if event.Kind == ports.ChatEventTurnCompleted && settledTurnState(event) == domain.TurnStateFailed {
-		c.reportUsageLimited(ctx, event.ProviderTurnID)
 	}
 	return true, c.applyCommittedTurnLifecycle(event), nil
 }
@@ -4959,7 +4949,6 @@ func (c *Controller) apply(ctx context.Context, event ports.ChatEvent) error {
 		message := "provider error"
 		if event.Err != nil {
 			message = event.Err.Error()
-			captureChatFault(ctx, event.Err, c.harness, "chat_provider_error", "")
 		}
 		if errors.Is(event.Err, ports.ErrChatAuthRequired) {
 			if err := c.recordAccount(ctx, ports.ChatAccount{

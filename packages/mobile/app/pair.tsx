@@ -21,11 +21,8 @@ import { clearOnboardingSkipped } from "../lib/onboardingStore";
 import { completeOnboarding } from "../lib/onboardingNavigation";
 import { pairThisDevice, releaseThisDevice } from "../lib/deviceTokenRuntime";
 import { pairedNotice, pairFromCode, type MachineNameChoice, type PairedNotice } from "../lib/pairFlow";
-import { registerForPush } from "../lib/push";
 import { isLegacyPairingCode, parsePairingCode } from "../lib/pairingCode";
 import { findHost, saveHost, setActiveHost, type Host } from "../lib/hosts";
-import { loadAccount } from "../lib/account";
-import { syncAccountHosts, unignoreAccountHost } from "../lib/accountHosts";
 import { probeEndpoint } from "../lib/connectRuntime";
 import { raceEndpoints } from "../lib/race";
 import { createScanGate } from "../lib/scanGate";
@@ -36,8 +33,6 @@ import { useAppSelector } from "../lib/store";
 import { Button, EmptyState, NumberedStep } from "../lib/ui";
 import { Spinner } from "../lib/Spinner";
 import { useTheme, useThemedStyles } from "../lib/ThemeProvider";
-import { MOBILE_EVENTS } from "../lib/telemetry/events";
-import { mobileTelemetry } from "../lib/telemetry/runtime";
 import { iconSize, onCamera, radius, space, type } from "../lib/tokens";
 import { backOr } from "../lib/backNavigation";
 
@@ -300,21 +295,9 @@ export default function PairScreen() {
 		// The rest of the app still runs off ServerConfig, so the winning
 		// endpoint is written there as well as into the host list.
 		await saveConfig(result.config);
-		void loadAccount().then(async (account) => {
-			if (account) {
-				await unignoreAccountHost(account.id, result.host.id);
-				await syncAccountHosts(account);
-			}
-		}).catch(() => {});
-		mobileTelemetry()?.capture(MOBILE_EVENTS.paired, { method: "qr", from_onboarding: fromOnboarding });
-		// The manual connection page reports its own (app/connect.tsx).
-		if (fromOnboarding) mobileTelemetry()?.capture(MOBILE_EVENTS.onboardingCompleted);
+
 		haptics.success();
 		await finish(pairedNotice(result));
-		// A successful scan counts as a deliberate trigger for the one-shot OS
-		// prompt (see `ask` on registerForPushNow in lib/push.ts): a granted device
-		// registers with this machine now instead of waiting on the Settings switch.
-		void registerForPush(result.config, { ask: true }).catch((e) => console.warn("[push] registration failed", e));
 	}
 
 	latestPair.current = (code) => void pair(code, parsePairingCode(code));
@@ -381,7 +364,7 @@ export default function PairScreen() {
 
 			{/* How to get the code, under the scanner that reads it. */}
 			<View style={styles.steps}>
-				<NumberedStep n={1} total={3} title={repairHost ? `Open Orchestrator on ${repairHost.name}` : "Open Orchestrator on your computer or cloud"} compact />
+				<NumberedStep n={1} total={3} title={repairHost ? `Open Orchestrator on ${repairHost.name}` : "Open Orchestrator on your computer"} compact />
 				<NumberedStep n={2} total={3} title="Go to Settings → Connect Mobile" compact />
 				<NumberedStep n={3} total={3} title="Scan the code with this phone" compact />
 			</View>

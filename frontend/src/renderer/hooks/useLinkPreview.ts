@@ -13,6 +13,10 @@ export const LINK_PREVIEW_SETTLE_MS = 3_000;
 // the daemon would serve it without going upstream.
 const LINK_PREVIEW_CACHE_MS = 30 * 60_000;
 
+export function externalPreviewsEnabled() {
+	return import.meta.env.VITE_AO_LINK_PREVIEWS === "on";
+}
+
 export function linkPreviewQueryKey(url: string) {
 	return ["link-preview", url] as const;
 }
@@ -38,6 +42,7 @@ function linkPreviewQueryOptions(url: string) {
 
 /** Loads a preview into the cache a hover reads, and resolves with it. Never rejects. */
 export async function preloadLinkPreview(url: string): Promise<LinkPreview | undefined> {
+	if (!externalPreviewsEnabled()) return undefined;
 	await queryClient.prefetchQuery(linkPreviewQueryOptions(url));
 	return queryClient.getQueryData<LinkPreview>(linkPreviewQueryKey(url));
 }
@@ -74,7 +79,8 @@ function cachedSnapshot(url: string): LinkPreviewSnapshot {
  * while the hovered URL changes, so state from a previous URL must never be
  * returned for the current one.
  */
-export function useLinkPreview(url: string, enabled: boolean) {
+export function useLinkPreview(url: string, requested: boolean) {
+	const enabled = requested && externalPreviewsEnabled();
 	const [snapshot, setSnapshot] = useState<LinkPreviewSnapshot>(() => cachedSnapshot(url));
 
 	useEffect(() => {

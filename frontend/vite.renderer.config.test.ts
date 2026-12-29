@@ -6,9 +6,9 @@ import { LOCAL_FILE_SCHEME } from "./src/shared/local-file";
 import { contentSecurityPolicy, inlineScriptHashes } from "./vite.renderer.config";
 
 describe("packaged renderer CSP", () => {
-	it.each(["build", "serve"] as const)("allows media from the app, loopback preview and control-plane origins in %s", (mode) => {
+	it.each(["build", "serve"] as const)("allows media from the app and loopback preview in %s", (mode) => {
 		expect(contentSecurityPolicy(mode).split("; ").filter((directive) => directive.startsWith("media-src")))
-			.toEqual([`media-src 'self' blob: http://127.0.0.1:* http://*.localhost:* ${LOCAL_FILE_SCHEME}: https://staging-api.aoagents.dev https://api.aoagents.dev https://*.orchestratorusercontent-staging.com https://*.orchestratorusercontent.com`]);
+			.toEqual([`media-src 'self' blob: http://127.0.0.1:* http://*.localhost:* ${LOCAL_FILE_SCHEME}:`]);
 	});
 
 	// A just-sent attachment's tile draws from the composer's object URL. Without
@@ -20,9 +20,9 @@ describe("packaged renderer CSP", () => {
 		expect(directive?.split(" ")).toContain("blob:");
 	});
 
-	it("keeps images to the app, data:, blob:, loopback, https and the cached-preview and local-file schemes", () => {
+	it("keeps images to the app, data:, blob:, loopback and the cached-preview and local-file schemes", () => {
 		expect(contentSecurityPolicy("build").split("; ").filter((directive) => directive.startsWith("img-src")))
-			.toEqual([`img-src 'self' data: blob: http://127.0.0.1:* http://*.localhost:* https: ao-artifact-preview: ${LOCAL_FILE_SCHEME}:`]);
+			.toEqual([`img-src 'self' data: blob: http://127.0.0.1:* http://*.localhost:* ao-artifact-preview: ${LOCAL_FILE_SCHEME}:`]);
 	});
 
 	it.each(["img-src", "media-src", "connect-src"])("allows token-gated local outside-workspace media in %s", (name) => {
@@ -40,21 +40,21 @@ describe("packaged renderer CSP", () => {
 		}
 	});
 
-	it("frames agent renders from the loopback daemon and cloud artifacts from the control planes", () => {
+	it("frames agent renders from the loopback daemon", () => {
 		const frameSrc = contentSecurityPolicy("build")
 			.split("; ")
 			.filter((directive) => directive.startsWith("frame-src"));
 		expect(frameSrc).toEqual([
-			"frame-src 'self' http://127.0.0.1:* http://*.localhost:* https://staging-api.aoagents.dev https://api.aoagents.dev https://*.orchestratorusercontent-staging.com https://*.orchestratorusercontent.com",
+			"frame-src 'self' http://127.0.0.1:* http://*.localhost:*",
 		]);
 	});
 
-	it("keeps the control-plane websocket origins", () => {
+	it("excludes hosted WebSockets and analytics endpoints", () => {
 		const connectSrc = contentSecurityPolicy("build")
 			.split("; ")
 			.find((directive) => directive.startsWith("connect-src"));
-		expect(connectSrc).toContain("wss://staging-api.aoagents.dev");
-		expect(connectSrc).toContain("wss://api.aoagents.dev");
+		expect(connectSrc).toContain("ws://127.0.0.1:*");
+		expect(connectSrc).not.toMatch(/wss:|https:|posthog|sentry/);
 	});
 
 	it("lets chat image copy and save fetch data: images", () => {
@@ -85,33 +85,6 @@ describe("packaged renderer CSP", () => {
 	});
 });
 
-describe("VITE_AO_TEAMS at build time", () => {
-	afterEach(() => {
-		vi.unstubAllEnvs();
-		vi.resetModules();
-	});
-
-	const loadConfig = async () => (await import("./vite.renderer.config")).default as { define?: Record<string, string> };
-
-	it.each([
-		[undefined, ""],
-		["", ""],
-		["on", "on"],
-		[" ON ", "on"],
-		["off", "off"],
-	])("bakes %j into the renderer as %j", async (raw, baked) => {
-		vi.resetModules();
-		if (raw === undefined) vi.stubEnv("VITE_AO_TEAMS", undefined as unknown as string);
-		else vi.stubEnv("VITE_AO_TEAMS", raw);
-		expect((await loadConfig()).define?.["import.meta.env.VITE_AO_TEAMS"]).toBe(JSON.stringify(baked));
-	});
-
-	it("stops the build on any other value", async () => {
-		vi.resetModules();
-		vi.stubEnv("VITE_AO_TEAMS", "true");
-		await expect(loadConfig()).rejects.toThrow(/VITE_AO_TEAMS must be "on" or "off"/);
-	});
-});
 
 // dev:web and the e2e suite once proxied to the installed app's daemon on
 // 127.0.0.1:3001 by default and read the user's real data (#9600).

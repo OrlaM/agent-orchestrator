@@ -83,12 +83,6 @@ describe("normalizeSessionDeepLink", () => {
 });
 
 describe("normalizeProjectDeepLink", () => {
-	it.each([
-		["ao-app://projects/prj_1", "ao-app://projects/prj_1"],
-		["AO-APP://projects/prj_1/?host=cloud&org=org_1#x", "ao-app://projects/prj_1"],
-	])("hands %s to the shell as %s", (raw, normalized) => {
-		expect(normalizeProjectDeepLink(raw)).toBe(normalized);
-	});
 
 	it.each(["ao-app://projects", "ao-app://projects/prj_1/settings", "ao-app://sessions/prj_1", "https://projects/prj_1", "not a url"])("leaves %s alone", (raw) => {
 		expect(normalizeProjectDeepLink(raw)).toBeNull();

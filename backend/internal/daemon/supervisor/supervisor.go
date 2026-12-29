@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
-	"github.com/aoagents/agent-orchestrator/backend/internal/observe/sentryobs"
+	"github.com/aoagents/agent-orchestrator/backend/internal/observe/faults"
 )
 
 // acceptRetryBackoff bounds the retry after a transient Accept error so a
@@ -70,7 +70,7 @@ func (s *Supervisor) Serve(ctx context.Context, ln net.Listener) error {
 
 	// Close the listener when ctx is cancelled so Accept() unblocks.
 	go func() {
-		defer sentryobs.RecoverBackground()
+		defer faults.RecoverBackground()
 		<-ctx.Done()
 		_ = ln.Close()
 	}()
@@ -114,7 +114,7 @@ func (s *Supervisor) Serve(ctx context.Context, ln net.Listener) error {
 		s.mu.Unlock()
 
 		s.log.Debug("supervisor: client connected", "liveCount", live)
-		go func() { defer sentryobs.RecoverBackground(); s.watchConn(conn) }()
+		go func() { defer faults.RecoverBackground(); s.watchConn(conn) }()
 	}
 }
 
@@ -149,7 +149,7 @@ func (s *Supervisor) watchConn(conn net.Conn) {
 func (s *Supervisor) armGrace() {
 	s.mu.Lock()
 	s.pendingTimer = time.AfterFunc(s.grace, func() {
-		defer sentryobs.RecoverBackground()
+		defer faults.RecoverBackground()
 		s.mu.Lock()
 		live := s.liveCount
 		s.pendingTimer = nil

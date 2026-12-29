@@ -755,10 +755,6 @@ type SessionArtifactView struct {
 	// its files load same-origin there, but the daemon refuses that origin, so
 	// unlike PreviewURL the page cannot call the daemon. HTML only.
 	InlineURL string `json:"inlineUrl,omitempty"`
-	ShareURL  string `json:"shareUrl,omitempty"`
-	// ShareAccess is who ShareURL opens for, as last recorded: restricted or
-	// anyone. Empty when not recorded; the link list then says.
-	ShareAccess string `json:"shareAccess,omitempty" enum:"restricted,anyone"`
 }
 
 // RegisterArtifactsRequest is the body of POST
@@ -2625,30 +2621,6 @@ type UsageLimitWindowsResponse struct {
 	Logins         []domain.UsageLimitLogin `json:"logins"`
 }
 
-// UsageCloudReportRequest is Cloud usage read from the control plane, to price and bucket like local usage.
-type UsageCloudReportRequest struct {
-	Days     int              `json:"days" minimum:"1" maximum:"90" description:"Days to read, today included. 1 reads the last 24 hours by hour. Defaults to 7."`
-	Offset   int              `json:"offset,omitempty" minimum:"0" description:"Whole windows to step back. Defaults to 0."`
-	TimeZone string           `json:"timeZone,omitempty" description:"IANA time zone that days and hours are bucketed in. Defaults to UTC."`
-	Hours    []UsageCloudHour `json:"hours" required:"true" description:"The control plane's hourly rows (GET /me/token-usage/hours). Rows outside the window are left out."`
-}
-
-// UsageCloudHour is one hour of one Cloud session's usage of one model, as the control plane counts it.
-type UsageCloudHour struct {
-	Hour                     time.Time `json:"hour" required:"true"`
-	SessionID                string    `json:"sessionId" required:"true"`
-	SessionTitle             string    `json:"sessionTitle,omitempty"`
-	Harness                  string    `json:"harness,omitempty"`
-	ProjectID                string    `json:"projectId,omitempty"`
-	Upstream                 string    `json:"upstream" required:"true" description:"The model API: anthropic, openai, chatgpt, openrouter or opencode."`
-	Model                    string    `json:"model" required:"true"`
-	Requests                 int64     `json:"requests" minimum:"0"`
-	InputTokens              int64     `json:"inputTokens" minimum:"0" description:"Uncached input."`
-	CacheCreationInputTokens int64     `json:"cacheCreationInputTokens" minimum:"0"`
-	CacheReadInputTokens     int64     `json:"cacheReadInputTokens" minimum:"0"`
-	OutputTokens             int64     `json:"outputTokens" minimum:"0"`
-}
-
 // UsageReportResponse is token and estimated-cost usage over a window, by day or by hour in the requested time zone.
 type UsageReportResponse struct {
 	Days       int                          `json:"days"`
@@ -3819,26 +3791,6 @@ type RemoteHostUpdateRequest struct {
 // the version a host that runs the desktop app installs next.
 type RemoteHostUpdateCheckResponse struct {
 	Version string `json:"version"`
-}
-
-// TelemetryIdentityResponse is the body of GET /api/v1/telemetry/identity. A
-// phone paired to this desktop identifies only a signed-in AO Cloud user ID.
-// Without one, DistinctID is the desktop install ID and stays anonymous. The
-// phone honors OptedOut. This response carries no email. DaemonVersion is the
-// daemon's release (the same value its own Sentry events use), sent even when
-// opted out so the phone can tell which daemon a failure came from.
-type TelemetryIdentityResponse struct {
-	DistinctID       string `json:"distinctId"`
-	InstallID        string `json:"installId,omitempty"`
-	CloudUserID      string `json:"cloudUserId,omitempty"`
-	IsSignedIn       *bool  `json:"isSignedIn,omitempty"`
-	GitHubLogin      string `json:"githubLogin,omitempty"`
-	OptedOut         bool   `json:"optedOut"`
-	LifetimeSessions *int64 `json:"lifetimeSessions,omitempty"`
-	// LifetimeWorkSessions counts worker and standalone sessions ever started,
-	// orchestrators excluded. Absent when opted out or unreadable.
-	LifetimeWorkSessions *int64 `json:"lifetimeWorkSessions,omitempty"`
-	DaemonVersion        string `json:"daemonVersion,omitempty"`
 }
 
 // LinkPreviewQuery selects the external page to unfurl.
@@ -5266,39 +5218,6 @@ type UpdateOrchestratorNotificationsRequest struct {
 // UpdateNotificationsRevampRequest switches the Notifications revamp setting.
 type UpdateNotificationsRevampRequest struct {
 	Enabled *bool `json:"enabled"`
-}
-
-// LocalSkillFolderParam names one of the user's own skills on this computer.
-type LocalSkillFolderParam struct {
-	Folder string `path:"folder" description:"The skill's folder name."`
-}
-
-// LocalSkillResponse is one of the user's own skills on this computer.
-type LocalSkillResponse struct {
-	Folder      string `json:"folder"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Hash        string `json:"hash" description:"SHA-256 over the skill's files, as AO Cloud stores it."`
-	Bytes       int64  `json:"bytes"`
-	Files       int    `json:"files"`
-}
-
-// UnreadableLocalSkill is a skill folder that could not be read whole.
-type UnreadableLocalSkill struct {
-	Folder string `json:"folder"`
-	Reason string `json:"reason"`
-}
-
-// LocalSkillsResponse lists the user's own skills on this computer, for Cloud.
-type LocalSkillsResponse struct {
-	Device     string                 `json:"device" description:"This computer's id for the skills it uploads."`
-	Skills     []LocalSkillResponse   `json:"skills"`
-	Unreadable []UnreadableLocalSkill `json:"unreadable" description:"Skill folders that exist but could not be read; keep their Cloud copies."`
-}
-
-// PackSkillRequest names a skill folder or .zip the person picked to add to Cloud.
-type PackSkillRequest struct {
-	Path string `json:"path" description:"Absolute path of the skill folder or .zip file."`
 }
 
 // UpdateSkillSharingRequest switches skill sharing.

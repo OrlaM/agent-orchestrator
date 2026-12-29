@@ -39,10 +39,9 @@ func pairingDaemon(t *testing.T, requests *[]string) {
 		case "GET /api/v1/mobile/devices":
 			_ = json.NewEncoder(w).Encode(map[string]any{"devices": []map[string]any{
 				{"id": "dev_1", "kind": "device", "deviceName": "Dhruv's iPhone", "live": true},
-				{"id": "account", "kind": "account", "lastSeenAt": "2026-11-10T09:00:00Z"},
 				{"id": "install-old", "kind": "password", "deviceName": "Old phone"},
 			}})
-		case "DELETE /api/v1/mobile/devices/dev_1", "DELETE /api/v1/mobile/devices/account", "DELETE /api/v1/mobile/devices/install-old":
+		case "DELETE /api/v1/mobile/devices/dev_1", "DELETE /api/v1/mobile/devices/install-old":
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			http.NotFound(w, r)
@@ -116,7 +115,7 @@ func TestRemoteDevicesListsAndRevokes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"dev_1", "Dhruv's iPhone", "own token", "connected", "Account devices", "account token (shared)", "Old phone", "pairing password", "never"} {
+	for _, want := range []string{"dev_1", "Dhruv's iPhone", "own token", "connected", "Old phone", "pairing password", "never"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("devices output %q missing %q", out, want)
 		}
@@ -124,7 +123,6 @@ func TestRemoteDevicesListsAndRevokes(t *testing.T) {
 
 	for id, want := range map[string]string{
 		"dev_1":       "Revoked Dhruv's iPhone.",
-		"account":     "Unlinked the account",
 		"install-old": "still holds the pairing password",
 	} {
 		requests = nil

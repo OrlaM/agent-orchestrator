@@ -1,4 +1,4 @@
-import { AoError } from "../../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../../packages/shared/ao-error";
 import { Input } from "../ui/input";
 import { useTranslation } from "react-i18next";
 import { useEffect, useRef, useState } from "react";

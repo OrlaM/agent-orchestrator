@@ -58,12 +58,6 @@ const ldflags = [
 	`-X ${cliPackage}.Version=${process.argv.includes("--dev") ? `${appVersion}-dev` : appVersion}`,
 	`-X ${cliPackage}.Date=${new Date().toISOString().replace(/\.\d+Z$/, "Z")}`,
 ];
-// Source builds have no production telemetry credentials.
-const releasePostHogKey = process.env.AO_RELEASE_POSTHOG_KEY?.trim();
-if (releasePostHogKey && !process.argv.includes("--dev")) {
-	ldflags.push(`-X ${cliPackage}.servePostHogKey=${releasePostHogKey}`);
-	ldflags.push(`-X ${cliPackage}.officialBuild=true`);
-}
 const commit = spawnSync("git", ["rev-parse", "--short=12", "HEAD"], {
 	cwd: repoRoot,
 	encoding: "utf8",
@@ -72,13 +66,6 @@ const commit = spawnSync("git", ["rev-parse", "--short=12", "HEAD"], {
 if (commit.status === 0 && commit.stdout.trim()) {
 	ldflags.push(`-X ${cliPackage}.Commit=${commit.stdout.trim()}`);
 }
-// `ao login` must sign in with the same WorkOS client as this
-// desktop build, or the machine lands in a different AO account.
-const workOSClientID = process.env.VITE_WORKOS_CLIENT_ID?.trim();
-if (workOSClientID) {
-	ldflags.push(`-X ${cliPackage}.defaultWorkOSClientID=${workOSClientID}`);
-}
-
 const result = spawnSync("go", ["build", "-trimpath", "-ldflags", ldflags.join(" "), "-o", buildOutPath, "./cmd/ao"], {
 	cwd: backendRoot,
 	stdio: "inherit",

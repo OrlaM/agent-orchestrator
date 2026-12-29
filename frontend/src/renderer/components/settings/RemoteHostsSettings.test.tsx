@@ -5,7 +5,6 @@ import { useUiStore } from "../../stores/ui-store";
 import { useHostUpdateStore } from "../../hooks/useHostUpdates";
 
 const saved = vi.hoisted(() => ({ entries: [] as Array<{ hostId: string; label: string; url: string }> }));
-const account = vi.hoisted(() => ({ status: "authenticated" as "authenticated" | "unauthenticated" }));
 const remotes = vi.hoisted(() => ({
 	list: vi.fn(async () => saved.entries),
 	add: vi.fn(async ({ label, url }: { label: string; url: string }) => {
@@ -23,9 +22,6 @@ const remotes = vi.hoisted(() => ({
 	}),
 }));
 vi.mock("../../lib/bridge", () => ({ aoBridge: { remotes } }));
-vi.mock("../../lib/cloud-session", () => ({ useCloudSession: () => ({ status: account.status, signIn: vi.fn() }) }));
-vi.mock("../../hooks/useCloudLocalAuth", () => ({ useCloudLocalAuth: () => ({ available: false }) }));
-vi.mock("../../hooks/useSettings", () => ({ useSettings: () => ({ settings: { cloudControlPlaneUrl: "" } }) }));
 const localUpdate = vi.hoisted(() => ({ status: { state: "idle" } as { state: string; version?: string } }));
 vi.mock("../../hooks/useUpdateStatus", () => ({ useUpdateStatus: () => localUpdate.status }));
 
@@ -34,7 +30,6 @@ import { RemoteHostsSettings } from "./RemoteHostsSettings";
 const renderSettings = () => render(<QueryClientProvider client={new QueryClient()}><RemoteHostsSettings /></QueryClientProvider>);
 
 afterEach(() => {
-	account.status = "authenticated";
 	saved.entries = [];
 	useUiStore.setState({ remoteHosts: false });
 	remotes.connect.mockClear();
@@ -44,18 +39,6 @@ afterEach(() => {
 	remotes.remove.mockClear();
 	remotes.checkHostUpdate.mockClear();
 	remotes.startHostUpdate.mockClear();
-});
-
-it("does not expose saved hosts or pairing controls before account sign-in", () => {
-	account.status = "unauthenticated";
-	saved.entries = [{ hostId: "box-a", label: "Box A", url: "http://box-a:3001" }];
-	renderSettings();
-	// The row names the requirement; the action is a short ghost "Sign in".
-	expect(screen.getByText("Orchestrator Cloud")).toBeVisible();
-	expect(screen.getByText("Sign in to connect remote hosts.")).toBeVisible();
-	expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
-	expect(screen.queryByRole("button", { name: "Edit Box A" })).toBeNull();
-	expect(remotes.list).not.toHaveBeenCalled();
 });
 
 it("does not connect a newly paired host after Remote hosts is turned off", async () => {
@@ -145,20 +128,15 @@ it("requires confirmation before forgetting a host", async () => {
 	expect(await screen.findByText("No hosts yet. Add one below.")).toBeVisible();
 });
 
-it("shows each saved host's version with its update button and the auto-update switch", async () => {
+it("shows each saved host's version with only its manual update button", async () => {
 	saved.entries = [{ hostId: "box-a", label: "Box A", url: "http://box-a:3001" }];
 	useHostUpdateStore.setState({ localVersion: "0.15.0", byUrl: { "http://box-a:3001": { view: { version: "0.14.10", supported: true, state: "idle" } } } });
-	useUiStore.setState({ autoUpdateRemoteHosts: false });
 	renderSettings();
 	await waitFor(() => expect(screen.getByText("Box A")).toBeVisible());
 	expect(screen.getByText("· v0.14.10 →", { exact: false })).toBeVisible();
 	expect(screen.getByText("v0.15.0")).toBeVisible();
 	expect(screen.getByRole("button", { name: "Update Box A" })).toBeVisible();
-	const autoUpdate = screen.getByRole("switch", { name: "Auto update remote hosts" });
-	expect(autoUpdate).toHaveAttribute("aria-checked", "false");
-	fireEvent.click(autoUpdate);
-	expect(useUiStore.getState().autoUpdateRemoteHosts).toBe(true);
-	expect(localStorage.getItem("ao.autoUpdateRemoteHosts")).toBe("true");
+	expect(screen.queryByRole("switch", { name: "Auto update remote hosts" })).toBeNull();
 	useHostUpdateStore.setState({ byUrl: {} });
 });
 

@@ -8183,8 +8183,6 @@ func TestSystemPrompt_AppendsArtifactGuidance(t *testing.T) {
 		"system temp directory",
 		"registering only the entry file",
 		"does not authorize publishing it",
-		"run `ao artifact share <path>` only when the user asks for a link or project rules require one",
-		"only the user makes a link public",
 		"the `commands/artifact.md` guide",
 	} {
 		if !strings.Contains(sp, want) {
@@ -8297,7 +8295,6 @@ func TestSystemPrompt_OrchestratorGetsArtifactGuidance(t *testing.T) {
 			"Do not copy a worker's file into your own artifact directory",
 			"Only link a local artifact if a worker attached it to a report or `ao artifact ls <session> --json`",
 			"Link the worker's original deliverable when it exists locally",
-			"name the cloud session and file",
 		} {
 			if !strings.Contains(sp, want) {
 				t.Fatalf("orchestrator prompt (chat=%v) missing %q:\n%s", chat, want, sp)

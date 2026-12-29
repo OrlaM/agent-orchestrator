@@ -11,11 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aoagents/agent-orchestrator/backend/internal/deliverytelemetry"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
-	"github.com/aoagents/agent-orchestrator/backend/internal/reqid"
 	"github.com/aoagents/agent-orchestrator/backend/internal/sessionguard"
 )
 
@@ -180,17 +178,6 @@ func WithNotificationSink(sink notificationSink) Option {
 	return func(m *Manager) { m.notifications = sink }
 }
 
-// WithDeliveryTelemetry reports ao.sessions.ended for the terminations lifecycle
-// itself decides (runtime death, merge and issue-close teardown).
-func WithDeliveryTelemetry(r *deliverytelemetry.Recorder) Option {
-	return func(m *Manager) { m.delivery = r }
-}
-
-// WithTelemetry wires lifecycle activity transitions to the shared telemetry sink.
-func WithTelemetry(sink ports.EventSink) Option {
-	return func(m *Manager) { m.telemetry = sink }
-}
-
 // WithPromptReporting wires which agents report prompts typed in their terminal; unset is none.
 func WithPromptReporting(reports func(domain.AgentHarness) bool) Option {
 	return func(m *Manager) { m.reportsPrompts = reports }
@@ -296,14 +283,10 @@ type Manager struct {
 	// batch is the PR feedback each session still owes its agent (batch.go).
 	batch batchState
 
-	mu        sync.Mutex
-	window    time.Duration
-	clock     func() time.Time
-	react     reactionState
-	telemetry ports.EventSink
-	delivery  *deliverytelemetry.Recorder
-	// fb holds the SCM feedback latency facts (see feedback_telemetry.go).
-	fb feedbackTelemetry
+	mu     sync.Mutex
+	window time.Duration
+	clock  func() time.Time
+	react  reactionState
 	// flights tracks, per session, the in-flight tool executions and the
 	// pending permission dialog's identity (see toolFlight). Guarded by mu.
 	flights map[domain.SessionID]*toolFlight
@@ -611,7 +594,6 @@ func (m *Manager) ApplyRuntimeObservation(ctx context.Context, id domain.Session
 		return err
 	}
 	if terminated {
-		m.delivery.SessionEnded(ctx, beforeEnd, deliverytelemetry.EndRuntimeDied)
 		if m.agentEvents != nil && beforeEnd.Activity.State != domain.ActivityExited {
 			m.agentEvents.SessionDied(beforeEnd)
 		}
@@ -1177,7 +1159,6 @@ retryProjection:
 		applyActivityMetadata(&rec.Metadata, s)
 	}
 	prevState := rec.Activity.State
-	prevAt := rec.Activity.LastActivityAt
 	act := domain.Activity{State: s.State, LastActivityAt: timeOr(s.Timestamp, now)}
 	sameState := sameActivity(rec.Activity, act)
 	preserveUpdatedAt = s.PreserveUpdatedAt || isNonActivityStartOrProbe(s, sameState)
@@ -1272,7 +1253,6 @@ retryProjection:
 	// Leaving the needs-input family is the user answering: the notification
 	// that pinged them has nothing left to resolve.
 	resolutions := staleSessionResolutions(rec, next, now)
-	waitingEvents := m.waitingInputEvents(next, prevState, prevAt, now)
 	died := (s.Event == "process-failed" || s.Event == "chat.controller.failed") && prevState != domain.ActivityExited &&
 		next.Activity.State == domain.ActivityExited && m.agentEvents != nil && !m.sessionMutationInProgress(id)
 	quiescedWithMergePolicy := prevState != domain.ActivityIdle && prevState != domain.ActivityExited &&
@@ -1314,9 +1294,6 @@ retryProjection:
 	}
 	if died {
 		m.agentEvents.SessionDied(next)
-	}
-	for _, ev := range waitingEvents {
-		m.emitTelemetry(ctx, ev)
 	}
 	m.emitNotification(ctx, intent)
 	m.resolveNotifications(ctx, resolutions...)
@@ -1843,62 +1820,6 @@ func (m *Manager) applyToolPrecedenceLocked(id domain.SessionID, harness domain.
 	}
 }
 
-func (m *Manager) waitingInputEvents(next domain.SessionRecord, prevState domain.ActivityState, prevAt, now time.Time) []ports.TelemetryEvent {
-	if m.telemetry == nil {
-		return nil
-	}
-	projectID := next.ProjectID
-	sessionID := next.ID
-	var events []ports.TelemetryEvent
-	// Entry/exit is measured on the needs-input family boundary (waiting_input
-	// or blocked): the event names stay waiting_input_* for dashboard
-	// continuity, the payload state distinguishes the two, and an in-family
-	// transition emits neither event so dwell covers the whole pause.
-	if !prevState.NeedsInput() && next.Activity.State.NeedsInput() && !next.IsTerminated {
-		events = append(events, ports.TelemetryEvent{
-			Name:       "ao.sessions.input_wait_started",
-			Source:     "lifecycle",
-			OccurredAt: now.UTC(),
-			Level:      ports.TelemetryLevelInfo,
-			ProjectID:  &projectID,
-			SessionID:  &sessionID,
-			Payload: map[string]any{
-				"state": string(next.Activity.State),
-			},
-		})
-	}
-	if prevState.NeedsInput() && !next.Activity.State.NeedsInput() {
-		payload := map[string]any{
-			"state":     string(next.Activity.State),
-			"dwell_ms":  now.Sub(prevAt).Milliseconds(),
-			"exited_to": string(next.Activity.State),
-		}
-		events = append(events, ports.TelemetryEvent{
-			Name:       "ao.sessions.input_wait_ended",
-			Source:     "lifecycle",
-			OccurredAt: now.UTC(),
-			Level:      ports.TelemetryLevelInfo,
-			ProjectID:  &projectID,
-			SessionID:  &sessionID,
-			Payload:    payload,
-		})
-	}
-	return events
-}
-
-func (m *Manager) emitTelemetry(ctx context.Context, ev ports.TelemetryEvent) {
-	if m.telemetry == nil {
-		return
-	}
-	if ev.RequestID == "" {
-		ev.RequestID = reqid.FromContext(ctx)
-	}
-	if ev.Name == "ao.sessions.input_wait_started" && ev.SessionID != nil {
-		m.countWaitingInput(ctx, *ev.SessionID)
-	}
-	m.telemetry.Emit(ctx, ev)
-}
-
 func (m *Manager) emitNotification(ctx context.Context, intent *ports.NotificationIntent) {
 	if intent == nil || m.notifications == nil {
 		return
@@ -2212,14 +2133,8 @@ func (m *Manager) changeControllerEpoch(
 	// would show as the new controller's current tool.
 	delete(m.steps, id)
 	resolutions := staleSessionResolutions(previous, next, now)
-	waitingEvents := m.waitingInputEvents(
-		next, previous.Activity.State, previous.Activity.LastActivityAt, now,
-	)
 	m.mu.Unlock()
 
-	for _, ev := range waitingEvents {
-		m.emitTelemetry(ctx, ev)
-	}
 	m.resolveNotifications(ctx, resolutions...)
 	return true, nil
 }

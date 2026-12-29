@@ -503,7 +503,11 @@ func TestAutoSpawnStaleAsyncOutcomesCannotAffectNewGeneration(t *testing.T) {
 }
 
 func TestAutomationAttributedAsyncProbeSettlesWithoutRunID(t *testing.T) {
-	svc, cmd, _, _, _ := newAsyncSpawnService(t)
+	now := time.Unix(1_700_000_000, 0)
+	cmd := &asyncCommander{fakeCommander: &fakeCommander{}}
+	st := newFakeStore()
+	st.projects["mer"] = domain.ProjectRecord{ID: "mer"}
+	svc := NewWithDeps(Deps{Manager: cmd, Store: st, Clock: func() time.Time { return now }})
 	cfg := ports.SpawnConfig{ProjectID: "mer", Kind: domain.KindOrchestrator, Harness: domain.HarnessClaudeCode, CreatedBy: domain.SessionCreatedByAutomation}
 	for i := 0; i < 3; i++ {
 		sess, _, _, err := svc.Spawn(t.Context(), cfg)
@@ -512,13 +516,13 @@ func TestAutomationAttributedAsyncProbeSettlesWithoutRunID(t *testing.T) {
 		}
 		cmd.observer(context.Background(), sess.SessionRecord, domain.SessionProvisionFailed, sessionmanager.ErrUnsupportedModel)
 	}
-	cmd.clock.advance(30 * time.Minute)
+	now = now.Add(30 * time.Minute)
 	sess, _, _, err := svc.Spawn(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cmd.observer(context.Background(), sess.SessionRecord, domain.SessionProvisionFailed, sessionmanager.ErrUnsupportedModel)
-	cmd.clock.advance(30 * time.Minute)
+	now = now.Add(30 * time.Minute)
 	if _, _, _, err := svc.Spawn(t.Context(), cfg); err != nil {
 		t.Fatalf("failed async probe remained reserved: %v", err)
 	}
@@ -677,4 +681,17 @@ func TestOnlyAgentWorkerSpawnsJoinTheAgentPause(t *testing.T) {
 			t.Fatalf("%s spawn joined the agent pause", name)
 		}
 	}
+}
+
+type asyncCommander struct {
+	*fakeCommander
+	observer sessionmanager.ProvisionObserver
+}
+
+func (a *asyncCommander) SetProvisionObserver(fn sessionmanager.ProvisionObserver) { a.observer = fn }
+
+func (a *asyncCommander) Spawn(ctx context.Context, cfg ports.SpawnConfig) (domain.SessionRecord, int, int, error) {
+	rec := domain.SessionRecord{ID: "chat-1", ProjectID: cfg.ProjectID, Kind: cfg.Kind, Harness: cfg.Harness, ProvisionState: domain.SessionProvisionProvisioning}
+	a.observer(ctx, rec, domain.SessionProvisionProvisioning, nil)
+	return rec, 0, 0, nil
 }

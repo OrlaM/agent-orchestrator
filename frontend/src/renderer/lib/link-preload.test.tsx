@@ -1,6 +1,6 @@
 import { createRef } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppLink } from "../components/AppLink";
 import { linkPreviewQueryKey } from "../hooks/useLinkPreview";
 import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
@@ -64,6 +64,9 @@ afterEach(() => {
 	queryClient.clear();
 	vi.useRealTimers();
 });
+
+beforeEach(() => { vi.stubEnv("VITE_AO_LINK_PREVIEWS", "on"); });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("isPullRequestLink", () => {
 	it.each([
@@ -197,19 +200,6 @@ describe("observeLinkForPreload", () => {
 			await settleVisibleLink(artifactLink("notes.md"));
 			expect(readArtifact).toHaveBeenCalledExactlyOnceWith("notes.md");
 			expect(queryClient.getQueryData(["session-artifact-file", "http://127.0.0.1/raw/notes.md", "session", "notes.md"])).toMatchObject({ content: "# Notes" });
-		});
-
-		it.each([
-			["an image", [artifactFile("shot.png")], {}, "shot.png"],
-			["an inline page", [artifactFile("page.html", { kind: "html", inlineUrl: "http://ao-inline-artifact.session.localhost/page.html" })], {}, "page.html"],
-			["a remote session", [artifactFile("remote.md")], { hostId: "other-host" }, "remote.md"],
-			["a cloud session", [artifactFile("cloud.md")], { cloud: { id: "c" } }, "cloud.md"],
-			["an artifact with no raw URL", [artifactFile("bare.md", { rawUrl: undefined })], {}, "bare.md"],
-		])("does not read %s", async (_label, files, session, path) => {
-			vi.useFakeTimers();
-			seedWorkspace(files, session);
-			await settleVisibleLink(artifactLink(path));
-			expect(readArtifact).not.toHaveBeenCalled();
 		});
 
 		it("tries again once an artifact reaches the workspace list", async () => {

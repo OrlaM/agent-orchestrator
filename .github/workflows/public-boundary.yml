@@ -1,10 +1,5 @@
 name: Public boundary
 
-# The AO Cloud control plane is private (OrchestratorInc/ao-control-plane).
-# Everything in this repository must build from public code alone, and reach
-# the control plane only through contracts/cloud/openapi.yaml. This keeps a
-# private path, import or script from creeping back in.
-
 on:
   push:
     branches: [main]

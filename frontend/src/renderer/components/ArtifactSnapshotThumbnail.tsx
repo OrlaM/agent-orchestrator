@@ -70,7 +70,7 @@ function useLiveLease(key: string, wanted: boolean): boolean {
 
 /** The artifact a live preview draws, whatever shape its cards are: one live card for it at a time. */
 function liveKey(job: ArtifactSnapshotJob): string {
-	return JSON.stringify([job.hostId ?? "", job.cloud?.orgId ?? "", job.sessionId, job.path, job.updatedAt, job.theme, job.styleTheme]);
+	return JSON.stringify([job.hostId ?? "", "", job.sessionId, job.path, job.updatedAt, job.theme, job.styleTheme]);
 }
 
 /**
@@ -198,7 +198,7 @@ function ArtifactIconPlaceholder({ row }: { row: ArtifactRow }) {
  * kind, and a Cloud or another host's page, draws live as before.
  */
 export function ArtifactTileThumbnail({ row, previewLive = true }: { row: ArtifactRow; previewLive?: boolean }) {
-	const local = !row.cloud && (!row.hostId || row.hostId === LOCAL_HOST);
+	const local = (!row.hostId || row.hostId === LOCAL_HOST);
 	if (row.kind === "html" && local) return <ArtifactSnapshotThumbnail previewLive={previewLive} row={row} size="5:4" />;
 	return <ArtifactThumbnail pageHeight={artifactSnapshotDimensions({ size: "5:4" }).pageHeight} previewLive={previewLive} row={row} />;
 }

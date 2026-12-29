@@ -1,4 +1,3 @@
-import { useTelemetrySurface } from "../lib/ui-usage-telemetry";
 import { OrchestratorStartingChat } from "./chat/OrchestratorStartingChat";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,7 +11,6 @@ import {
 } from "@aoagents/product-ui";
 import { AlertTriangle, Archive, LogOut, RotateCw } from "@/components/app-icons";
 import {
-	CLOUD_PROJECT_KIND,
 	isScratchpadWorkspace,
 	STANDALONE_WORKSPACE_ID,
 	type WorkspaceSession,
@@ -31,13 +29,7 @@ import {
 import { useSessionMenuAvailable } from "../hooks/useAppMenuCommand";
 import { isSettingsPageOpen, useAppShortcut, useSessionShortcut } from "../hooks/useAppShortcut";
 import { useTerminateSession } from "../hooks/useTerminateSession";
-import { useCloudCp } from "../hooks/useCloudCp";
-import { useSessionParticipants } from "../hooks/useSessionParticipants";
-import { useCloudProjectsQuery, useRemoteProjectQuery, useWorkspaceQuery, workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
-import { useCloudOffering } from "../hooks/useCloudOffering";
-import { projectSandboxProvider, SHARE_FEATURE, startsInPlace as providerStartsInPlace } from "../lib/cloud-offering";
-import { useTeamsEnabled } from "../hooks/useTeamsEnabled";
-import { ShareSessionDialog } from "./ShareSessionDialog";
+import { useRemoteProjectQuery, useWorkspaceQuery, workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
 import { BoardWelcome, ProjectBoardEmpty } from "./BoardEmptyStates";
 import { ProjectImportOffer } from "./ProjectImportOffer";
 import { PageTopbar, PageTopbarTitle } from "./PageTopbar";
@@ -46,7 +38,6 @@ import { restartProjectOrchestrator } from "../lib/restart-orchestrator";
 import { usesPreviewWorkspaceData } from "../lib/preview-mode";
 import { demoBoardSessions } from "../lib/demo-board-sessions";
 import { useUiStore } from "../stores/ui-store";
-import { canLeaveSharedProject, useLeaveShareSupported } from "../lib/leave-share";
 import { DaemonStartupLoader } from "./DaemonStartupLoader";
 import { useBoardPresentation } from "../hooks/useBoardPresentation";
 import { useProjectOrchestratorAction } from "../hooks/useProjectOrchestratorAction";
@@ -64,7 +55,6 @@ import { ProjectBoardActions } from "./ProjectBoardActions";
 import { useDiagnosticsEnabled, usePressureState, useSessionMemory } from "../hooks/useSessionMemory";
 import { AppMemoryIndicator, toSessionFacts } from "./SessionMemoryPanel";
 import { Button } from "./ui/button";
-import { recordManualWorkerOpen } from "../lib/session-management-telemetry";
 import {
 	BoardSessionCardAdapter,
 	sessionsBoardLabels,
@@ -100,17 +90,7 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 		? remoteProjectQuery.data ? [remoteProjectQuery.data] : []
 		: projectId ? all.filter((candidate) => candidate.id === projectId) : all;
 	const workspace = projectId ? workspaces[0] : undefined;
-	// A Freestyle or boat cloud project's orchestrator starts in place (see
-	// OrchestratorStartingChat); its session does not exist yet, so the
-	// project's provider decides, as the control plane's does.
-	// Only this machine's cloud projects start in place: a remote host's board
-	// never reads this machine's cloud settings (as useCloudCp below).
-	const localCloudBoard = !hostId && workspace?.kind === CLOUD_PROJECT_KIND;
-	const cloudProjects = useCloudProjectsQuery({ enabled: localCloudBoard });
-	const offering = useCloudOffering(localCloudBoard);
-	const cloudProject = cloudProjects.data?.find((candidate) => candidate.id === projectId);
-	const startsInPlace = localCloudBoard && cloudProject !== undefined &&
-		providerStartsInPlace(projectSandboxProvider(cloudProject.config, offering));
+	const startsInPlace = false;
 	// Board chrome stays route-oriented; project context remains in the sidebar.
 	const boardLabel = t("shell.board");
 	const liveSessions = workspaces.flatMap((workspace) => workerSessions(workspace.sessions)).filter((session) => !session.needsResume || isArchivedSession(session));
@@ -139,12 +119,7 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 			useUiStore.getState().setAutoStartOrchestrator(projectId, false);
 			return;
 		}
-		if (workspace?.kind !== CLOUD_PROJECT_KIND || !startsInPlace) return;
-		// Read the store, not this render: the flag is consumed exactly once.
-		const ui = useUiStore.getState();
-		if (!ui.autoStartOrchestratorProjectIds.has(projectId)) return;
-		ui.setAutoStartOrchestrator(projectId, false);
-		openOrchestrator();
+		return;
 	}, [autoStartFlagged, openOrchestrator, orchestrator, projectId, startsInPlace, workspace?.kind]);
 	// A Cloud standalone agent has no board: its one session is the agent.
 	// Arriving on its project route leaves for Home.
@@ -167,8 +142,7 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 	// the owner's orchestrator: they can't start tasks or an orchestrator
 	// here, so the board offers neither and doesn't ask them to.
 	const guest = Boolean(workspace?.shared);
-	const leaveSupported = useLeaveShareSupported();
-	const leaveOrgId = !hostId && workspace && canLeaveSharedProject(workspace.shared) && leaveSupported ? workspace.cloudOrgId : undefined;
+	const leaveOrgId = undefined;
 	const leaveButton = leaveOrgId && workspace ? (
 		<Button
 			type="button"
@@ -185,29 +159,9 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 	// The archive itself is the shell's modal; the board only shows its count.
 	const archivedCount = sessions.filter(isArchivedSession).length;
 	const activeSessions = sessions.filter((candidate) => !isArchivedSession(candidate));
-	// Who is in each shared cloud session, read without joining any of them.
-	const participantsBySession = useSessionParticipants(activeSessions, !hostId);
-	const cloudBoard = !hostId && activeSessions.some((session) => Boolean(session.cloud));
-	const { userId: cloudUserId } = useCloudCp(cloudBoard);
-	// Share on a card, as the session header has it: only the session's own
-	// organization shares it, once WorkOS enables sharing for that organization,
-	// and a standalone agent shared with this person stays its owner's to share.
-	const shareOffering = useCloudOffering(cloudBoard);
-	const teams = useTeamsEnabled();
-	const sharingEnabled = cloudBoard && shareOffering.features?.includes(SHARE_FEATURE) === true;
-	const canShareSession = (session: WorkspaceSession): boolean => {
-		if (!sharingEnabled || !session.cloud || session.isTerminated === true || isOrchestratorSession(session)) return false;
-		if (session.cloud.orgId !== shareOffering.org?.id) return false;
-		const owner = workspaces.find((candidate) => candidate.id === session.workspaceId);
-		return !(owner?.standaloneAgent && owner.shared);
-	};
 	// The card the share dialog is for, kept while it closes so its content stays put.
-	const [shareTarget, setShareTarget] = useState<WorkspaceSession | null>(null);
-	const [shareOpen, setShareOpen] = useState(false);
-	const shareTargetWorkspace = shareTarget ? workspaces.find((candidate) => candidate.id === shareTarget.workspaceId) : undefined;
 	const boardSessions = activeSessions.map((session) =>
-		(!session.cloud && (session.status === "no_signal" || session.displayStatus === "No signal")) ||
-		(!session.kanbanColumn && session.status === "no_signal")
+		session.status === "no_signal" || session.displayStatus === "No signal"
 			? { ...session, kanbanColumn: "building" as const }
 			: session,
 	);
@@ -291,7 +245,6 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 	const activeScopeRef = useRef(scopeKey);
 	activeScopeRef.current = scopeKey;
 	const openSession = useCallback((session: WorkspaceSession) => {
-		if (session.kind === "worker") recordManualWorkerOpen(session.id, hostId);
 		void navigate(sessionNavigateTarget(session.workspaceId, session.id, hostId));
 	}, [navigate, hostId]);
 	const openSessionArtifact = useCallback((session: WorkspaceSession, path: string) => {
@@ -338,7 +291,7 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 			<ProjectTerminationFeedback projectId={projectId} hostId={hostId} />
 			{memoryLight}
 			{search}
-			{guest ? leaveButton : <ProjectBoardActions actions={projectActions} placement="header" quiet={showProjectEmpty} cloud={workspace?.kind === CLOUD_PROJECT_KIND} />}
+			{guest ? leaveButton : <ProjectBoardActions actions={projectActions} placement="header" quiet={showProjectEmpty} />}
 		</>
 	) : hostOffline ? (
 		<>
@@ -352,20 +305,16 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 		</>
 	);
 
-	useTelemetrySurface("board", !(projectId && (isProvisioning || projectActions.isSpawning || autoStartPending)));
 	if (projectId && (isProvisioning || projectActions.isSpawning || autoStartPending)) {
 		return <OrchestratorStartingChat
-			cloud={workspace?.kind === CLOUD_PROJECT_KIND || autoStartPending}
 			freestyle={startsInPlace || autoStartPending}
-			coderWorkspaceUrl={workspace?.sessions.find((session) => session.kind === "orchestrator")?.cloud?.coderWorkspaceUrl}
 			harness={workspace?.orchestratorAgent ?? workspace?.sessions.find((session) => session.kind === "orchestrator")?.provider}
 		/>;
 	}
 
 	return (
-		<div className="relative flex h-full min-h-0 flex-col bg-background text-foreground" data-testid="board" data-telemetry-surface="board" ref={boardRef} data-host-id={hostId} data-project-id={projectId}>
+		<div className="relative flex h-full min-h-0 flex-col bg-background text-foreground" data-testid="board" ref={boardRef} data-host-id={hostId} data-project-id={projectId}>
 			<PageTopbar
-				data-telemetry-zone="board.topbar"
 				lead={showWelcome ? undefined : (
 					<PageTopbarTitle
 						data-testid="board-topbar-label"
@@ -381,7 +330,7 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 
 			<div className={cn("min-h-0 flex-1 overflow-hidden", hostOffline && workspace && "opacity-75")} data-host-offline={hostOffline && workspace ? "" : undefined}>
 				{projectId && !guest && health.state !== "ok" && (!hostId || connected) ? (
-					<div className="mx-3 my-3 flex items-center gap-3 rounded-md border border-border bg-surface px-3 py-2 text-xs text-muted-foreground" data-telemetry-zone="board.notice">
+					<div className="mx-3 my-3 flex items-center gap-3 rounded-md border border-border bg-surface px-3 py-2 text-xs text-muted-foreground">
 						<AlertTriangle className="size-icon-md shrink-0 text-warning" aria-hidden="true" />
 						<span className="min-w-0 flex-1">{health.message}</span>
 						{health.state === "agent_setting_changed" || health.state === "duplicates" ? (
@@ -395,7 +344,7 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 					</div>
 				) : null}
 			{workspace?.folderMissing ? (
-				<div className="mx-3 my-3 flex items-center gap-3 rounded-md border border-border bg-surface px-3 py-2 text-xs text-muted-foreground" data-telemetry-zone="board.notice">
+				<div className="mx-3 my-3 flex items-center gap-3 rounded-md border border-border bg-surface px-3 py-2 text-xs text-muted-foreground">
 					<AlertTriangle className="size-icon-md shrink-0 text-warning" aria-hidden="true" />
 					<span className="min-w-0 flex-1">{t("home.folderMissing")}</span>
 				</div>
@@ -403,7 +352,6 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 			{projectId && isProvisioning ? (
 				<div
 					className="mx-3 my-3 flex items-center gap-3 rounded-md border border-border bg-surface px-3 py-2 text-xs text-muted-foreground"
-					data-telemetry-zone="board.notice"
 					role="status"
 				>
 					<span
@@ -416,9 +364,9 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 				</div>
 			) : null}
 				{!hostId && (presentation.workspaceStartupState === "error" || localWorkspaceQuery.isError) ? (
-					<p className="py-10 text-center text-xs text-passive" data-telemetry-zone="board.empty">{t("shell.couldNotLoadSessions")}</p>
+					<p className="py-10 text-center text-xs text-passive">{t("shell.couldNotLoadSessions")}</p>
 				) : hostOffline && !workspace ? (
-					<div className="flex h-full min-h-0 items-center justify-center overflow-y-auto" data-testid="board-host-offline-empty" data-telemetry-zone="board.empty">
+					<div className="flex h-full min-h-0 items-center justify-center overflow-y-auto" data-testid="board-host-offline-empty">
 						<div className="flex w-full max-w-xl flex-col items-center px-4 pb-empty-offset-y text-center">
 							<h2 className="text-subtitle font-semibold tracking-tight text-foreground">{hostLabel}</h2>
 							<p className="mt-2 text-control leading-relaxed text-muted-foreground">{offlineReason(savedHost, t)}</p>
@@ -432,7 +380,7 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 						offer={projectId && !hostId ? <ProjectImportOffer className="mt-8 w-full text-left" projectId={projectId} /> : null}
 					/>
 				) : searchMissed ? (
-					<div className="flex h-full min-h-0 flex-col items-center justify-center gap-1 px-4 pb-empty-offset-y text-center" data-testid="board-search-empty" data-telemetry-zone="board.empty">
+					<div className="flex h-full min-h-0 flex-col items-center justify-center gap-1 px-4 pb-empty-offset-y text-center" data-testid="board-search-empty">
 						<p className="text-control font-medium text-foreground" role="status">
 							{t("board.searchNoMatches", { query: deferredSearchQuery.trim() })}
 						</p>
@@ -447,18 +395,12 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 						labels={boardLabels}
 						renderSessionCard={(session) => (
 							<BoardSessionCardAdapter
-								participants={participantsBySession.get(session.id)}
-								me={cloudUserId}
 								memory={memoryBySession?.get(session.id)}
 								memoryTone={chipToneOf(session)}
 								onOpen={() => openSession(session)}
 								onOpenArtifact={(path) => openSessionArtifact(session, path)}
 								onOpenArtifacts={() => openSessionArtifacts(session)}
 								onTerminate={!hostId || connected ? ({ deleteArtifacts }) => terminateSession.mutate({ ...session, deleteArtifacts }) : undefined}
-								onShare={canShareSession(session) ? () => {
-									setShareTarget(session);
-									setShareOpen(true);
-								} : undefined}
 								session={session}
 							/>
 						)}
@@ -470,7 +412,7 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 			{hasArchive ? (
 				// Even 4px gap to the divider and the panel's bottom and left edges; the
 				// 30px button puts its text on the same line as the sidebar's Sign in.
-				<div className="flex shrink-0 items-center border-t border-border p-1" data-telemetry-zone="board.footer">
+				<div className="flex shrink-0 items-center border-t border-border p-1">
 					<Button
 						aria-haspopup="dialog"
 						aria-label={t("shell.archivedSessionsAria", { count: archivedCount })}
@@ -490,20 +432,6 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 				</div>
 			) : null}
 			{showStartup ? <DaemonStartupLoader /> : null}
-			{shareTarget?.cloud ? (
-				<ShareSessionDialog
-					open={shareOpen}
-					onOpenChange={setShareOpen}
-					orgId={shareTarget.cloud.orgId}
-					projectId={shareTarget.workspaceId}
-					sessionId={shareTarget.id}
-					sessionName={shareTarget.title}
-					projectName={shareTargetWorkspace?.name}
-					people={teams}
-					standaloneAgent={shareTargetWorkspace?.standaloneAgent}
-					viewOnly={Boolean(shareTarget.cloud.automationRunId)}
-				/>
-			) : null}
 		</div>
 	);
 }

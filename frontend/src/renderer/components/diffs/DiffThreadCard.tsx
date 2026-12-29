@@ -67,7 +67,7 @@ export function DiffThreadCard({ entry, highlighted, hostId, onNext, onPrevious,
 	const fail = (reason: unknown, fallback: string) => setError(reason instanceof Error ? reason.message : fallback);
 
 	const resolve = useMutation({
-		mutationFn: () => resolveThread(first?.url ?? "", thread.id),
+		mutationFn: () => resolveThread(first?.url ?? ""),
 		onMutate: () => setError(null),
 		onSuccess: async () => { state.markResolved(key); await refresh(); },
 		onError: (reason) => fail(reason, t("pr.comments.resolveFailed")),

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { appI18n } from "../i18n";
@@ -10,8 +10,6 @@ import { useLocaleStore } from "../stores/locale-store";
 import { useSoundNotificationsStore } from "../stores/sound-notifications-store";
 import { useTerminalShellStore } from "../stores/terminal-shell-store";
 import { useUiStore } from "../stores/ui-store";
-import { useTelemetryPolicyStore } from "../stores/telemetry-policy-store";
-import { useAnalyticsOptOutStore } from "../stores/analytics-opt-out-store";
 import { TooltipProvider } from "./ui/tooltip";
 
 const { harnessSettingsSectionMock, triageLaunch, captureRendererEventMock } = vi.hoisted(() => ({
@@ -20,10 +18,6 @@ const { harnessSettingsSectionMock, triageLaunch, captureRendererEventMock } = v
 	captureRendererEventMock: vi.fn().mockResolvedValue(true),
 }));
 
-vi.mock("../lib/telemetry", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../lib/telemetry")>()),
-	captureRendererEvent: captureRendererEventMock,
-}));
 vi.mock("../lib/shell-context", () => ({ useShell: () => ({ daemonStatus: { state: "ready" } }) }));
 
 vi.mock("./settings/HarnessSettingsSection", () => ({
@@ -36,7 +30,6 @@ vi.mock("./settings/HarnessSettingsSection", () => ({
 // The real section reads the cloud gate and /me; here it only marks where the
 // General page places it.
 vi.mock("./settings/DefaultCloudSandboxRow", () => ({
-	DefaultCloudSandboxSection: () => <div data-testid="default-cloud-sandbox-section" />,
 }));
 
 vi.mock("./settings/DictationSection", () => ({ DictationSection: () => <div data-testid="dictation-section" /> }));
@@ -68,11 +61,6 @@ const {
 	setKeybindings,
 	setKeybindingRecording,
 	setMacDifferentialUpdates,
-	getTelemetryPolicy,
-	setTelemetryEvents,
-	onTelemetryPolicy,
-	getAnalyticsOptOut,
-	setAnalyticsOptOut,
 	isMacPlatform,
 	isWindowsPlatform,
 	getEditors,
@@ -101,11 +89,6 @@ const {
 	setMacDifferentialUpdates: vi.fn().mockResolvedValue(undefined),
 	// install the per-test policy response. Preserve the bridge's Promise
 	// contract for that initial read as well.
-	getTelemetryPolicy: vi.fn().mockResolvedValue(undefined),
-	setTelemetryEvents: vi.fn(),
-	onTelemetryPolicy: vi.fn(),
-	getAnalyticsOptOut: vi.fn(),
-	setAnalyticsOptOut: vi.fn(),
 	isMacPlatform: vi.fn(() => false),
 	isWindowsPlatform: vi.fn(() => true),
 	getEditors: vi.fn(),
@@ -159,12 +142,7 @@ vi.mock("../lib/bridge", () => ({
 		},
 		featureBuilds: { list: featListBuilds, getActive: featGetActive },
 		editorHandoff: { getEditors, setPreferredEditor },
-		telemetry: { getPolicy: getTelemetryPolicy, setEventsEnabled: setTelemetryEvents, onPolicy: onTelemetryPolicy, getBootstrap: vi.fn(), capture: vi.fn(), getAnalyticsOptOut, setAnalyticsOptOut },
 	},
-}));
-
-vi.mock("../lib/cloud-session", () => ({
-	useCloudSession: () => ({ status: "authenticated", session: { user: { id: "test-user" } } }),
 }));
 
 function renderForm(section: GlobalSettingsSection = "all", focusAgentId?: string, hostId?: string) {
@@ -203,11 +181,6 @@ beforeEach(async () => {
 		setKeybindings,
 		setKeybindingRecording,
 		setMacDifferentialUpdates,
-		getTelemetryPolicy,
-		setTelemetryEvents,
-		onTelemetryPolicy,
-		getAnalyticsOptOut,
-		setAnalyticsOptOut,
 		isMacPlatform,
 		isWindowsPlatform,
 		getEditors,
@@ -243,11 +216,6 @@ beforeEach(async () => {
 	setKeybindings.mockImplementation(async (overrides) => overrides);
 	setKeybindingRecording.mockResolvedValue(undefined);
 	setMacDifferentialUpdates.mockResolvedValue(undefined);
-	getTelemetryPolicy.mockResolvedValue({ eventsEnabled: false, consentGeneration: "generation-off", updatedAt: "2026-08-28T10:15:30.000Z", acknowledged: true, state: "applied", environmentVeto: false, durabilitySupported: true });
-	setTelemetryEvents.mockResolvedValue({ eventsEnabled: true, consentGeneration: "generation-on", updatedAt: "2026-08-28T10:15:31.000Z", acknowledged: true, state: "applied", environmentVeto: false, durabilitySupported: true });
-	onTelemetryPolicy.mockReturnValue(() => undefined);
-	getAnalyticsOptOut.mockResolvedValue(false);
-	setAnalyticsOptOut.mockImplementation(async (optedOut: boolean) => optedOut);
 	getEditors.mockResolvedValue({
 		editors: [
 			{ id: "cursor", name: "Cursor", kind: "editor" },
@@ -267,8 +235,6 @@ beforeEach(async () => {
 		saveError: false,
 	});
 	useUiStore.setState({ developerMode: false, remoteHosts: false, diagnostics: false, dictation: false, windowTranslucency: false, chatSendKeyMode: "enter", chatFollowUpMode: "queue", navigationGestures: false, openOrchestratorOnProjectClick: true });
-	useTelemetryPolicyStore.setState({ view: { eventsEnabled: false, consentGeneration: "generation-off", updatedAt: "2026-08-28T10:15:30.000Z", acknowledged: true, state: "applied", environmentVeto: false, durabilitySupported: true }, loaded: true, saving: false, saveError: false });
-	useAnalyticsOptOutStore.setState({ optedOut: false, loaded: false, saving: false, loadError: false, saveError: false });
 	document.documentElement.lang = "en";
 });
 
@@ -283,17 +249,9 @@ describe("GlobalSettingsForm", () => {
 		expect(toggle).toHaveAttribute("aria-checked", "false");
 		expect(useUiStore.getState().openOrchestratorOnProjectClick).toBe(false);
 		expect(window.localStorage.getItem("ao.openOrchestratorOnProjectClick")).toBe("false");
-		expect(captureRendererEventMock).toHaveBeenCalledWith("ao.projects.click_target_changed", {
-			opens_orchestrator: false,
-			source: "settings",
-		});
 		await user.click(toggle);
 		expect(toggle).toHaveAttribute("aria-checked", "true");
 		expect(window.localStorage.getItem("ao.openOrchestratorOnProjectClick")).toBe("true");
-		expect(captureRendererEventMock).toHaveBeenCalledWith("ao.projects.click_target_changed", {
-			opens_orchestrator: true,
-			source: "settings",
-		});
 	});
 
 	it("shows the Dictation page without Developer Mode", () => {
@@ -369,16 +327,13 @@ describe("GlobalSettingsForm", () => {
 		expect(await screen.findByLabelText("Settings")).toBeInTheDocument();
 		expect(screen.getByText("Appearance")).toBeInTheDocument();
 		expect(screen.getByText("Language")).toBeInTheDocument();
-		// UpdatesSection is lazy-loaded and can take longer than the default async query timeout.
-		// Its sections are "Version" and "Preferences" ("Updates" is the page title).
-		expect(await screen.findByRole("heading", { name: "Version" }, { timeout: 5_000 })).toBeInTheDocument();
-		expect(screen.getByRole("heading", { name: "Preferences" })).toBeInTheDocument();
+		expect(screen.queryByLabelText("Updates channel")).not.toBeInTheDocument();
 		expect(screen.getByText("Advanced")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Report a problem" })).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "GitHub" })).toBeInTheDocument();
 	});
 
-	it("persists developer mode and reveals feature builds", async () => {
+	it("persists developer mode", async () => {
 		const user = userEvent.setup();
 		renderForm();
 		const toggle = await screen.findByRole("switch", { name: "Developer mode" });
@@ -387,16 +342,14 @@ describe("GlobalSettingsForm", () => {
 		await user.click(toggle);
 		expect(window.localStorage.getItem("ao.developerMode")).toBe("true");
 		expect(setMacDifferentialUpdates).toHaveBeenCalledWith(true);
-		await user.click(await screen.findByLabelText("Updates channel", {}, { timeout: 5_000 }));
-		expect(await screen.findByRole("menuitem", { name: "Feature Releases" })).toBeInTheDocument();
 	});
 
-	// Admins pick the org's cloud sandbox without turning on Developer Mode or
-	// the preview Cloud toggle, which builds that force cloud leave off.
-	it("shows the default cloud sandbox outside Developer mode", async () => {
+	it("keeps account, host directory and analytics controls out of General", async () => {
 		renderForm("general");
 		expect(await screen.findByRole("switch", { name: "Developer mode" })).toHaveAttribute("aria-checked", "false");
-		expect(screen.getByTestId("default-cloud-sandbox-section")).toBeInTheDocument();
+		expect(screen.queryByTestId("default-cloud-sandbox-section")).toBeNull();
+		expect(screen.queryByRole("switch", { name: "Share usage analytics" })).toBeNull();
+		expect(screen.queryByRole("switch", { name: "Share error events" })).toBeNull();
 	});
 
 	it("reveals the Orchestrator attribution beta switch only in Developer mode", async () => {
@@ -450,30 +403,6 @@ describe("GlobalSettingsForm", () => {
 		await user.click(toggle);
 		expect(window.localStorage.getItem("ao.diagnostics")).toBe("true");
 		expect(useUiStore.getState().diagnostics).toBe(true);
-	});
-
-	it("keeps Remote hosts in its own page and persists the enable switch", async () => {
-		const user = userEvent.setup();
-		renderForm("remoteHosts");
-		const remoteHosts = await screen.findByRole("switch", { name: "Connect to remote hosts" });
-		expect(remoteHosts).toHaveAttribute("aria-checked", "false");
-		expect(screen.queryByRole("switch", { name: "Developer mode" })).not.toBeInTheDocument();
-
-		await user.click(remoteHosts);
-		expect(window.localStorage.getItem("ao.remoteHosts")).toBe("true");
-		expect(useUiStore.getState().remoteHosts).toBe(true);
-	});
-
-	it("shows the available feature builds after choosing Feature Releases", async () => {
-		const user = userEvent.setup();
-		featListBuilds.mockResolvedValue([]);
-		useUiStore.getState().setDeveloperMode(true);
-		renderForm();
-
-		await user.click(await screen.findByLabelText("Updates channel", {}, { timeout: 5_000 }));
-		await user.click(await screen.findByRole("menuitem", { name: "Feature Releases" }));
-		expect(await screen.findByText("No live feature releases.")).toBeInTheDocument();
-		expect(featListBuilds).toHaveBeenCalled();
 	});
 
 	it("switches settings labels to Simplified Chinese and persists locale", async () => {
@@ -538,58 +467,6 @@ describe("GlobalSettingsForm", () => {
 
 		await waitFor(() => expect(setUiSettings).toHaveBeenCalledWith({ soundNotificationsEnabled: false }));
 		expect(toggle).not.toBeChecked();
-	});
-
-	it("shows pending daemon cleanup without claiming opt-out completed", async () => {
-		setTelemetryEvents.mockResolvedValue({ eventsEnabled: false, consentGeneration: "generation-off-2", updatedAt: "2026-08-28T10:15:31.000Z", acknowledged: false, state: "cleanup_pending", environmentVeto: false, durabilitySupported: true, reason: "cleanup_failed" });
-		useTelemetryPolicyStore.setState({ view: { eventsEnabled: true, consentGeneration: "generation-on", updatedAt: "2026-08-28T10:15:30.000Z", acknowledged: true, state: "applied", environmentVeto: false, durabilitySupported: true }, loaded: true });
-		const user = userEvent.setup(); renderForm();
-		await user.click(await screen.findByRole("switch", { name: "Share error events" }));
-		expect(await screen.findByText("Telemetry is off locally. Daemon cleanup is still pending.")).toBeInTheDocument();
-	});
-
-	it("opts out of PostHog usage analytics from the Privacy section, independent of error events", async () => {
-		const user = userEvent.setup();
-		renderForm();
-		const toggle = await screen.findByRole("switch", { name: "Share usage analytics" });
-		await waitFor(() => expect(toggle).toBeEnabled());
-		expect(toggle).toBeChecked();
-		expect(screen.getByText(/your email is used only as a person property/)).toBeInTheDocument();
-
-		await user.click(toggle);
-
-		await waitFor(() => expect(setAnalyticsOptOut).toHaveBeenCalledWith(true));
-		await waitFor(() => expect(toggle).not.toBeChecked());
-		// The error-event policy is a separate control and was not touched.
-		expect(setTelemetryEvents).not.toHaveBeenCalled();
-	});
-
-	it("labels an analytics preference load failure as a load failure", async () => {
-		getAnalyticsOptOut.mockRejectedValueOnce(new Error("unavailable"));
-		renderForm();
-		expect(await screen.findByText("Could not load the analytics preference.")).toHaveAttribute("role", "alert");
-		expect(screen.queryByText("Could not save the analytics preference.")).not.toBeInTheDocument();
-	});
-
-	it("names the platform restriction instead of claiming cleanup keeps retrying", async () => {
-		useTelemetryPolicyStore.setState({ view: { eventsEnabled: false, consentGeneration: "generation-off", updatedAt: "2026-08-28T10:15:30.000Z", acknowledged: false, state: "cleanup_failed", environmentVeto: false, durabilitySupported: false, reason: "durability_unsupported" }, loaded: true });
-		renderForm();
-		expect(await screen.findByText("Enabling is unavailable on this platform because durable consent writes are not supported.")).toBeInTheDocument();
-		expect(screen.queryByText("Telemetry cleanup failed. Reporting remains disabled while cleanup retries.")).not.toBeInTheDocument();
-	});
-
-	it("does not promise retries for the fail-closed view when the controller is unavailable", async () => {
-		useTelemetryPolicyStore.setState({ view: { eventsEnabled: false, consentGeneration: "unavailable", updatedAt: new Date(0).toISOString(), acknowledged: false, state: "cleanup_failed", environmentVeto: true, durabilitySupported: false, reason: "invalid_authority" }, loaded: true });
-		renderForm();
-		expect(await screen.findByText("Enabling is unavailable on this platform because durable consent writes are not supported.")).toBeInTheDocument();
-		expect(screen.queryByText("Telemetry cleanup failed. Reporting remains disabled while cleanup retries.")).not.toBeInTheDocument();
-	});
-
-	it("names the release gate when a saved opt-in cannot be honoured", async () => {
-		useTelemetryPolicyStore.setState({ view: { eventsEnabled: true, consentGeneration: "generation-on", updatedAt: "2026-08-28T10:15:30.000Z", acknowledged: true, state: "applied", environmentVeto: false, durabilitySupported: true, reason: "release_blocked" }, loaded: true });
-		renderForm();
-		expect(await screen.findByText("Error reporting is disabled by this release's safety gate.")).toBeInTheDocument();
-		expect(screen.queryByText("Telemetry is off locally. Daemon cleanup is still pending.")).not.toBeInTheDocument();
 	});
 
 	it("selects Git Bash as the default Windows terminal", async () => {
@@ -727,319 +604,6 @@ describe("GlobalSettingsForm", () => {
 		expect(screen.queryByRole("dialog", { name: "Report a problem" })).not.toBeInTheDocument();
 	});
 
-	it("shows the nightly warning when the nightly channel is loaded", async () => {
-		getUpdate.mockResolvedValue({ enabled: true, channel: "nightly", nightlyAck: true, feature: null });
-		renderForm();
-		expect(await screen.findByText(/Nightly updates daily and may be unstable or cause data loss/i)).toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
-	});
-
-	it("auto-saves the updates channel while automatic updates are disabled", async () => {
-		renderForm();
-		await userEvent.click(await screen.findByRole("switch", { name: "Automatic updates" }));
-		await waitFor(() =>
-			expect(setUpdate).toHaveBeenCalledWith(expect.objectContaining({ enabled: false, channel: "latest" })),
-		);
-		await screen.findByLabelText("Updates channel");
-		await userEvent.click(screen.getByLabelText("Updates channel"));
-		await userEvent.click(await screen.findByRole("menuitem", { name: "Nightly (Pre-release)" }));
-		await waitFor(() =>
-			expect(setUpdate).toHaveBeenCalledWith(
-				expect.objectContaining({ channel: "nightly", enabled: false, nightlyAck: true, feature: null }),
-			),
-		);
-		// The installed build stays the stable one: no nightly stamp under the version.
-		expect(screen.getByTestId("app-version")).toHaveTextContent("v1.4.0");
-		expect(screen.queryByText(/^1\.4\.0-nightly/)).toBeNull();
-		expect(await screen.findByText(/Nightly updates daily and may be unstable or cause data loss/i)).toBeInTheDocument();
-	});
-
-	it("offers the Release Candidate channel only in Developer Mode", async () => {
-		renderForm();
-		await userEvent.click(await screen.findByLabelText("Updates channel", {}, { timeout: 5000 }));
-		expect(await screen.findByRole("menuitem", { name: "Nightly (Pre-release)" })).toBeInTheDocument();
-		expect(screen.queryByRole("menuitem", { name: "Release Candidate (Pre-release)" })).toBeNull();
-	});
-
-	it("switches to the Release Candidate channel in Developer Mode and checks it", async () => {
-		useUiStore.setState({ developerMode: true });
-		renderForm();
-		await userEvent.click(await screen.findByLabelText("Updates channel", {}, { timeout: 5000 }));
-		await userEvent.click(await screen.findByRole("menuitem", { name: "Release Candidate (Pre-release)" }));
-		await waitFor(() =>
-			expect(setUpdate).toHaveBeenCalledWith(expect.objectContaining({ channel: "rc", nightlyAck: false, feature: null })),
-		);
-		await waitFor(() =>
-			expect(updCheck).toHaveBeenCalledWith(expect.objectContaining({ settings: expect.objectContaining({ channel: "rc" }) })),
-		);
-		expect(await screen.findByText(/Release candidates are the next Stable/i)).toBeInTheDocument();
-	});
-
-	it("shows a saved Release Candidate channel as Stable once Developer Mode is off", async () => {
-		getUpdate.mockResolvedValue({ enabled: false, channel: "rc", nightlyAck: false, feature: null, macDifferentialUpdates: true });
-		renderForm();
-		await waitFor(() => expect(getUpdate).toHaveBeenCalled());
-		expect(await screen.findByText(/Stable is released and tested/i, {}, { timeout: 5000 })).toBeInTheDocument();
-		expect(screen.queryByText(/Release candidates are the next Stable/i)).toBeNull();
-		expect(screen.getByLabelText("Updates channel")).toHaveTextContent("Stable");
-	});
-
-	it("checks the newly selected channel and explains how to switch after an update", async () => {
-		let emit: (s: { state: string; version?: string; requestId?: string }) => void = () => undefined;
-		updOnStatus.mockImplementation((cb: (s: unknown) => void) => {
-			emit = cb as typeof emit;
-			return () => undefined;
-		});
-		renderForm();
-		await userEvent.click(await screen.findByLabelText("Updates channel"));
-		await userEvent.click(await screen.findByRole("menuitem", { name: "Nightly (Pre-release)" }));
-
-		await waitFor(() =>
-			expect(updCheck).toHaveBeenCalledWith(
-				expect.objectContaining({
-					settings: expect.objectContaining({ channel: "nightly" }),
-					requestId: expect.stringMatching(/^channel-update-/),
-				}),
-			),
-		);
-		const requestId = updCheck.mock.calls.at(-1)?.[0]?.requestId;
-		expect(requestId).toMatch(/^channel-update-/);
-		act(() => emit({ state: "available", version: "1.5.0-nightly.202608271200", requestId }));
-		expect(await screen.findByText("Update and restart to switch to Nightly."))
-			.toBeInTheDocument();
-	});
-
-	it("auto-saves when automatic updates are toggled", async () => {
-		renderForm();
-		await userEvent.click(await screen.findByRole("switch", { name: "Automatic updates" }));
-		await waitFor(() =>
-			expect(setUpdate).toHaveBeenCalledWith(expect.objectContaining({ enabled: false, channel: "latest" })),
-		);
-		expect(screen.getByLabelText("Updates channel")).toBeInTheDocument();
-	});
-
-	it("hides the nightly warning on the stable channel", async () => {
-		renderForm();
-		await screen.findByRole("heading", { name: "Version" });
-		expect(screen.queryByText(/Nightly updates daily and may be unstable or cause data loss/i)).not.toBeInTheDocument();
-	});
-
-	it("shows the current app version", async () => {
-		renderForm();
-		await waitFor(() => expect(screen.getByTestId("app-version")).toHaveTextContent("v1.4.0"));
-	});
-
-	it("shows the installed Nightly build separately from the selected update feed", async () => {
-		getVersion.mockResolvedValue("1.4.0-nightly.202608271030");
-		renderForm();
-		// The channel badge is gone (it repeated the channel picker); an installed
-		// nightly shows its base version, with the full stamp in the label's
-		// tooltip and accessible name.
-		await waitFor(() => expect(screen.getByTestId("app-version")).toHaveTextContent("v1.4.0"));
-		expect(screen.getByTestId("app-version")).toHaveAttribute("title", "1.4.0-nightly.202608271030");
-		expect(screen.getByTestId("app-version")).toHaveAttribute("aria-label", "Current version - v1.4.0-nightly.202608271030");
-	});
-
-	it("shows a repeated timeout once and keeps manual retry available", async () => {
-		const message = "Update check timed out. Check your connection and try again.";
-		updGetStatus.mockResolvedValue({ state: "error", message, checkError: message });
-		renderForm("updates");
-		await screen.findByText(message);
-		expect(screen.getAllByText(message)).toHaveLength(1);
-		const retry = screen.getByRole("button", { name: "Check for updates" });
-		expect(retry).toBeEnabled();
-		await userEvent.click(retry);
-		expect(updCheck).toHaveBeenCalledTimes(1);
-	});
-
-	it("preserves a check failure beside a staged update", async () => {
-		const message = "Update check timed out. Check your connection and try again.";
-		updGetStatus.mockResolvedValue({ state: "downloaded", version: "2.0.0", checkError: message });
-		renderForm("updates");
-		expect(await screen.findByText(message)).toBeVisible();
-		expect(screen.getAllByText(message)).toHaveLength(1);
-		expect(screen.getByRole("button", { name: "Restart & install" })).toBeEnabled();
-	});
-
-	it("preserves a different check failure beside an install error", async () => {
-		updGetStatus.mockResolvedValue({ state: "error", message: "Installation failed", checkError: "Update check timed out" });
-		renderForm("updates");
-		expect(await screen.findByText("Installation failed")).toBeVisible();
-		expect(screen.getByText("Update check timed out")).toBeVisible();
-	});
-
-	it("shows an explicit idle update state and triggers a manual check", async () => {
-		renderForm();
-		await waitFor(() => expect(screen.getByTestId("app-version")).toHaveTextContent("v1.4.0"));
-		expect(screen.getByText("Updates haven't been checked yet.")).toBeInTheDocument();
-		await userEvent.click(screen.getByRole("button", { name: "Check for updates" }));
-		expect(updCheck).toHaveBeenCalled();
-	});
-
-	it("shows immediate animated feedback while a manual check is pending", async () => {
-		let finishCheck: () => void = () => undefined;
-		updCheck.mockReturnValue(
-			new Promise<void>((resolve) => {
-				finishCheck = resolve;
-			}),
-		);
-		renderForm();
-		const button = await screen.findByRole("button", { name: "Check for updates" });
-
-		await userEvent.click(button);
-
-		expect(button).toBeDisabled();
-		expect(button).toHaveTextContent(/^Checking for updates$/);
-		expect(button.querySelector(".session-spinner")).toBeInTheDocument();
-		const statusLine = screen.getByTestId("update-status-line");
-		expect(statusLine).not.toHaveTextContent("Checking for updates…");
-		expect(statusLine.querySelector("svg")).toBeNull();
-		// The row keeps the updater's last answer while the button owns the feedback.
-		expect(statusLine).not.toBeEmptyDOMElement();
-
-		act(() => finishCheck());
-		await waitFor(() => expect(button).toBeEnabled(), { timeout: 1_500 });
-	});
-
-	it("stops manual loading when the updater completes before the check invocation settles", async () => {
-		let emit: (status: { state: string; checkedAt?: number; requestId?: string }) => void = () => undefined;
-		updOnStatus.mockImplementation((listener: (status: unknown) => void) => {
-			emit = listener as typeof emit;
-			return () => undefined;
-		});
-		updCheck.mockReturnValue(new Promise<void>(() => undefined));
-		renderForm();
-		const button = await screen.findByRole("button", { name: "Check for updates" });
-
-		await userEvent.click(button);
-		const requestId = updCheck.mock.calls[0]?.[0]?.requestId;
-		expect(requestId).toMatch(/^manual-update-/);
-		act(() => emit({ state: "not-available", checkedAt: Date.now() }));
-		expect(screen.getByTestId("update-status-line")).not.toHaveTextContent("Checking for updates…");
-		expect(button).toBeDisabled();
-
-		act(() => emit({ state: "not-available", checkedAt: Date.now(), requestId }));
-
-		// The row shows the updater's answer at once; the button is released after
-		// the manual check's minimum visible time.
-		expect(screen.getByTestId("update-status-line")).toHaveTextContent("You're on the latest version.");
-		await waitFor(() => expect(button).toBeEnabled(), { timeout: 1_500 });
-	});
-
-	it("stops manual loading when a completed check is immediately followed by the restored staged update", async () => {
-		let emit: (status: { state: string; version?: string; requestId?: string }) => void = () => undefined;
-		updOnStatus.mockImplementation((listener: (status: unknown) => void) => {
-			emit = listener as typeof emit;
-			return () => undefined;
-		});
-		updCheck.mockReturnValue(new Promise<void>(() => undefined));
-		renderForm();
-		const button = await screen.findByRole("button", { name: "Check for updates" });
-
-		await userEvent.click(button);
-		const requestId = updCheck.mock.calls[0]?.[0]?.requestId;
-		expect(requestId).toMatch(/^manual-update-/);
-
-		act(() => {
-			emit({ state: "error", requestId });
-			emit({ state: "downloaded", version: "1.2.3", requestId: "earlier-download" });
-		});
-
-		await waitFor(
-			() => expect(screen.getByTestId("update-status-line")).toHaveTextContent("Downloaded. Restart to finish updating."),
-			{ timeout: 1_500 },
-		);
-		expect(screen.getByRole("button", { name: "Restart & install" })).toBeInTheDocument();
-		// The check control stays available alongside the restart action. Hiding it
-		// once something was staged left a user whose staged build would not
-		// install with a single dead button and no way to re-check.
-		const recheck = await screen.findByRole("button", { name: "Check for updates" }, { timeout: 2_000 });
-		expect(recheck).toBeEnabled();
-	});
-
-	it("accepts a check click while a background check is already running", async () => {
-		// Regression: gating the button on any "checking" status swallowed the
-		// first click whenever Settings was opened during a background check --
-		// as often as every 15 minutes on nightly -- which is what made the button
-		// look like it needed a double-click. The main process serializes updater
-		// operations, so a click during a background check simply queues.
-		updGetStatus.mockResolvedValue({ state: "checking" });
-		updCheck.mockResolvedValue(undefined);
-		renderForm();
-
-		const button = await screen.findByRole("button", { name: "Checking for updates…" });
-		expect(button).toBeEnabled();
-		await userEvent.click(button);
-
-		expect(updCheck).toHaveBeenCalledTimes(1);
-		expect(updCheck.mock.calls[0]?.[0]?.requestId).toMatch(/^manual-update-/);
-	});
-
-	it("shows when the updater last completed a check", async () => {
-		const checkedAt = new Date("2026-08-19T12:51:00.000Z").getTime();
-		updGetStatus.mockResolvedValue({ state: "not-available", checkedAt });
-		renderForm();
-
-		const formatted = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "medium" }).format(checkedAt);
-		// The row says how long ago; the exact time is the tooltip.
-		const checked = await screen.findByTestId("update-checked-at");
-		expect(checked.querySelector("[title]")).toHaveAttribute("title", formatted);
-		expect(screen.getByTestId("update-status-line")).toHaveTextContent("You're on the latest version.");
-	});
-
-	it("offers an Update button when an update is available and downloads it", async () => {
-		let emit: (s: { state: string; version?: string; requestId?: string }) => void = () => undefined;
-		updOnStatus.mockImplementation((cb: (s: unknown) => void) => {
-			emit = cb as typeof emit;
-			return () => undefined;
-		});
-		renderForm();
-		await screen.findByRole("button", { name: "Check for updates" });
-		act(() => emit({ state: "available", version: "1.2.3" }));
-		const updateBtn = await screen.findByRole("button", { name: "Update to v1.2.3" });
-		await userEvent.click(updateBtn);
-		expect(updDownload).toHaveBeenCalled();
-	});
-
-	it("offers Restart & install once downloaded and asks before quitting", async () => {
-		let emit: (s: { state: string; version?: string; requestId?: string }) => void = () => undefined;
-		updOnStatus.mockImplementation((cb: (s: unknown) => void) => {
-			emit = cb as typeof emit;
-			return () => undefined;
-		});
-		renderForm();
-		await screen.findByRole("button", { name: "Check for updates" });
-		act(() => emit({ state: "downloaded", version: "1.2.3" }));
-		const installBtn = await screen.findByRole("button", { name: "Restart & install" });
-		await userEvent.click(installBtn);
-
-		// Installing quits the app, which costs a turn on any chat session running
-		// a daemon-owned driver, so the click opens the confirmation instead of
-		// tearing the app down on one click.
-		expect(updInstall).not.toHaveBeenCalled();
-		expect(useUiStore.getState().updateInstallPromptOpen).toBe(true);
-	});
-
-	it("shows a non-error restart nudge when automatic checks keep failing on the network", async () => {
-		updGetStatus.mockResolvedValue({ state: "not-available", staleCheckNudge: true });
-		renderForm();
-		const nudge = await screen.findByText(
-			"Updates haven't been able to check for a while — restarting the app usually fixes this.",
-		);
-		expect(nudge).toBeInTheDocument();
-		// The nudge is a warning, not an error, and the normal status still shows.
-		expect(screen.getByText("You're on the latest version.")).toBeInTheDocument();
-	});
-
-	it("shows localized restart guidance for a net:: error status", async () => {
-		updGetStatus.mockResolvedValue({ state: "error", message: "net::ERR_FAILED", netError: true });
-		renderForm();
-		const guidance = await screen.findByText(
-			"Couldn't reach the update server — the app's network connection appears stuck. Restarting the app usually fixes this.",
-		);
-		expect(guidance).toBeInTheDocument();
-	});
-
 	it("opens a standalone agent with the report prompt filled in", async () => {
 		renderForm();
 		await userEvent.click(await screen.findByRole("button", { name: "Report a problem" }));
@@ -1062,70 +626,4 @@ describe("GlobalSettingsForm", () => {
 		expect(writeText).not.toHaveBeenCalled();
 	});
 
-	it("surfaces a Return action for a persisted feature pin", async () => {
-		// A pin persists in settings but is not yet running; updates are on the stable channel.
-		getUpdate.mockResolvedValue({ enabled: true, channel: "latest", nightlyAck: false, feature: { pr: 2270 } });
-		featGetActive.mockResolvedValue(null);
-		renderForm();
-		// The concealed pin is announced even though the channel option/picker are hidden.
-		expect(await screen.findByText("PR #2270 is pinned but not yet installed.")).toBeInTheDocument();
-		// The fall-home copy must be truthful: automatic updates keep tracking the pin,
-		// they do NOT silently return the user home on the next check.
-		expect(
-			screen.getByText(
-			/Automatic updates, if enabled, keep tracking PR #2270 until you return home or the build retires\./i,
-			),
-		).toBeInTheDocument();
-		await userEvent.click(screen.getByLabelText("Updates channel"));
-		await userEvent.keyboard("{Escape}");
-		// Return delegates to the single updater-serialized returnHome operation.
-		await userEvent.click(screen.getByRole("button", { name: "Return to Stable" }));
-		await waitFor(() => expect(updReturnHome).toHaveBeenCalledWith(expect.any(String)));
-		expect(updCheck).not.toHaveBeenCalled();
-	});
-
-	it("returns to Stable, then auto-progresses check -> download -> install", async () => {
-		getUpdate.mockResolvedValue({ enabled: true, channel: "latest", nightlyAck: false, feature: { pr: 2270 } });
-		featGetActive.mockResolvedValue({ pr: 2270 });
-		let emit: (s: { state: string; version?: string; requestId?: string }) => void = () => undefined;
-		updOnStatus.mockImplementation((cb: (s: unknown) => void) => {
-			emit = cb as typeof emit;
-			return () => undefined;
-		});
-		renderForm();
-
-		const returnBtn = await screen.findByRole("button", { name: "Return to Stable" }, { timeout: 5_000 });
-		await userEvent.click(returnBtn);
-
-		await waitFor(() => expect(updReturnHome).toHaveBeenCalledWith(expect.any(String)));
-		const requestId = updReturnHome.mock.calls[0]?.[0] as string;
-
-		act(() => emit({ state: "available", version: "1.3.0", requestId }));
-		await waitFor(() => expect(updDownload).toHaveBeenCalledWith(requestId));
-		act(() => emit({ state: "downloaded", version: "1.3.0", requestId }));
-		await waitFor(() => expect(updInstall).toHaveBeenCalled());
-	});
-});
-
-it("keeps running version separate while live download progress becomes install readiness without remounting", async () => {
-	let emit!: (status: import("../../main/update-settings").UpdateStatus) => void;
-	updOnStatus.mockImplementation((listener) => { emit = listener; return () => undefined; });
-	renderForm("updates");
-	await screen.findByTestId("app-version");
-	// Assert detailed progress in the status row, independently of the action label.
-	const statusLine = within(screen.getByTestId("update-status-line"));
-	act(() => emit({ state: "downloading", version: "2.0.0" }));
-	expect(statusLine.getByText("Starting download…")).toBeVisible();
-	expect(screen.queryByRole("button", { name: "Update to v2.0.0" })).toBeNull();
-	act(() => emit({ state: "downloading", version: "2.0.0", percent: 42, transferred: 42_000_000, total: 100_000_000 }));
-	expect(statusLine.getByText("Downloading… 42%")).toBeVisible();
-	expect(screen.getByText("42.0 / 100.0 MB")).toBeVisible();
-	expect(screen.getByText("Updating to v2.0.0")).toBeVisible();
-	expect(screen.getByTestId("app-version")).toHaveTextContent("v1.4.0");
-	act(() => emit({ state: "preparing", version: "2.0.0", percent: 100, staged: { version: "2.0.0", stagedAt: 10, escalated: false, ready: false } }));
-	expect(statusLine.getByText("Preparing update…")).toBeVisible();
-	expect(screen.queryByRole("button", { name: "Restart & install" })).toBeNull();
-	act(() => emit({ state: "downloaded", version: "2.0.0" }));
-	expect(screen.getByRole("button", { name: "Restart & install" })).toBeEnabled();
-	expect(screen.getByTestId("app-version")).toHaveTextContent("v1.4.0");
 });

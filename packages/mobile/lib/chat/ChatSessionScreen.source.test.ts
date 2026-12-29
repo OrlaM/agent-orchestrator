@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 const screenSource = readFileSync(new URL("./ChatSessionScreen.tsx", import.meta.url), "utf8");
 const composerSource = readFileSync(new URL("./ChatComposer.tsx", import.meta.url), "utf8");
 const apiSource = readFileSync(new URL("./api.ts", import.meta.url), "utf8");
-const cloudScreenSource = readFileSync(new URL("../cloud/CloudSessionScreen.tsx", import.meta.url), "utf8");
 const archivedScreenSource = readFileSync(new URL("./ArchivedChatScreen.tsx", import.meta.url), "utf8");
 const timelineSource = readFileSync(new URL("./ChatTimeline.tsx", import.meta.url), "utf8");
 
@@ -47,8 +46,6 @@ describe("active turn controls", () => {
 	it("offers a queued message's actions only where the host takes them", () => {
 		expect(composerSource).toContain("{canSteer && onPromoteQueuedTurn ? <Pressable");
 		expect(composerSource).toContain("{onCancelQueuedTurn ? <Pressable");
-		expect(cloudScreenSource).toContain("onPromoteQueuedTurn={queuedActions.steer ? promoteQueuedTurn : undefined}");
-		expect(cloudScreenSource).toContain("onCancelQueuedTurn={queuedActions.delete ? cancelQueuedTurn : undefined}");
 	});
 
 	it("keeps the queued row compact without a second labeled steer pill", () => {
@@ -137,7 +134,6 @@ describe("ao://sessions links in the conversation", () => {
 	it.each([
 		["ChatSessionScreen", screenSource, "currentHostId"],
 		["ArchivedChatScreen", archivedScreenSource, "currentHostId"],
-		["CloudSessionScreen", cloudScreenSource, "CLOUD_HOST_ID"],
 	])("%s opens an artifact link in the artifact viewer on this conversation's machine", (_name, source, host) => {
 		const openLink = source.slice(source.indexOf("const openLink = useCallback"));
 		const body = openLink.slice(0, openLink.indexOf("}, ["));
@@ -146,25 +142,6 @@ describe("ao://sessions links in the conversation", () => {
 		expect(body.indexOf("artifactLink(url)")).toBeLessThan(body.indexOf("openGitHub("));
 	});
 
-	// Away from the active organization (a shared chat, or a member chat of another
-	// organization), the target is this chat's organization's only once Cloud has it there.
-	it("records a Cloud artifact link's organization only after Cloud confirms the target is there", () => {
-		const openLink = cloudScreenSource.slice(cloudScreenSource.indexOf("const openLink = useCallback"));
-		const body = openLink.slice(openLink.indexOf("const artifact = artifactLink(url);"), openLink.indexOf("}, ["));
-		expect(body).toContain("if (!orgId || orgId === org?.id || artifact.sessionId === sessionId) {");
-		expect(body).toContain("void client.getSession(orgId, artifact.sessionId).then(");
-		expect(body).toMatch(/\(\) => \{\s*if \(!current\(\)\) return;\s*rememberSessionOrg\(artifact\.sessionId, orgId\);\s*openArtifact\(\);/);
-		expect(body).not.toContain("isShared");
-	});
-
-	it("drops a Cloud artifact lookup that finishes after the reader left or tapped another link, and opens nothing on a failed read", () => {
-		const openLink = cloudScreenSource.slice(cloudScreenSource.indexOf("const openLink = useCallback"));
-		const body = openLink.slice(0, openLink.indexOf("}, ["));
-		// useFocusedRequest.test.ts covers the dropping itself, including a blur and a return.
-		expect(body).toContain("const current = beginLinkOpen();");
-		expect(body).toMatch(/\(cause\) => \{\s*if \(!current\(\)\) return;\s*if \(cause instanceof CloudError && \(cause\.status === 404 \|\| cause\.status === 403\)\) openArtifact\(\);\s*else Alert\.alert\("Couldn't open this artifact", cloudErrorMessage\(cause\)\);/);
-		expect(cloudScreenSource).toContain("const beginLinkOpen = useFocusedRequest(sessionId, navigation);");
-	});
 });
 
 describe("the composer and the keyboard", () => {
@@ -188,47 +165,13 @@ describe("the composer and the keyboard", () => {
 		expect(screenSource).toContain("offset: dragOffset,");
 		expect(layout).toContain("<KeyboardMotionScope>");
 		const spawnSource = readFileSync(new URL("../../app/spawn.tsx", import.meta.url), "utf8");
-		for (const source of [screenSource, cloudScreenSource, spawnSource]) {
+		for (const source of [screenSource, spawnSource]) {
 			expect(source).toContain("<FloatingComposerLayout");
 			expect(source).toContain("keyboard={chatKeyboard}");
 			expect(source).not.toContain("KeyboardAvoidingView");
 		}
 		expect(spawnSource).toContain("useChatKeyboard({ underHeader: SYSTEM_GLASS_HEADER, floating: true })");
 		expect(screenSource.indexOf("composer={<>")).toBeLessThan(screenSource.indexOf("<StableChatComposer"));
-	});
-	// The root padded for the keyboard shrank the list, which then chased its end
-	// from JS a frame or more behind the keys: the text lagged, then jumped up.
-	it("lets the conversation make its own room for the keyboard, local and Cloud alike", () => {
-		for (const source of [screenSource, cloudScreenSource]) {
-			expect(source).not.toContain("KeyboardAvoidingView");
-			expect(source).toContain("keyboardOffset={chatKeyboard.listKeyboardOffset}");
-		}
-	});
-	// Padding that followed the pill opening (a measured height, then React)
-	// left it over the last line until the list jumped up after the keyboard.
-	it("pads the conversation for the composer fully open, local and Cloud alike", () => {
-		for (const source of [screenSource, cloudScreenSource]) {
-			expect(source).toContain("useComposerPadding(composerDeficit, composerFieldGrowth, composerMeasured, COMPOSER_SETTLE_MS,");
-			// A composer that opened before takes its settled padding at once (composerOpening).
-			expect(source).toContain("if (!measured) return;\n\t\tsetComposerPadded(true);\n\t\tcomposerOpens.settledAt(padding);");
-			expect(source).toContain("openDeficit={composerDeficit}");
-			// Only a padding settled once the composer worked out its pill is remembered (useComposerPadding).
-			expect(source).toContain("openDeficitMeasured={composerMeasured}");
-			// Lines typed lift the conversation on the UI thread instead of through its padding.
-			expect(source).toContain("fieldGrowth={composerFieldGrowth}");
-			expect(source).toContain("composerGrowth={composerFieldGrowth}");
-			// The conversation opens already padded for it (ChatTimeline's `insetsPending`). A padding
-			// settled before the composer worked out its pill is short, so it does not end the wait:
-			// taken for the padding, the measured one could land with the reveal, and the conversation
-			// drew a frame short of its end (3 of 24 launches into a chat on an iPhone 17 Pro Max).
-			expect(source).toContain("insetsPending={!composerPadded}");
-			expect(source).not.toContain("insetsPending={composerHeight === 0}");
-			// Drawn alike before, its padding is known at its first layout, so the opening does not wait out the settle hidden.
-			expect(source).toContain("const known = composerOpens.laidOut(height, composerIsCard.current);\n\t\tif (known !== undefined) {\n\t\t\tsetComposerHeight(known);\n\t\t\tsetComposerPadded(true);\n\t\t}");
-			expect(source).toContain("composerOpens.settledAt(padding);");
-		}
-		// Measured once the field row has laid out (or a request card stands in), after the deficit is written.
-		expect(composerSource).toContain("if (openDeficitMeasured && !openDeficitMeasured.value && (!pillShown || pillBase.value > 0)) openDeficitMeasured.value = true;");
 	});
 	// Focus reaches JS late, so a pill opened by its own state opened after the keyboard had landed.
 	it("opens the pill with the keyboard, reading the shared values in each worklet", () => {
@@ -291,8 +234,7 @@ describe("dragging the keyboard down", () => {
 
 	it("drags the keyboard only on the session chat, the screen that does it on both platforms", () => {
 		const reviewerSource = readFileSync(new URL("../../app/reviewer/[reviewId].tsx", import.meta.url), "utf8");
-		const cloudReviewerSource = readFileSync(new URL("../cloud/CloudReviewerScreen.tsx", import.meta.url), "utf8");
-		for (const source of [cloudScreenSource, reviewerSource, cloudReviewerSource]) {
+		for (const source of [reviewerSource]) {
 			expect(source).not.toContain("dragDismissesKeyboard");
 			expect(source).not.toContain("KeyboardGestureArea");
 		}

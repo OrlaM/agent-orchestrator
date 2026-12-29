@@ -380,7 +380,7 @@ describe("jump to latest", () => {
 		// `bottomInset` holds the composer open; the jump shows only while it is
 		// closed, so it drops by the controls row the closed pill does not draw,
 		// rather than floating that far above the pill.
-		for (const file of ["./ChatSessionScreen.tsx", "../cloud/CloudSessionScreen.tsx"]) {
+		for (const file of ["./ChatSessionScreen.tsx"]) {
 			const screen = readFileSync(new URL(file, import.meta.url), "utf8");
 			expect(screen).toContain("onExpandedChange={composerOpen.set}");
 			expect(screen).toContain("composerDeficit={composerDeficit}\n");
@@ -726,16 +726,5 @@ describe("conversation list row motion", () => {
 		const motion = readFileSync(new URL("./TurnFoldMotion.tsx", import.meta.url), "utf8");
 		expect(motion).toContain("entering={FadeIn.duration(CROSSFADE_MS)}");
 		expect(motion).not.toContain("exiting=");
-	});
-});
-
-describe("rendered pages", () => {
-	// A cloud session's chat frames its control plane's pages; a machine's chat never does.
-	it("reads a cloud render route only inside a cloud session's chat", () => {
-		expect(source).toContain("const cloudChat = useCloudChat();");
-		expect(source).toContain('readRenderRef(item.detail, cloudChat ? "cloud" : "machine")');
-		for (const screen of ["../cloud/CloudSessionScreen.tsx", "../cloud/CloudReviewerScreen.tsx"]) {
-			expect(readFileSync(new URL(screen, import.meta.url), "utf8"), screen).toMatch(/<CloudChatScope value>\s*<ChatTimeline/);
-		}
 	});
 });

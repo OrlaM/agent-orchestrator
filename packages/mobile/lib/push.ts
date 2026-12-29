@@ -109,6 +109,7 @@ function orderedMutation<T>(action: () => Promise<T>): Promise<T> {
 }
 
 type Registration = {
+	optedIn?: boolean;
 	token: string;
 	hostId?: string;
 	host: string;
@@ -284,16 +285,6 @@ export async function expoPushToken({ ask }: { ask: boolean }): Promise<string |
 // reachable", which are very different problems. Idempotent: the daemon upserts
 // by token, so this is also the foreground-refresh path (D7).
 //
-// `ask` decides whether this call may spend the user's one-shot OS permission
-// prompt. Automatic callers (post-connect, foreground refresh) pass false and
-// register only if permission was already granted. Only a call the user
-// deliberately initiated passes true: the Settings switch, a successful QR
-// scan in the pair screen, and a new pairing typed into Connect manually.
-// Pairing is the user choosing to link this
-// phone to a machine, and without asking there, a new device stays unregistered
-// until the user finds the Settings switch. Never pass true from the automatic
-// reconnect paths: there the prompt would fire on every fresh connect, unrelated
-// to anything the user just did.
 async function registerForPushNow(
 	cfg: ServerConfig,
 	{ ask }: { ask: boolean },
@@ -305,7 +296,7 @@ async function registerForPushNow(
 	if (!hasServer(cfg)) return { ok: false, reason: "not-configured" };
 	// A queued refresh can outlive removal. Never resurrect its remote pairing.
 	if (cfg.hostId && !(await findHost(cfg.hostId))) return { ok: false, reason: "not-configured" };
-	await migrateRegistration();
+	if (!ask && !(await loadRegistration(cfg))?.optedIn) return { ok: false, reason: "not-configured" };
 
 	// Remote push tokens are only issued on physical devices.
 	if (!Device.isDevice) return { ok: false, reason: "unsupported" };
@@ -363,6 +354,7 @@ async function registerForPushNow(
 
 	if (cfg.hostId && !(await findHost(cfg.hostId))) return { ok: false, reason: "not-configured" };
 	await saveRegistration({
+		optedIn: true,
 		token,
 		hostId: cfg.hostId,
 		host: cfg.host,
@@ -397,7 +389,7 @@ export async function getPushStatus(cfg: ServerConfig | null): Promise<PushStatu
 		supported: Device.isDevice,
 		granted: perm.status === "granted",
 		canAskAgain: perm.canAskAgain ?? true,
-		registered: !!reg && !!cfg && sameDaemon(reg, cfg),
+		registered: reg?.optedIn === true,
 	};
 }
 

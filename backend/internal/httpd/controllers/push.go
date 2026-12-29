@@ -97,6 +97,7 @@ func (c *PushController) register(w http.ResponseWriter, r *http.Request) {
 	}
 	now := c.now()
 	dev := mobilebridge.PushDevice{
+		ExpoOptIn:  req.Token != "" && r.Header.Get("X-AO-Expo-Push") == "on",
 		InstallID:  installID,
 		Token:      req.Token,
 		Platform:   req.Platform,

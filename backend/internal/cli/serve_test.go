@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,7 +19,6 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/config"
 	"github.com/aoagents/agent-orchestrator/backend/internal/daemonmeta"
 	"github.com/aoagents/agent-orchestrator/backend/internal/runfile"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionenv"
 )
 
 // fakeServeDaemon answers /healthz and /readyz as the Orchestrator daemon
@@ -72,7 +70,6 @@ func TestServeReusesRunningDaemon(t *testing.T) {
 
 func TestServeStartsDetachedDaemonAndWaitsForReady(t *testing.T) {
 	cfg := setConfigEnv(t)
-	t.Setenv("AO_TELEMETRY_REMOTE", "off")
 	srv := fakeServeDaemon(t, 5151)
 	port := serverPort(t, srv.URL)
 	var got processStartConfig
@@ -100,9 +97,6 @@ func TestServeStartsDetachedDaemonAndWaitsForReady(t *testing.T) {
 	}
 	if env["AO_PORT"] != "4123" {
 		t.Fatalf("AO_PORT = %q, want the --port value", env["AO_PORT"])
-	}
-	if env["AO_TELEMETRY_REMOTE"] != "off" {
-		t.Fatalf("explicit AO_TELEMETRY_REMOTE=off was overridden: %q", env["AO_TELEMETRY_REMOTE"])
 	}
 	res := decodeServeResult(t, out)
 	if res.Status != "ready" || res.PID != 5151 || res.Port != port || res.Reused {
@@ -165,84 +159,6 @@ func TestDaemonExitedErrorNamesDataDirLock(t *testing.T) {
 	if !strings.Contains(err.Error(), "another Orchestrator process holds the data dir /d") {
 		t.Fatalf("err = %v", err)
 	}
-}
-
-func TestServeEnvTelemetry(t *testing.T) {
-	previousKey := servePostHogKey
-	servePostHogKey = "phc_test"
-	t.Cleanup(func() { servePostHogKey = previousKey })
-	t.Setenv("AO_TELEMETRY_REMOTE", "posthog")
-	cases := []struct {
-		name       string
-		base       []string
-		optedOut   bool
-		version    string
-		wantRemote string
-	}{
-		{name: "release build exports like the app", version: "1.2.3", wantRemote: "posthog"},
-		{name: "dev build never exports", version: "dev", wantRemote: "off"},
-		{name: "app opt-out", version: "1.2.3", optedOut: true, wantRemote: "off"},
-		{name: "app opt-out beats inherited env", base: []string{"AO_TELEMETRY_REMOTE=posthog"}, version: "1.2.3", optedOut: true, wantRemote: "off"},
-		{name: "DO_NOT_TRACK", base: []string{"DO_NOT_TRACK=1"}, version: "1.2.3", wantRemote: "off"},
-		{name: "DO_NOT_TRACK beats inherited env", base: []string{"DO_NOT_TRACK=1", "AO_TELEMETRY_REMOTE=posthog"}, version: "1.2.3", wantRemote: "off"},
-		{name: "DO_NOT_TRACK=0 is not an opt-out", base: []string{"DO_NOT_TRACK=0"}, version: "1.2.3", wantRemote: "posthog"},
-		{name: "explicit env wins", base: []string{"AO_TELEMETRY_REMOTE=off"}, version: "1.2.3", wantRemote: "off"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			env := serveEnv(append([]string{"PATH=/bin", "AO_OWNER=app"}, tc.base...), 0, tc.optedOut, tc.version)
-			m := envMap(env)
-			if m["AO_TELEMETRY_REMOTE"] != tc.wantRemote {
-				t.Fatalf("AO_TELEMETRY_REMOTE = %q, want %q", m["AO_TELEMETRY_REMOTE"], tc.wantRemote)
-			}
-			if _, ok := m["AO_OWNER"]; ok || m["PATH"] != "/bin" {
-				t.Fatalf("env kept an inherited AO_OWNER or lost caller values: %v", m)
-			}
-			if _, ok := m["AO_PORT"]; ok {
-				t.Fatalf("AO_PORT set without --port: %v", m)
-			}
-			if m["AO_TELEMETRY_POSTHOG_KEY"] != servePostHogKey || m["AO_TELEMETRY_EVENTS"] != "on" {
-				t.Fatalf("telemetry defaults missing: %v", m)
-			}
-		})
-	}
-}
-
-func TestTelemetryOptedOutReadsAppMarker(t *testing.T) {
-	dir := t.TempDir()
-	if telemetryOptedOut(dir) {
-		t.Fatal("opted out without a marker")
-	}
-	if err := os.WriteFile(filepath.Join(dir, "telemetry_opt_out"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if !telemetryOptedOut(dir) {
-		t.Fatal("the app's opt-out marker was not honoured")
-	}
-}
-
-// Source builds must have no production telemetry credentials.
-func TestServePostHogKeyMatchesDesktopApp(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("..", "..", "..", "frontend", "src", "shared", "posthog-config.ts"))
-	if err != nil {
-		t.Skipf("frontend source not available: %v", err)
-	}
-	if servePostHogKey != "" || !strings.Contains(string(src), `DEFAULT_POSTHOG_PROJECT_KEY = ""`) {
-		t.Fatalf("servePostHogKey differs from DEFAULT_POSTHOG_PROJECT_KEY in posthog-config.ts")
-	}
-}
-
-// A login-time service start is bootstrapping, not usage, like `ao start`.
-func TestServeDoesNotEmitCLIInvocation(t *testing.T) {
-	for _, cmd := range NewRootCommand(Deps{}).Commands() {
-		if cmd.Name() == "serve" {
-			if shouldEmitCLIInvocation(cmd) {
-				t.Fatal("ao serve emits cli-invoked")
-			}
-			return
-		}
-	}
-	t.Fatal("serve not registered")
 }
 
 // fakeServeDaemonIn is fakeServeDaemon reporting the data dir it serves, as
@@ -557,7 +473,7 @@ func TestApplyProcessEnvRemovesInheritedOwner(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if err := applyProcessEnv(serveEnv(os.Environ(), 4100, false, "dev")); err != nil {
+	if err := applyProcessEnv(serveEnv(os.Environ(), 4100)); err != nil {
 		t.Fatal(err)
 	}
 	if v, ok := os.LookupEnv("AO_OWNER"); ok {
@@ -646,7 +562,7 @@ func TestServeEnvScrubsCallerSession(t *testing.T) {
 		"AO_SESSION_ID=ao-1", "AO_SESSION=ao-1", "AO_PROJECT_ID=p", "AO_OWNER=app", "AO_APP_RUN_ID=r",
 		"AO_DATA_DIR=/d", "AO_RUN_FILE=/r.json", "AO_PORT=3101",
 	}
-	env := envMap(serveEnv(base, 0, false, "dev"))
+	env := envMap(serveEnv(base, 0))
 	for _, k := range []string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_TOKEN", "CODEX_THREAD_ID", "GEMINI_CLI", "CURSOR_AGENT", "OPENCODE", "AI_AGENT", "AO_SESSION_ID", "AO_SESSION", "AO_PROJECT_ID", "AO_OWNER", "AO_APP_RUN_ID"} {
 		if v, ok := env[k]; ok {
 			t.Errorf("%s=%q reached the daemon", k, v)
@@ -656,24 +572,6 @@ func TestServeEnvScrubsCallerSession(t *testing.T) {
 		if env[k] != want {
 			t.Errorf("%s = %q, want %q kept", k, env[k], want)
 		}
-	}
-}
-
-func TestServeAnalyticsNoticeShownOnce(t *testing.T) {
-	cfg := setConfigEnv(t)
-	c := config.Config{RunFilePath: cfg.runFile}
-	var first, second, off bytes.Buffer
-	noteAnalyticsOnce(&off, c, []string{"AO_TELEMETRY_REMOTE=off"})
-	noteAnalyticsOnce(&first, c, []string{"AO_TELEMETRY_REMOTE=posthog"})
-	noteAnalyticsOnce(&second, c, []string{"AO_TELEMETRY_REMOTE=posthog"})
-	if off.Len() != 0 {
-		t.Fatalf("notice printed with analytics off: %q", off.String())
-	}
-	if !strings.Contains(first.String(), "DO_NOT_TRACK=1") {
-		t.Fatalf("first notice = %q, want the opt-out", first.String())
-	}
-	if second.Len() != 0 {
-		t.Fatalf("notice printed twice: %q", second.String())
 	}
 }
 
@@ -847,21 +745,6 @@ func TestServeForegroundStopWhileDaemonBoots(t *testing.T) {
 
 // On Windows environment names are case-insensitive, so a mixed-case
 // opt-out must still turn analytics off.
-func TestServeEnvHonoursMixedCaseOptOutOnWindows(t *testing.T) {
-	old := sessionenv.CaseInsensitiveEnv
-	t.Cleanup(func() { sessionenv.CaseInsensitiveEnv = old })
-	sessionenv.CaseInsensitiveEnv = true
-	env := envMap(serveEnv([]string{"Do_Not_Track=1", "Ao_Telemetry_Remote=posthog", "Path=C:\\bin"}, 0, false, "1.2.3"))
-	if env["AO_TELEMETRY_REMOTE"] != "off" {
-		t.Fatalf("AO_TELEMETRY_REMOTE = %q, want off for Do_Not_Track=1 (env %v)", env["AO_TELEMETRY_REMOTE"], env)
-	}
-	for k := range env {
-		if strings.EqualFold(k, "AO_TELEMETRY_REMOTE") && k != "AO_TELEMETRY_REMOTE" {
-			t.Fatalf("mixed-case %s survives next to AO_TELEMETRY_REMOTE", k)
-		}
-	}
-}
-
 // A stop that lands right after existingDaemon saw the daemon booting, before
 // waitServeReady's first poll, is still a stop: serve exits 0.
 func TestServeForegroundStopRightAfterBootingObservation(t *testing.T) {
@@ -1161,19 +1044,6 @@ func TestWaitForReplacementRemembersBootingAppReplacement(t *testing.T) {
 	}
 }
 
-func TestTelemetryOptedOutFailsClosed(t *testing.T) {
-	notADir := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(notADir, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if !telemetryOptedOut(notADir) {
-		t.Fatal("an opt-out marker that cannot be checked must count as opted out")
-	}
-	if telemetryOptedOut(t.TempDir()) {
-		t.Fatal("a marker known to be absent is not an opt-out")
-	}
-}
-
 func TestApplyProcessEnvKeepsEmptyValues(t *testing.T) {
 	before := os.Environ()
 	t.Cleanup(func() { _ = applyProcessEnv(before) })
@@ -1429,37 +1299,5 @@ func TestServeForegroundAlternatingNotReadyAndUnhealthyIsBounded(t *testing.T) {
 	}
 	if waited := h.now.Sub(since); waited < serveReplacementReadyWait-2*serveWatchInterval {
 		t.Fatalf("gave up after %s; it gets %s", waited, serveReplacementReadyWait)
-	}
-}
-
-func TestServeSourceBuildDefaultsToLocalTelemetry(t *testing.T) {
-	previousKey := servePostHogKey
-	servePostHogKey = ""
-	t.Cleanup(func() { servePostHogKey = previousKey })
-	for _, version := range []string{"dev", "1.2.3", "1.2.3-rc.1", "1.2.3-nightly.202612060000"} {
-		env := envMap(serveEnv(nil, 0, false, version))
-		if env["AO_TELEMETRY_REMOTE"] != "off" || env["AO_TELEMETRY_EVENTS"] != "on" {
-			t.Fatalf("source build %s enabled remote export: %v", version, env)
-		}
-	}
-}
-
-func TestServeReleaseDefaultsToLocalTelemetryInCIAndContainers(t *testing.T) {
-	previousKey := servePostHogKey
-	servePostHogKey = "phc_test"
-	t.Cleanup(func() { servePostHogKey = previousKey })
-	t.Setenv("AO_TELEMETRY_REMOTE", "")
-	for _, tc := range []struct{ name, ci, container string }{
-		{"CI", "1", ""},
-		{"container", "0", "podman"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("AO_TELEMETRY_CI", tc.ci)
-			t.Setenv("container", tc.container)
-			env := envMap(serveEnv(nil, 0, false, "1.2.3"))
-			if env["AO_TELEMETRY_REMOTE"] != "off" || env["AO_TELEMETRY_EVENTS"] != "on" {
-				t.Fatalf("want local-only telemetry in %s, got remote=%q events=%q", tc.name, env["AO_TELEMETRY_REMOTE"], env["AO_TELEMETRY_EVENTS"])
-			}
-		})
 	}
 }

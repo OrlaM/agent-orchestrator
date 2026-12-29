@@ -9,17 +9,10 @@ import { ReviewerSelect } from "./ReviewerSelect";
 import { ReviewerPicker } from "./ReviewerPicker";
 import type { AgentModelCatalog } from "../hooks/useAgentModelsQuery";
 
-vi.mock("../hooks/useCloudCp", () => ({
-	useCloudCp: () => ({ ready: false, baseUrl: "https://cp.test", userId: "user", client: {} }),
-}));
-
 function renderPicker(harness: string, models: AgentModelCatalog["models"], props: Partial<ComponentProps<typeof ReviewerPicker>> = {}) {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 	client.setQueryData(["agent-models", harness, ""], { agentId: harness, selectionMode: "catalog", models });
 	client.setQueryData(["settings"], {});
-	if (props.cloudOrgId) client.setQueryData(["cloud-agent-models", "https://cp.test", "user", props.cloudOrgId, harness, "", ""], {
-		source: "worker", models: models.map((item) => ({ id: item.id, displayName: item.label, default: item.isDefault })),
-	});
 	const onConfigChange = vi.fn();
 	render(<QueryClientProvider client={client}><ReviewerPicker
 		ariaLabel="Reviewer" value={harness} defaultHarness={harness} projectId="project"
@@ -57,18 +50,6 @@ describe("ReviewerPicker", () => {
 		]);
 		await userEvent.click(screen.getByRole("menuitemradio", { name: "GPT 5 Low Thinking Fast" }));
 		expect(onConfigChange).toHaveBeenCalledWith({ model: "gpt-5-low-thinking-fast" });
-	});
-
-	it("uses an inherited agy variant from the Cloud catalog", async () => {
-		const onConfigChange = renderPicker("agy", [
-			{ id: "gemini-4-neon-high", label: "Gemini 4 Neon (High)" },
-			{ id: "gemini-4-neon-low", label: "Gemini 4 Neon (Low)" },
-		], { inherited: { model: "gemini-4-neon-high" }, cloudOrgId: "org" });
-		expect(screen.getByRole("button", { name: /^Reviewer:/ })).toHaveTextContent("Gemini 4 NeonHigh");
-		await userEvent.click(screen.getByRole("button", { name: /^Reviewer:/ }));
-		await userEvent.click(screen.getByRole("menuitem", { name: /^Effort/ }));
-		await userEvent.click(screen.getByRole("menuitemradio", { name: "Low" }));
-		expect(onConfigChange).toHaveBeenCalledWith({ model: "gemini-4-neon-low" });
 	});
 
 	it("searches folded model names and keeps the level when picking a family", async () => {

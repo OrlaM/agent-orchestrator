@@ -44,6 +44,7 @@ export function createWindowComposition(options: {
 			contextIsolation: true,
 			nodeIntegration: false,
 			sandbox: true,
+			spellcheck: false,
 			transparent: true,
 		},
 	});

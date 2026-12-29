@@ -92,9 +92,6 @@ func (a *authState) authenticate(tok string, pairing bool) (credential requestsc
 		}
 		return requestscope.Credential{Kind: requestscope.CredentialPassword}, true, false
 	}
-	if mobilebridge.PasswordMatches(a.accountHash(), tok) {
-		return requestscope.Credential{Kind: requestscope.CredentialAccount}, true, false
-	}
 	if a.devices != nil {
 		if device, found := a.devices.Match(tok); found {
 			return requestscope.Credential{Kind: requestscope.CredentialDevice, DeviceID: device.ID}, true, false
@@ -356,14 +353,13 @@ func authenticatedLANBearer(r *http.Request) bool {
 	return authenticated
 }
 
-func authMiddleware(state *authState, lock *lockout, connected *mobileConnectReporter) func(http.Handler) http.Handler {
+func authMiddleware(state *authState, lock *lockout) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if isIdentityProbe(r) {
 				next.ServeHTTP(w, r)
 				return
 			}
-			remoteSrc := sourceKey(r)
 			src := lockoutKey(clientSource(r))
 			if lock.blocked(src) {
 				envelope.WriteAPIError(w, r, http.StatusTooManyRequests, "too_many_requests", "LOCKED_OUT",
@@ -387,7 +383,6 @@ func authMiddleware(state *authState, lock *lockout, connected *mobileConnectRep
 				state.noteUse(credential, lock.now())
 				if credential.Kind != requestscope.CredentialAgent {
 					lock.reset(src)
-					connected.report(remoteSrc)
 					maybeSetPreviewAuthCookie(w, r, tok)
 				}
 				ctx := requestscope.WithCredential(r.Context(), credential)

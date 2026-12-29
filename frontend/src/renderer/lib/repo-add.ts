@@ -1,4 +1,4 @@
-import { AoError } from "../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../packages/shared/ao-error";
 import { checkRepo, type RepoCheck } from "../hooks/useRepoSetup";
 import { apiErrorCode, apiErrorDetails, apiErrorMessage } from "./api-client";
 import { clientForSessionHost } from "./host-clients";

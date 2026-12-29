@@ -27,10 +27,7 @@ const fixtures = vi.hoisted(() => {
 		router: { push, navigate },
 		configured: true,
 		connection: "open" as "open" | "closed",
-		cloudSessionsLoaded: false,
-		cloudSessionsError: null as string | null,
 		error: null as string | null,
-		cloud: null as null | { hostId: string; name: string; appearance: { symbol: string }; connection: "open"; projects: []; sessions: []; orchestrators: [] },
 		notificationsUnread: 0,
 		stripOrderLoaded: true,
 		sharedEntries: [] as unknown[],
@@ -64,8 +61,6 @@ vi.mock("react-native", () => ({
 	BackHandler: { addEventListener: (_event: string, handler: () => boolean) => { fixtures.back.add(handler); return { remove: () => fixtures.back.delete(handler) }; } },
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
-// The board's expired-session banner is under test in AccountExpiredBanner.test.tsx.
-vi.mock("./AccountExpiredBanner", () => ({ AccountExpiredBanner: "AccountExpiredBanner" }));
 vi.mock("./haptics", () => ({ haptics: { tap: vi.fn(), select: fixtures.select } }));
 vi.mock("./icons", () => ({ Feather: "Feather" }));
 vi.mock("react-native-svg", () => ({ default: "Svg", Path: "Path", Rect: "Rect" }));
@@ -86,14 +81,8 @@ vi.mock("./machine-menu-image", async (importOriginal) => {
 vi.mock("./worker-environment-filter", () => ({ WorkerEnvironmentFilter: "WorkerEnvironmentFilter" }));
 // The picker is a SwiftUI menu or a Compose dropdown, tested in environment-picker.test.
 vi.mock("./environment-picker", () => ({ EnvironmentPicker: "EnvironmentPicker" }));
-vi.mock("./cloud/CloudProvider", () => ({ useCloud: () => ({
-	status: fixtures.cloud ? "ready" : "signed-out", notificationsUnread: 0,
-	sessionsLoaded: fixtures.cloudSessionsLoaded, sessionsError: fixtures.cloudSessionsError,
-	refreshSessions: async () => {}, watch: () => () => {},
-}) }));
-vi.mock("./cloud/useSharedProjects", () => ({ useSharedProjects: () => ({ entries: fixtures.sharedEntries, loaded: true, error: null }) }));
 vi.mock("./store", () => ({ useApp: () => ({
-	configured: fixtures.configured, configResolved: true, connection: fixtures.connection, loading: false, error: fixtures.error, cloud: fixtures.cloud,
+	configured: fixtures.configured, configResolved: true, connection: fixtures.connection, loading: false, error: fixtures.error,
 	config: { hostId: "mac" }, configForHost: (hostId: string) => ({ hostId }),
 	refreshAll: fixtures.refreshAll, refreshHost: fixtures.refreshHost,
 	allSessions: fixtures.hostStates.flatMap((host) => host.sessions.map((session) => ({ ...session, hostId: host.hostId }))), allProjects: fixtures.projects,
@@ -239,10 +228,10 @@ beforeEach(() => {
 	fixtures.configured = true;
 	fixtures.connection = "open";
 	fixtures.error = null;
-	fixtures.cloud = null;
+
 	fixtures.stripOrderLoaded = true;
-	fixtures.cloudSessionsLoaded = false;
-	fixtures.cloudSessionsError = null;
+
+
 	fixtures.notificationsUnread = 0;
 	fixtures.projects = [];
 	fixtures.sharedEntries = [];
@@ -307,8 +296,6 @@ describe("Workers header", () => {
 		fixtures.hostStates = [];
 		act(() => { renderer = create(<FleetScreen />); });
 		expect(renderer.root.findByType("UnpairedState" as never)).toBeTruthy();
-		// An account that only used Cloud is unpaired once its session expires: the banner still says so.
-		expect(renderer.root.findAllByType("AccountExpiredBanner" as never)).toHaveLength(1);
 		expect(headerButtons().map((button) => button.props.accessibilityLabel)).toEqual(["Settings"]);
 		expect(toolbar("left")).toBeUndefined();
 		expect(renderer.root.findAllByType("StackSearchBar" as never)).toHaveLength(0);
@@ -584,22 +571,6 @@ describe("Workers spawn action", () => {
 		expect(fixtures.push).toHaveBeenCalledWith({ pathname: "/spawn", params: { hostId: "mac" } });
 	});
 
-	// With the default machine offline and nothing else connected, New task
-	// opens on Orchestrator Cloud rather than on a machine it cannot reach.
-	it("starts on Orchestrator Cloud when no machine is connected and Cloud is signed in", () => {
-		fixtures.connection = "closed";
-		for (const host of fixtures.hostStates) Object.assign(host, { ...OFFLINE, error: "Host is unreachable" });
-		act(() => { renderer = create(<FleetScreen />); });
-		act(() => startNewTask(() => fixtures.push("/spawn")));
-		expect(fixtures.push).toHaveBeenLastCalledWith({ pathname: "/spawn", params: { hostId: "mac" } });
-		act(() => renderer.unmount());
-
-		fixtures.cloud = { hostId: "orchestrator-cloud", name: "Cloud", appearance: { symbol: "cloud" }, connection: "open", projects: [], sessions: [], orchestrators: [] };
-		act(() => { renderer = create(<FleetScreen />); });
-		act(() => startNewTask(() => fixtures.push("/spawn")));
-		expect(fixtures.push).toHaveBeenLastCalledWith({ pathname: "/spawn", params: { hostId: "orchestrator-cloud" } });
-	});
-
 	it("narrows the orchestrator strip to the filtered project", () => {
 		fixtures.hostStates = [
 			snapshot({ hostId: "mac", name: "Mac", ...CONNECTED, error: null, projects: [{ id: "ao", name: "AO" }, { id: "web", name: "Web" }] as never }),
@@ -616,67 +587,12 @@ describe("Workers spawn action", () => {
 		expect(strip().rows).toHaveLength(3);
 	});
 
-	it("shows the strip for a Cloud user's one project, keeping the title until it can draw", () => {
-		fixtures.configured = false;
-		fixtures.hostStates = [];
-		fixtures.projects = [];
-		fixtures.cloud = { hostId: "orchestrator-cloud", name: "Cloud", appearance: { symbol: "cloud" }, connection: "open", projects: [{ id: "site", name: "Site" }] as never, sessions: [], orchestrators: [] };
-		fixtures.stripOrderLoaded = false;
-		act(() => { renderer = create(<FleetScreen />); });
-		expect(fixtures.navigation.setOptions).toHaveBeenLastCalledWith(expect.objectContaining({ headerLargeTitleEnabled: true }));
-		fixtures.stripOrderLoaded = true;
-		act(() => renderer.update(<FleetScreen />));
-		const strip = renderer.root.findByType("OrchestratorStrip" as never).props as { rows: { project: { id: string; hostId: string } }[] };
-		expect(strip.rows.map((row) => [row.project.hostId, row.project.id])).toEqual([["orchestrator-cloud", "site"]]);
-		expect(fixtures.navigation.setOptions).toHaveBeenLastCalledWith(expect.objectContaining({ headerLargeTitleEnabled: false }));
-	});
-
 	it("carries the project filter into the spawn sheet", () => {
 		fixtures.projects = [project("ao", "AO", "mac", "Mac"), project("game", "Game", "windows", "Windows")];
 		act(() => { renderer = create(<FleetScreen />); });
 		choose(filterMenu(), "Game · Windows");
 		act(() => startNewTask(() => fixtures.push("/spawn")));
 		expect(fixtures.push).toHaveBeenCalledWith({ pathname: "/spawn", params: { hostId: "windows", projectId: "game" } });
-	});
-});
-
-// Filtered to Cloud, the board shows Cloud's rows alone: the machines'
-// workers elsewhere must not turn a Cloud list still loading, or one that
-// failed, into "No workers on Cloud".
-describe("Workers filtered to Cloud", () => {
-	const signIn = () => { fixtures.cloud = { hostId: "orchestrator-cloud", name: "Cloud", appearance: { symbol: "cloud" }, connection: "open", projects: [], sessions: [], orchestrators: [] }; };
-
-	it("waits for Cloud's first list rather than saying it has no workers", () => {
-		signIn();
-		act(() => { renderer = create(<FleetScreen />); });
-		chooseMachine("Cloud");
-		expect(renderer.root.findAllByType("ActivityIndicator" as never)).toHaveLength(1);
-		expect(renderer.root.findAllByType("EmptyState" as never)).toHaveLength(0);
-	});
-
-	// A session someone shared with this person is one of its Cloud workers here,
-	// as the desktop lists it with the person's own.
-	it("lists sessions shared with the person under All machines and Cloud, not under a machine", () => {
-		signIn();
-		fixtures.cloudSessionsLoaded = true;
-		const shared = { ...session("w-shared"), projectId: "p2", hostId: "orchestrator-cloud", cloudShare: { orgId: "o2", role: "viewer" } };
-		fixtures.sharedEntries = [{ row: { project: { id: "p2", hostId: "orchestrator-cloud", name: "billing-service" } }, sessions: [shared] }];
-		act(() => { renderer = create(<FleetScreen />); });
-		const ids = () => renderer.root.findByType(WorkerBoardList).props.sessions.map((row: DashboardSession) => row.id);
-		expect(ids()).toEqual(["worker-1", "w-shared"]);
-		expect(renderer.root.findByType(WorkerBoardList).props.extraProjects).toEqual([{ id: "p2", hostId: "orchestrator-cloud", name: "billing-service" }]);
-		chooseMachine("Cloud");
-		expect(ids()).toEqual(["w-shared"]);
-		chooseMachine("Mac");
-		expect(ids()).toEqual(["worker-1"]);
-	});
-
-	it("offers Retry when Cloud's first list failed", () => {
-		signIn();
-		fixtures.cloudSessionsError = "Couldn't reach Orchestrator Cloud.";
-		act(() => { renderer = create(<FleetScreen />); });
-		chooseMachine("Cloud");
-		expect(emptyState().props.title).toBe("Couldn't load cloud workers");
 	});
 });
 
@@ -786,12 +702,6 @@ describe("Workers board with its only machine offline", () => {
 		fixtures.error = "Unauthorized";
 		act(() => { renderer = create(<FleetScreen />); });
 		expect(renderer.root.findAllByType("Button" as never).map((node) => node.props.title)).toEqual(["Retry", "Scan"]);
-	});
-	it("leaves Cloud's board alone when signed in", () => {
-		fixtures.cloud = { hostId: "cloud", name: "Orchestrator Cloud", appearance: { symbol: "cloud" }, connection: "open", projects: [], sessions: [], orchestrators: [] };
-		fixtures.cloudSessionsLoaded = true;
-		act(() => { renderer = create(<FleetScreen />); });
-		expect(renderer.root.findAllByProps({ testID: "worker-machine-status" })).toHaveLength(0);
 	});
 });
 

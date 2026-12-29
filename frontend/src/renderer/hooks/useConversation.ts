@@ -1,7 +1,7 @@
 import { apiErrorException } from "../lib/api-error-exception";
 import { markAgentSwitched } from "../lib/agent-switch-coachmark";
 import { cacheAgentReadiness, ensureAgentReadiness } from "./useAgentReadinessQuery";
-import { AoError } from "../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../packages/shared/ao-error";
 import type { ChatFileReference } from "../../shared/chat-file-reference";
 /**
  * Live conversation data for a Chat session.
@@ -44,7 +44,6 @@ import { markSessionArchived, workspaceQueryKey, workspaceQueryKeyForHost } from
 import { resumeAgentError, resumeOpenElsewhere } from "./useCanResumeAgent";
 import { useRestoreSession } from "./useRestoreSession";
 import { useLatestCallback } from "./useStable";
-import { recordDirectWorkerInteraction } from "../lib/session-management-telemetry";
 import { chatControllerSettled } from "../../../../packages/shared/chat/conversation-refresh";
 import type { ChatDraftExcerptReference } from "../lib/chat-drafts";
 import type {
@@ -3263,7 +3262,6 @@ export function useConversationCommands(
 		if (!claimConversationDispatch(queryClient, stateSessionId as string, clientMessageId, "send")) {
 			return Promise.reject(new Error("Conversation work is already being sent for this session."));
 		}
-		recordDirectWorkerInteraction(sessionId, "chat", "worker", hostId);
 		const variables = { targetSessionId: sessionId, clientMessageId, input: normalizedInput };
 		if (!terminated && !whenReady) return send.mutateAsync(variables);
 		// An archived chat is restored by sending to it. The message shows at once,
@@ -3419,7 +3417,6 @@ export function useConversationCommands(
 	const activateBranchCommand = useLatestCallback((branchId: string) => activateBranch.mutateAsync(branchId));
 	const steerCommand = useLatestCallback(async (text: string, attachments?: WireImageContent[], clientMessageId?: string, recoverOnly?: boolean): Promise<ChatSteerOutcome> => {
 		try {
-			if (sessionId) recordDirectWorkerInteraction(sessionId, "chat", "worker", hostId);
 			await steer.mutateAsync({ text, attachments, clientMessageId, recoverOnly });
 			return { status: "accepted" };
 		} catch (error) {

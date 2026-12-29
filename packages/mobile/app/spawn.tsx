@@ -10,7 +10,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { agentErrorCopy } from "../lib/agentError";
-import { AppSymbol } from "../lib/AppSymbol";
 import { defaultAgent, rankAgents } from "../lib/agentPicker";
 import { ApiError, getAgentModels, getAgents, getProject, getSettings, type AgentCatalog, type AgentModelCatalog, type AgentModelInfo, type ProjectDetail, type SessionMode } from "../lib/api";
 import type { ServerConfig } from "../lib/config";
@@ -24,7 +23,6 @@ import { availableSpawnModel, claudeAliasModel, defaultEffortModel, defaultRowMo
 import { appendSpawnAttachments, joinAttachmentErrors, MAX_FILE_BYTES, MAX_SPAWN_ATTACHMENTS, pastedSpawnAttachments, photoPickerAttachment, readSpawnAttachments, spawnAttachmentPreview, type PickedSpawnAttachment, type SpawnAttachment } from "../lib/spawn-attachments";
 import { handOnShare, onShareHanded, takeHandedShare, type IncomingShare } from "../lib/incomingShare";
 import { holdNewTaskPage } from "../lib/shareLink";
-import { offerPushAfterTask } from "../lib/pushAfterTask";
 import { ComposerAttachmentTray } from "../lib/chat/ComposerAttachmentTray";
 import type { ComposerImageAsset, PasteOverflow } from "../lib/chat/composerImages";
 import { SpawnComposerControls } from "../lib/spawn-composer-controls";
@@ -38,24 +36,11 @@ import { viewMachine } from "../lib/viewMachine";
 import { useChatSettingsTemplate } from "../lib/chat/chatSettingsTemplate";
 import { fastModelName, fastPendingKey, useLearnedFastModels } from "../lib/chat/learnedFast";
 import { offersUltracode, ultracodeKey, withUltracode } from "../lib/chat/ultracode";
-import { useCloud } from "../lib/cloud/CloudProvider";
-import { attachmentSizeLabel, cloudAttachmentLimit } from "../lib/cloud/attachments";
-import { connectedAgents } from "../lib/cloud/agents";
-import { keepCloudFileStart } from "../lib/cloud/fileStartDeps";
-import { CLOUD_HOST_ID, CLOUD_HOST_NAME, isCloudHost } from "../lib/cloud/mapping";
-import { canManageCredits, cloudPlanBlock, cloudSessionBilled, freeHourOffer, planBlocksCloudSetup } from "../lib/cloud/plan";
-import { useCreditOverflow } from "../lib/cloud/credits";
-import { useCloudPlan } from "../lib/cloud/planStore";
-import { useCloudPlanWatch } from "../lib/cloud/useCloudPlanWatch";
-import { agentModelCatalog, isReleaseCatalog } from "../lib/cloud/modelCatalog";
-import { useReleaseCatalogRereads } from "../lib/cloud/useReleaseCatalogRereads";
-import { cloudAgentCatalog, cloudModelCatalog, cloudProjectDetail, cloudSpawnProjectOptions, NEW_CLOUD_PROJECT } from "../lib/cloud/spawnSource";
-import { standaloneAgentsOffered } from "../lib/cloud/standaloneAgents";
 import { useVoiceInput } from "../lib/voice/useVoiceInput";
 import type { Theme } from "../lib/theme";
 import { useTheme, useThemedStyles } from "../lib/ThemeProvider";
 import { Button } from "../lib/ui";
-import { iconSize, radius, space, type } from "../lib/tokens";
+import { radius, space, type } from "../lib/tokens";
 import { approvalOptions, isApprovalMode, resolveApprovalMode, type ApprovalMode } from "../lib/spawnApproval";
 import { modelSheetRoute } from "../lib/sheetResult";
 import { agentAccountOptions, useAgentAccounts } from "../lib/agentAccounts";
@@ -89,14 +74,10 @@ function SpawnPage() {
 	const pageFocused = useIsFocused();
 	const navigation = useNavigation();
 	const { projectId: routeProjectId, hostId: routeHostId } = useLocalSearchParams<{ projectId?: string; hostId?: string }>();
-	const { hostStates, cloud, activeProjectId, currentHostId, configForHost, switchHost, setActiveProject, spawn, configResolved, phoneNetwork, refreshHost } = useApp();
-	const cloudState = useCloud();
+	const { hostStates, activeProjectId, currentHostId, configForHost, switchHost, setActiveProject, spawn, configResolved, phoneNetwork, refreshHost } = useApp();
 	// Orchestrator Cloud is the picker's last choice, after the connected machines, while signed in.
 	const machineHosts = useMemo(() => connectedSpawnHosts(hostStates), [hostStates]);
-	const connectedHosts = useMemo(() => cloud ? [...machineHosts, { id: CLOUD_HOST_ID, label: CLOUD_HOST_NAME, icon: "cloud" as const }] : machineHosts, [cloud, machineHosts]);
-	// Whether Cloud is offered, or known not to be: signed in and loaded, signed
-	// out, or failed. A Cloud draft's page waits for it before picking.
-	const cloudResolved = Boolean(cloud) || (cloudState.status !== "loading" && cloudState.status !== "connecting");
+	const connectedHosts = useMemo(() => machineHosts, [ machineHosts]);
 	const [selectedHostId, setSelectedHostId] = useState<string | null>(null);
 	// The machine the page last asked for. Until a render shows it, effects later
 	// in the same commit still see the machine being left (see the project seed).
@@ -120,8 +101,7 @@ function SpawnPage() {
 	const restoredHostId = useRef<string | null>(null);
 	const catalogGeneration = useRef(0);
 	const selectedHost = hostStates.find((host) => host.hostId === selectedHostId);
-	const cloudSelected = isCloudHost(selectedHostId);
-	const liveConfig = selectedHostId && !cloudSelected ? configForHost(selectedHostId) : null;
+	const liveConfig = selectedHostId ? configForHost(selectedHostId) : null;
 	// A machine can be chosen while it reconnects, so the page's own requests
 	// wait for a connection the machine has answered a poll on (provenSpawnConfig).
 	const provenConfig = useRef<ServerConfig | null>(null);
@@ -143,37 +123,20 @@ function SpawnPage() {
 	// The agent menu's lists, kept per agent: one that failed is asked again on
 	// the next load without asking again for the ones that loaded.
 	const agentModelCache = useRef(createAgentModelCache());
-	const projects = cloudSelected ? cloud?.projects ?? [] : selectedHost?.projects ?? [];
+	const projects = selectedHost?.projects ?? [];
 	// Cloud's list is known once it loaded, not as soon as Cloud is signed in:
 	// before that, an empty list would ask to create a project that exists.
-	const projectsKnown = cloudSelected ? Boolean(cloud) && cloudState.projectsLoaded : selectedHost?.projectsKnown ?? false;
-	const connection = cloudSelected ? (cloud ? "open" : "closed") : selectedHost?.connection ?? "closed";
-	// Cloud starts a standalone agent (no project) where its control plane offers them.
-	const cloudStandaloneOffered = cloudSelected && standaloneAgentsOffered(cloudState.org?.offering ?? cloudState.me?.offering);
-	const cloudAgentsKey = connectedAgents(cloudState.connections).join(",");
-	// Known before anything is typed: a Free organization runs no cloud agents,
-	// and a spent session-hour window starts none until it resets. The control
-	// plane still decides on send; this only spares writing a task it would refuse.
-	const cloudPlan = useCloudPlan(cloudState.client, cloud ? cloudState.org?.id : undefined);
-	const reloadCloudPlan = cloudPlan?.reload;
-	useEffect(() => {
-		if (cloudSelected) void reloadCloudPlan?.();
-	}, [cloudSelected, reloadCloudPlan]);
+	const projectsKnown = selectedHost?.projectsKnown ?? false;
+	const connection = selectedHost?.connection ?? "closed";
 	// Offline or rejected by the same rule as the other screens: a connection the
 	// app closed on going to the background is neither (see spawnHostState).
 	const machine = spawnHostState(selectedHost, phoneNetwork, Date.now());
-	// Cloud says what its free first hour still holds ("1 hour free"), so a
-	// new person sees it can run there before any plan.
-	const cloudFreeHour = freeHourOffer(cloudPlan?.summary);
-	// Kept current while the page shows it, whichever machine is picked, so an
-	// hour used on another device stops offering Cloud here.
-	useCloudPlanWatch(cloudState.client, cloud ? cloudState.org?.id : undefined, pageFocused && Boolean(cloudFreeHour));
 	const hostOptions = useMemo(() => {
-		const hosts = cloudFreeHour ? connectedHosts.map((host) => host.id === CLOUD_HOST_ID ? { ...host, detail: cloudFreeHour } : host) : connectedHosts;
+		const hosts = connectedHosts;
 		if (!selectedHostId || hosts.some((host) => host.id === selectedHostId)) return hosts;
 		const selected = hostStates.find((host) => host.hostId === selectedHostId);
 		return selected ? [{ id: selected.hostId, label: selected.name }, ...hosts] : hosts;
-	}, [cloudFreeHour, connectedHosts, hostStates, selectedHostId]);
+	}, [connectedHosts, hostStates, selectedHostId]);
 
 	// Back from the background every machine is reconnecting, and a choice made
 	// once then stuck: no machine, another machine or Cloud. The page keeps
@@ -196,9 +159,7 @@ function SpawnPage() {
 			draftHostId: restoredHostId.current ?? undefined,
 			currentHostId: currentHostId ?? undefined,
 			hosts: hostStates.map((host) => ({ hostId: host.hostId, ready: machineHosts.some((item) => item.id === host.hostId), state: spawnHostState(host, phoneNetwork, now) })),
-			cloud: Boolean(cloud),
 			configResolved,
-			cloudResolved,
 		});
 		if (!auto.settled) return;
 		hostSelectionInitialized.current = true;
@@ -207,31 +168,23 @@ function SpawnPage() {
 			selectHost(auto.hostId);
 		}
 		// Usable now: kept from here on, so a later blip never moves the page.
-		if (isCloudHost(auto.hostId) || machineHosts.some((host) => host.id === auto.hostId)) hostSettled.current = true;
+		if (machineHosts.some((host) => host.id === auto.hostId)) hostSettled.current = true;
 		// resetHostChoice only clears state; it changes with every render.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [cloud, cloudResolved, configResolved, currentHostId, draftRestored, hostStates, machineHosts, phoneNetwork, routeHostId, selectedHostId]);
+	}, [configResolved, currentHostId, draftRestored, hostStates, machineHosts, phoneNetwork, routeHostId, selectedHostId]);
 
 	// Opened on a machine whose last try failed, ask again now instead of at the
 	// next recovery try: the person is waiting to use it. Once per machine; the
 	// store's own retries take over after that.
 	const retriedHost = useRef<string | null>(null);
 	useEffect(() => {
-		if (!selectedHostId || cloudSelected || retriedHost.current === selectedHostId) return;
+		if (!selectedHostId || retriedHost.current === selectedHostId) return;
 		if (!spawnHostNeedsRetry(selectedHost && { connection: selectedHost.connection, loading: selectedHost.loading, config: liveConfig })) return;
 		retriedHost.current = selectedHostId;
 		void refreshHost(selectedHostId).catch(() => {});
-	}, [cloudSelected, liveConfig, refreshHost, selectedHost, selectedHostId]);
+	}, [liveConfig, refreshHost, selectedHost, selectedHostId]);
 
 	const [projectId, setProjectId] = useState<string | null>(null);
-	// Only a session the plan pays for is the plan's to stop: Coder the
-	// organization runs free still starts on Free.
-	const cloudProjectProvider = cloudState.projects.find((item) => item.id === projectId)?.config.sandboxProvider;
-	const planBlock = cloudSelected ? cloudPlanBlock(cloudPlan?.summary, Date.now(), cloudSessionBilled(cloudProjectProvider, cloudState.org?.offering)) : undefined;
-	// A spent window the organization's credits can run past: an owner or
-	// admin turns running on credits on from here, and Start opens.
-	const creditOverflow = useCreditOverflow(cloudState.client, cloudState.org?.id);
-	const offerCredits = Boolean(planBlock?.continueOnCredits) && canManageCredits(cloudState.org?.role);
 	const [harness, setHarness] = useState("");
 	const [agentTouched, setAgentTouched] = useState(false);
 	const [mode, setMode] = useState<SessionMode>("chat");
@@ -258,10 +211,7 @@ function SpawnPage() {
 	const startedDraft = useRef<{ prompt: string; attachments: readonly SpawnAttachment[] } | null>(null);
 	const promptRef = useRef(prompt);
 	promptRef.current = prompt;
-	// Until Cloud has read who is signed in, a draft is neither saved (it would
-	// be saved as no account's, which any account then finds) nor cleared.
-	const accountKnown = cloudState.status !== "loading";
-	const draftAccountId = cloudState.account?.id ?? null;
+	const draftAccountId = null;
 	const draftAccountRef = useRef(draftAccountId);
 	draftAccountRef.current = draftAccountId;
 	const draftOwner = useMemo(() => ({ hostId: selectedHostId, accountId: draftAccountId }), [draftAccountId, selectedHostId]);
@@ -270,7 +220,7 @@ function SpawnPage() {
 	const missedPaste = useRef(false);
 	const [attachmentError, setAttachmentError] = useState<string>();
 	// A Cloud task's files going up, shown while a slow link sends them.
-	const [uploadProgress, setUploadProgress] = useState<{ uploaded: number; total: number }>();
+
 	// Keyed by place and name: picked files carry no id of their own, and the
 	// same file can be picked twice.
 	const trayItems = useMemo(() => attachments.map((item, index) => ({ key: `${index}-${item.name}`, name: item.name, previewUri: spawnAttachmentPreview(item) })), [attachments]);
@@ -290,7 +240,7 @@ function SpawnPage() {
 	const modelTouched = Boolean(model);
 	const [approvalChoice, setApprovalChoice] = useState<ApprovalMode>();
 	const [accountPick, setAccountPick] = useState<string>();
-	const spawnAccounts = useAgentAccounts(config, cloudSelected ? undefined : harness);
+	const spawnAccounts = useAgentAccounts(config, harness);
 	// The agent account a restored draft's Start used, put back once the page is
 	// on the draft's machine and agent: each of those, picked as the page sets
 	// up, starts the account over below. Kept with the draft until then.
@@ -335,7 +285,7 @@ function SpawnPage() {
 		...(accountPick ? { accountId: accountPick, accountHarness: harness } : restoredAccount ? { accountId: restoredAccount.accountId, accountHarness: restoredAccount.harness } : {}),
 	}), [accountPick, agentTouched, approvalChoice, effort, fast, harness, mode, model, projectId, restoredAccount, ultracode]);
 	useEffect(() => {
-		if (!draftRestored || !accountKnown) return;
+		if (!draftRestored) return;
 		if ((draftUnread.current || draftElsewhere.current) && !prompt.trim() && attachments.length === 0) return;
 		// Written here, this page's draft replaces the other machine's.
 		draftElsewhere.current = false;
@@ -352,9 +302,7 @@ function SpawnPage() {
 			? { ...draftOwner, hostId: restoredHostId.current }
 			: draftOwner;
 		draftSaver.schedule({ prompt, attachments, owner, selections: draftSelections, ...(current ? { request: current } : {}) });
-		// A Cloud start with files kept for this request id lives as long as the draft that can send it again.
-		if (current) keepCloudFileStart(current.id);
-	}, [accountKnown, attachments, draftOwner, draftRestored, draftSaver, draftSelections, prompt, selectedHostId]);
+	}, [attachments, draftOwner, draftRestored, draftSaver, draftSelections, prompt, selectedHostId]);
 	// Puts back what a restored draft had picked. The machine is picked once the
 	// list of machines is known (above); a model or agent picked stays picked.
 	const restoreSelections = (draft: SpawnDraft) => {
@@ -431,7 +379,7 @@ function SpawnPage() {
 	// Bumped when a pick or attachment read ends, so a share held back for it is applied.
 	const [attachmentsSettled, setAttachmentsSettled] = useState(0);
 	useEffect(() => {
-		if (!accountKnown) return;
+
 		const previous = draftAccountSeen.current;
 		draftAccountSeen.current = draftAccountId;
 		if (previous === undefined || previous === draftAccountId) return;
@@ -449,7 +397,7 @@ function SpawnPage() {
 		setRestoredAccount(null);
 		restoreDraft();
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [accountKnown, draftAccountId]);
+	}, [draftAccountId]);
 
 	const [catalog, setCatalog] = useState<AgentCatalog | null>(null);
 	const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -499,7 +447,7 @@ function SpawnPage() {
 		if (!lastProject.loaded) return;
 		const resolved = resolveSpawnProject(
 			// Standalone holds only where it is offered: a machine always, Cloud when its control plane says so.
-			projectId === STANDALONE_PROJECT && cloudSelected && !cloudStandaloneOffered ? null : projectId,
+			projectId,
 			routeHostId === selectedHostId ? routeProjectId : undefined,
 			selectedHostId === currentHostId ? activeProjectId : ALL_PROJECTS,
 			projects,
@@ -510,22 +458,12 @@ function SpawnPage() {
 		// standalone agents): start a standalone agent. Left on "Choose project",
 		// a new user's first task met a Start that stayed off with no reason given.
 		const noProjects = projectsKnown && projects.length === 0;
-		const nextProjectId = resolved ?? (noProjects && (!cloudSelected || cloudStandaloneOffered) ? STANDALONE_PROJECT : null);
+		const nextProjectId = resolved ?? (noProjects ? STANDALONE_PROJECT : null);
 		if (nextProjectId !== projectId) changeProject(nextProjectId);
-	}, [activeProjectId, cloudSelected, cloudStandaloneOffered, currentHostId, lastProject.loaded, lastProject.projectId, projects, projectsKnown, projectId, routeHostId, routeProjectId, selectedHostId]);
+	}, [activeProjectId, currentHostId, lastProject.loaded, lastProject.projectId, projects, projectsKnown, projectId, routeHostId, routeProjectId, selectedHostId]);
 
-	// Orchestrator Cloud's catalog: every cloud agent, the connected ones usable.
-	useEffect(() => {
-		if (!cloudSelected) return;
-		setCatalog(cloudAgentCatalog(cloudState.connections));
-		setChatHarnesses([...cloudState.chatHarnesses]);
-		setCatalogError(cloudState.connectionsLoaded && !cloudAgentsKey ? "Connect a coding agent first: Settings → Orchestrator Cloud." : null);
-		setLoading(!cloudState.connectionsLoaded);
-		// eslint-disable-next-line react-hooks/exhaustive-deps -- cloudAgentsKey covers the connections read here
-	}, [cloudAgentsKey, cloudSelected, cloudState.chatHarnesses, cloudState.connectionsLoaded]);
 
 	useEffect(() => {
-		if (cloudSelected) return;
 		const requestedHostId = selectedHostId;
 		if (!requestedHostId) { loadedFor.current.catalog = undefined; setCatalog(null); setChatHarnesses([]); setLoading(false); return; }
 		const wanted = `${catalogGeneration.current}|${epoch}|${requestedHostId}|${reloadKey}`;
@@ -556,7 +494,7 @@ function SpawnPage() {
 		// Keyed on whether the machine is connected and on which connection it is
 		// (`epoch`), not on the connection object, which an app switch replaces.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [cloudSelected, connected, epoch, reloadKey, selectedHostId]);
+	}, [connected, epoch, reloadKey, selectedHostId]);
 
 	// Refreshing the catalog moved into the agent sheet route, which owns its own
 	// copy of it — see app/sheets/agent.tsx.
@@ -585,7 +523,7 @@ function SpawnPage() {
 	// the same Cloud catalog (always models, never modes), so that is sent.
 	const defaultRowCatalog = modelCatalog?.agentId === harness
 		? modelCatalog
-		: cloudSelected && agentModelLists[harness]?.length ? { selectionMode: "catalog" as const, models: agentModelLists[harness] } : undefined;
+		: undefined;
 	// The project's pin is known once its details have loaded for this project;
 	// until then, or when that load failed, no default is sent and the server
 	// applies whatever the project pins. A paired machine's catalog is the
@@ -593,7 +531,7 @@ function SpawnPage() {
 	const projectPinKnown = !projectId || projectId === STANDALONE_PROJECT || (projectDetailLoadedFor === projectId && projectDetail?.id === projectId);
 	// On a paired machine Start waits for them: sent before, an unpinned
 	// project's task would carry no model and run the agent's own default.
-	const projectDetailsPending = !cloudSelected && Boolean(projectId) && projectId !== STANDALONE_PROJECT && projectDetailLoadedFor !== projectId;
+	const projectDetailsPending = Boolean(projectId) && projectId !== STANDALONE_PROJECT && projectDetailLoadedFor !== projectId;
 	const defaultRowModel = defaultRowModelToSend({ catalog: defaultRowCatalog, projectPin: resolvedModel || resolvedMode, pinKnown: projectPinKnown });
 	// The model the task will run, picked or the catalog's default, for its
 	// effort levels.
@@ -611,7 +549,7 @@ function SpawnPage() {
 	// fallback: no model is sent with it.
 	const usingStandIn = !runningModel && effortModel !== undefined;
 	// A variant's level is in its model id, so none is sent, as on desktop.
-	const chosenEffort = variantModel ? undefined : spawnEffortToSend(effortChoices, effort, effortModel, usingStandIn, cloudSelected);
+	const chosenEffort = variantModel ? undefined : spawnEffortToSend(effortChoices, effort, effortModel, usingStandIn);
 	// The level the person picked, of the one sent: what a Start's identity compares.
 	const pickedEffort = effort !== undefined && effort === chosenEffort ? effort : undefined;
 	// Fast mode on a machine's own task (a Cloud worker has none). A model with
@@ -628,7 +566,7 @@ function SpawnPage() {
 	const fastLearnedFor = (info: AgentModelInfo) => mode === "chat"
 		&& learnedFast.has(fastModelName(menuModelName((harness === "claude-code" && !info.efforts?.length ? claudeAliasModel(currentModels, info.id) ?? info : info).label)));
 	const fastLearned = Boolean(runningModel && fastLearnedFor(runningModel));
-	const fastOffered = !cloudSelected && (Boolean(runningModel?.supportsFast) || fastLearned);
+	const fastOffered = (Boolean(runningModel?.supportsFast) || fastLearned);
 	const fastToSend = fastOffered && fast && Boolean(runningModel?.supportsFast);
 	const fastAfterLaunch = fastOffered && fast && !runningModel?.supportsFast;
 	// One object while nothing changes: the slider's host is memoised. A flip is
@@ -639,7 +577,7 @@ function SpawnPage() {
 	// Claude Code's Ultracode where desktop's New chat offers it: a machine's
 	// own Claude Code task, at any level, on any model. Only the opening
 	// message asks for it; the chat it opens keeps it on (see onSpawn).
-	const ultracodeOffered = offersUltracode(harness, !cloudSelected);
+	const ultracodeOffered = offersUltracode(harness, true);
 	const ultracodeToSend = ultracodeOffered && ultracode;
 	const ultracodeToggle = useMemo(() => (ultracodeOffered
 		? { on: ultracode, toggle: () => { setError(errorAfterEdit); setUltracode((on) => !on); } }
@@ -657,29 +595,9 @@ function SpawnPage() {
 	const hostNotices = selectedHostId === null && hostSelectionInitialized.current
 		? [routeHostId ? "That machine is not connected." : "No connected machines are available."]
 		: [];
-	// On Free the plan is the only thing to say: the project and agent hints
-	// point at entries Free hides, so they would send the person nowhere.
-	const setupBlocked = planBlocksCloudSetup(planBlock);
-	// Cloud takes files where the organization's plan does, on the task's first
-	// Chat message; elsewhere attaching is off rather than refused after a pick.
-	const cloudFileLimit = cloudSelected ? cloudAttachmentLimit(cloudState.org) : undefined;
-	const takesFiles = !cloudSelected || (cloudFileLimit !== undefined && mode === "chat");
-	const fileLimit = cloudFileLimit !== undefined ? Math.min(cloudFileLimit, MAX_FILE_BYTES) : MAX_FILE_BYTES;
-	// Files picked for a machine, then Cloud chosen: one line says what holds Start.
-	const oversizeFile = cloudSelected ? attachments.find((item) => item.bytes > fileLimit) : undefined;
-	// Unsaid until the organization is read, so a restored draft's files don't flash a refusal.
-	const cloudFileNotice = !cloudSelected || attachments.length === 0 || !cloudState.org ? undefined
-		: cloudFileLimit === undefined ? "Cloud doesn't take files on this plan. Remove them to start."
-		: mode !== "chat" ? "Files start a Cloud task in Chat only. Remove them to start."
-		: oversizeFile ? `${oversizeFile.name} must be under ${attachmentSizeLabel(fileLimit)} for Cloud.`
-		: undefined;
-	const cloudNotices = [
-		...(planBlock ? [planBlock.continueOnCredits && !offerCredits ? `${planBlock.message} An owner or admin can let sessions run on usage credits.` : planBlock.message] : []),
-		...(offerCredits && creditOverflow.error ? [creditOverflow.error] : []),
-		...(cloudFileNotice ? [cloudFileNotice] : []),
-		...(!setupBlocked && cloudSelected && !cloudStandaloneOffered && projectsKnown && projects.length === 0 ? ["Create a cloud project first: choose New cloud project from the project menu."] : []),
-	];
-	const notices = [...hostNotices, ...cloudNotices, ...(setupBlocked ? [] : spawnNotices({
+	const takesFiles = true;
+	const fileLimit = MAX_FILE_BYTES;
+	const notices = [...hostNotices, ...(spawnNotices({
 		// One line for a machine that is gone or refused this phone, in place of
 		// the same failure from every request on this screen.
 		machine,
@@ -691,10 +609,9 @@ function SpawnPage() {
 		agentCount: agents.length,
 		modelError,
 	}))];
-	const uploading = busy && uploadProgress !== undefined && uploadProgress.uploaded < uploadProgress.total;
+
 	const hasComposerMessage = Boolean(
-		uploading
-		|| notices.length > 0
+		notices.length > 0
 		|| attachmentError
 		|| listening
 		|| voice.error
@@ -702,15 +619,8 @@ function SpawnPage() {
 		|| offerTUI,
 	);
 
-	useEffect(() => {
-		if (!cloudSelected) return;
-		const project = cloudState.projects.find((item) => item.id === projectId);
-		setProjectDetail(project ? cloudProjectDetail(project) : undefined);
-		setProjectDetailLoadedFor(project ? project.id : null);
-	}, [cloudSelected, cloudState.projects, projectId]);
 
 	useEffect(() => {
-		if (cloudSelected) return;
 		const requestedHostId = selectedHostId;
 		// What is cleared is not loaded: coming back to the same project loads it again.
 		if (!requestedHostId || !projectId || projectId === STANDALONE_PROJECT) { loadedFor.current.project = undefined; setProjectDetail(undefined); setProjectDetailLoadedFor(null); return; }
@@ -729,7 +639,7 @@ function SpawnPage() {
 			.finally(() => { if (!cancelled && spawnHostRequestIsCurrent(generation, catalogGeneration.current, requestedHostId, selectedHostId)) setProjectDetailLoadedFor(projectId); });
 		return () => { cancelled = true; };
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [cloudSelected, connected, epoch, projectId, reloadKey, selectedHostId]);
+	}, [connected, epoch, projectId, reloadKey, selectedHostId]);
 
 	useEffect(() => {
 		if (agentTouched || loading || !catalog) return;
@@ -745,54 +655,8 @@ function SpawnPage() {
 	// Each agent's machine-wide models, for the agent menu's lists. Failures
 	// leave that agent's list empty; the picked agent's own load reports errors.
 	const agentIds = agents.filter((agent) => agent.selectable).map((agent) => agent.id).join("|");
-	// Orchestrator Cloud's model lists, one per connected agent, from its catalog.
-	const cloudOrgId = cloudState.org?.id;
-	// While a list shown is still Cloud's release list, it is read again until
-	// the account's own arrives, as the desktop does (useReleaseCatalogRereads).
-	const [cloudMenuListsRelease, setCloudMenuListsRelease] = useState(false);
-	const [cloudPickedListRelease, setCloudPickedListRelease] = useState(false);
-	const cloudRereads = useReleaseCatalogRereads(cloudSelected && (cloudMenuListsRelease || cloudPickedListRelease));
-	const cloudListsFor = useRef<string | undefined>(undefined);
-	// Whether each agent's menu list is still the release list.
-	const cloudListsRelease = useRef<Record<string, boolean>>({});
-	// The organization the menu lists were loaded for.
-	const cloudListsOrg = useRef<string | undefined>(undefined);
-	useEffect(() => {
-		if (!cloudSelected) { cloudListsFor.current = undefined; return; }
-		if (!cloudOrgId || !agentIds) { cloudListsFor.current = undefined; cloudListsOrg.current = undefined; cloudListsRelease.current = {}; setAgentModelLists({}); setCloudMenuListsRelease(false); return; }
-		// Another organization's lists go at once, not when the new ones land:
-		// the default row falls back to them (defaultRowCatalog), and must never
-		// send a model from an organization this task is not in.
-		if (cloudListsOrg.current !== cloudOrgId) {
-			cloudListsOrg.current = cloudOrgId;
-			cloudListsRelease.current = {};
-			setAgentModelLists({});
-		}
-		const key = `${cloudOrgId}/${agentIds}`;
-		const reread = cloudListsFor.current === key;
-		let cancelled = false;
-		void Promise.all(agentIds.split("|").map(async (id) => {
-			try {
-				const catalog = await agentModelCatalog(cloudState.client, cloudOrgId, id, { rereadRelease: reread });
-				return [id, cloudModelCatalog(id, catalog).models, isReleaseCatalog(catalog)] as const;
-			} catch {
-				return [id, undefined, undefined] as const;
-			}
-		})).then((entries) => {
-			if (cancelled) return;
-			cloudListsFor.current = key;
-			// A failed re-read keeps the list already shown, and whether it is
-			// still the release list, so its re-reads go on.
-			const released = Object.fromEntries(entries.map(([id, , release]) => [id, release ?? (reread ? cloudListsRelease.current[id] : undefined) ?? false]));
-			cloudListsRelease.current = released;
-			setAgentModelLists((current) => Object.fromEntries(entries.map(([id, models]) => [id, models ?? (reread ? current[id] : undefined) ?? []])));
-			setCloudMenuListsRelease(Object.values(released).some(Boolean));
-		});
-		return () => { cancelled = true; };
-	}, [agentIds, cloudOrgId, cloudRereads, cloudSelected, cloudState.client]);
 
 	useEffect(() => {
-		if (cloudSelected) return;
 		const requestedHostId = selectedHostId;
 		if (!requestedHostId || !agentIds) { setAgentModelLists({}); return; }
 		const ids = agentIds.split("|");
@@ -818,38 +682,9 @@ function SpawnPage() {
 		});
 		return () => { cancelled = true; polling.abort(); };
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [agentIds, cloudSelected, connected, epoch, reloadKey, selectedHostId]);
-
-	// A new cloud task's models come from Orchestrator Cloud's catalog for the agent.
-	const cloudCatalogFor = useRef<string | undefined>(undefined);
-	useEffect(() => {
-		if (!cloudSelected) { cloudCatalogFor.current = undefined; return; }
-		if (!cloudOrgId || !harness) { cloudCatalogFor.current = undefined; setModelCatalog(undefined); setModelLoading(false); setCloudPickedListRelease(false); return; }
-		// A re-read of the list shown neither clears it nor shows it loading.
-		// Another project is a new load: changing it clears the catalog
-		// (changeProject), and Start waits until it is back, so the default
-		// row's model is there to send.
-		const key = `${cloudOrgId}/${harness}/${projectId ?? ""}`;
-		const reread = cloudCatalogFor.current === key;
-		let cancelled = false;
-		if (!reread) setModelLoading(true);
-		agentModelCatalog(cloudState.client, cloudOrgId, harness, { rereadRelease: reread })
-			.then((catalog) => {
-				if (cancelled) return;
-				cloudCatalogFor.current = key;
-				setModelCatalog(cloudModelCatalog(harness, catalog));
-				setCloudPickedListRelease(isReleaseCatalog(catalog));
-				setModelError(undefined);
-			})
-			.catch(() => { if (!cancelled && !reread) setModelCatalog(undefined); })
-			// Any answer ends a load: a re-read shows none, but the load it
-			// replaced (another agent's, cut short) may have.
-			.finally(() => { if (!cancelled) setModelLoading(false); });
-		return () => { cancelled = true; };
-	}, [cloudOrgId, cloudRereads, cloudSelected, cloudState.client, harness, projectId]);
+	}, [agentIds, connected, epoch, reloadKey, selectedHostId]);
 
 	useEffect(() => {
-		if (cloudSelected) return;
 		const requestedHostId = selectedHostId;
 		// The machine's own catalog loads before a project is chosen, so the
 		// model menu is never just the default; choosing a project swaps in its.
@@ -872,7 +707,7 @@ function SpawnPage() {
 			.finally(() => { if (!cancelled && spawnHostRequestIsCurrent(generation, catalogGeneration.current, requestedHostId, selectedHostId)) setModelLoading(false); });
 		return () => { cancelled = true; polling.abort(); };
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [cloudSelected, connected, epoch, harness, projectId, reloadKey, selectedHostId]);
+	}, [connected, epoch, harness, projectId, reloadKey, selectedHostId]);
 
 	// The "/" list's skills, read from the machine when it opens, as a new chat
 	// on the desktop lists them before the agent starts. A Cloud task's agent
@@ -883,9 +718,9 @@ function SpawnPage() {
 	latestConfig.current = config;
 	const skillsProjectId = !projectId || projectId === STANDALONE_PROJECT ? undefined : projectId;
 	const loadSkills = useMemo(() => {
-		if (cloudSelected || !selectedHostId || !harness) return undefined;
+		if (!selectedHostId || !harness) return undefined;
 		return () => loadSpawnSkills(latestConfig.current, selectedHostId, harness, skillsProjectId);
-	}, [cloudSelected, harness, selectedHostId, skillsProjectId]);
+	}, [ harness, selectedHostId, skillsProjectId]);
 
 	// Loads that failed while the desktop was unreachable run again once the
 	// board's poll reconnects. Keyed on the reconnect, not on the errors, so an
@@ -941,16 +776,10 @@ function SpawnPage() {
 		hostSettled.current = true;
 		resetHostChoice();
 		// Cloud is never the default machine: choosing it here leaves that alone.
-		void selectSpawnHost(nextHostId, { select: selectHost, persistDefault: isCloudHost(nextHostId) ? async () => {} : switchHost })
+		void selectSpawnHost(nextHostId, { select: selectHost, persistDefault: switchHost })
 			.catch(() => setError("Could not make that machine the default. Try again."));
 	};
 	const changeProject = (nextProjectId: string | null) => {
-		if (nextProjectId === NEW_CLOUD_PROJECT) {
-			// A cloud project starts from a repository, on its own sheet over this
-			// page; the project menu offers it once it exists.
-			router.push({ pathname: "/cloud/new-project", params: { placement: "cloud" } });
-			return;
-		}
 		if (!spawnModelSourceChanged({ projectId, agentId: harness }, { projectId: nextProjectId, agentId: harness })) return;
 		resetModelSource();
 		loadedFor.current.project = undefined;
@@ -1013,7 +842,7 @@ function SpawnPage() {
 			projectId: projectId && projectId !== STANDALONE_PROJECT ? projectId : "",
 			selected: agentId === harness && modelTouched ? model : "",
 			// A cloud task browses Orchestrator Cloud's catalog, not the machine's.
-			...(cloudSelected ? { hostId: CLOUD_HOST_ID } : {}),
+			...({}),
 			// The sheet's default row answers "".
 			onSelect: edited((id: string) => selectAgentModel(agentId, id || "__auto__")),
 		}));
@@ -1143,7 +972,7 @@ function SpawnPage() {
 	}, [incomingShare, draftRestored, busy, attachmentsSettled]);
 
 	const onSpawn = async (prompt: string) => {
-		if (!selectedHostId || (!config && !cloudSelected)) {
+		if (!selectedHostId || (!config)) {
 			setError("Choose a connected machine before starting this task.");
 			return;
 		}
@@ -1158,7 +987,7 @@ function SpawnPage() {
 		holding.current = true;
 		setError(null);
 		setOfferTUI(false);
-		setUploadProgress(undefined);
+
 		try {
 			const request = {
 				hostId: selectedHostId,
@@ -1208,7 +1037,7 @@ function SpawnPage() {
 				setBusy(false);
 				return;
 			}
-			const session = await spawn({ ...request, model: sent.model, effort: sent.effort, fastMode: sent.fastMode, clientRequestId: sent.id, onUploadProgress: setUploadProgress });
+			const session = await spawn({ ...request, model: sent.model, effort: sent.effort, fastMode: sent.fastMode, clientRequestId: sent.id });
 			// Started: the draft goes, so the next New task opens empty. Only this
 			// Start's: another open page's draft saved meanwhile stays.
 			startedDraft.current = { prompt, attachments: attachmentsRef.current };
@@ -1243,7 +1072,6 @@ function SpawnPage() {
 				params: { id: session.id, projectId: session.projectId, hostId: selectedHostId },
 			});
 			// Notifications earn their ask here, with a task now running.
-			void offerPushAfterTask().catch(() => {});
 		} catch (e) {
 			holding.current = false;
 			haptics.error();
@@ -1252,7 +1080,7 @@ function SpawnPage() {
 			if (startRefused(e)) requestRef.current = undefined;
 			setError(spawnErrorCopy(e));
 			setOfferTUI(mode === "chat" && isChatPreflightError(e));
-			setUploadProgress(undefined);
+
 			setBusy(false);
 		}
 	};
@@ -1292,7 +1120,7 @@ function SpawnPage() {
 	// Before the list lands the seed can name a project the picker doesn't list
 	// yet. It shows under its id, the name it was created with, so Start never
 	// sends a task somewhere the picker calls "Choose project".
-	const unlistedProject = projectId && projectId !== STANDALONE_PROJECT && projectId !== NEW_CLOUD_PROJECT && !projects.some((item) => item.id === projectId)
+	const unlistedProject = (projectId && projectId !== STANDALONE_PROJECT) && !projects.some((item) => item.id === projectId)
 		? [{ id: projectId, label: projectId, icon: "folder" as const }]
 		: [];
 
@@ -1314,30 +1142,17 @@ function SpawnPage() {
 				{hasComposerMessage ? <View style={styles.messages}>
 					{notices.map((notice) => <Text key={notice} style={styles.warn}>{notice}</Text>)}
 					{attachmentError ? <Text style={styles.warn}>{attachmentError}</Text> : null}
-					{uploading ? <Text accessibilityLiveRegion="polite" style={styles.status}>{uploadProgress.total > 1 ? `Uploading ${uploadProgress.uploaded + 1} of ${uploadProgress.total}…` : "Uploading…"}</Text> : null}
+
 					{voice.error ? <Text accessibilityRole="alert" style={styles.warn}>{voice.error}</Text> : null}
 					{error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
 					{offerTUI ? <Button title="Create as Terminal UI instead" variant="secondary" icon="terminal" onPress={() => { selectMode("tui"); setOfferTUI(false); setError(null); }} /> : null}
-					{/* Side by side when both show: the dock rides the keyboard, and a
-					    second full-width row pushes the notice under the header. */}
-					{planBlock ? <View style={offerCredits ? styles.planActions : undefined}>
-						{offerCredits ? <Button title="Continue on credits" loading={creditOverflow.pending} onPress={() => void creditOverflow.set(true)} style={styles.planAction} /> : null}
-						<Button title="See plan" variant="secondary" icon="info" onPress={() => router.push("/sheets/cloud-plan")} style={offerCredits ? styles.planAction : undefined} />
-					</View> : null}
 				</View> : null}
 
 				<SpawnComposerControls
 					hosts={hostOptions}
 					hostId={selectedHostId}
 					onSelectHost={edited(chooseHost)}
-					projects={cloudSelected
-						// A cloud project is created from here; a standalone agent, where
-						// offered, needs none.
-						? cloudSpawnProjectOptions(
-							[...unlistedProject, ...projects.map((item) => ({ id: item.id, label: item.name, icon: "folder" as const }))],
-							cloudStandaloneOffered,
-						)
-						: [...unlistedProject, ...projects.map((item) => ({ id: item.id, label: item.name, icon: "folder" as const })), { id: STANDALONE_PROJECT, label: "Standalone agent", icon: "message-square-plus" as const, sectionBreakBefore: true }]}
+					projects={[...unlistedProject, ...projects.map((item) => ({ id: item.id, label: item.name, icon: "folder" as const })), { id: STANDALONE_PROJECT, label: "Standalone agent", icon: "message-square-plus" as const, sectionBreakBefore: true }]}
 					projectId={projectId}
 					onSelectProject={edited(changeProject)}
 					agents={agents.filter((item) => item.selectable).map((item) => ({ id: item.id, label: item.label }))}
@@ -1380,7 +1195,7 @@ function SpawnPage() {
 					/>}
 					onSpawn={(text) => { void onSpawn(text); }}
 					busy={busy}
-					disabled={!selectedHostId || (!config && !cloudSelected) || !projectId || !harness || busy || modelLoading || projectDetailsPending || loading || listening || voice.state === "transcribing" || Boolean(planBlock) || Boolean(cloudFileNotice)}
+					disabled={!selectedHostId || (!config) || !projectId || !harness || busy || modelLoading || projectDetailsPending || loading || listening || voice.state === "transcribing"}
 				/>
 			</Animated.View>
 			</SpawnSuggestionHost.Provider>}
@@ -1423,8 +1238,6 @@ const makeStyles = (t: Theme) =>
 		// The chat composer's dock: its side margin and the gap to the keyboard.
 		dock: { paddingHorizontal: space.sm, paddingTop: space.xs, gap: space.xs },
 		messages: { gap: space.xs, paddingHorizontal: space.xs },
-		planActions: { flexDirection: "row", gap: space.xs },
-		planAction: { flex: 1 },
 		status: { fontFamily: "DMSans_400Regular", color: t.textFaint, fontSize: type.footnote.fontSize, lineHeight: type.footnote.lineHeight },
 		warn: { fontFamily: "DMSans_400Regular", color: t.amber, fontSize: type.footnote.fontSize, lineHeight: type.footnote.lineHeight },
 		error: { fontFamily: "DMSans_400Regular", color: t.red, fontSize: type.footnote.fontSize, lineHeight: type.footnote.lineHeight },

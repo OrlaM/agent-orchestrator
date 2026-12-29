@@ -15,7 +15,6 @@ import type {
 	ChatSkill,
 	ControllerState,
 	ConversationActivity,
-	ConversationItem,
 	ConversationMessage,
 	ConversationSnapshot,
 	ConversationTurn,
@@ -24,7 +23,7 @@ import type {
 } from "./types";
 import type { TurnArtifactChange } from "../../../shared/artifacts/turn-artifacts";
 import { parseSseFrame, readSseFrameSeq, takeSseFrames, type ConversationEvent } from "./sse";
-import { mergeConversationPages, type ConversationPage } from "./snapshot";
+import { type ConversationPage } from "./snapshot";
 
 export { parseSseFrame } from "./sse";
 export type { ConversationEvent } from "./sse";

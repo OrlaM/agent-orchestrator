@@ -21,7 +21,7 @@ Orchestrator has a desktop app for macOS, Windows, and Linux, and a CLI-only ins
 | Windows x64 | Desktop installer |
 | Linux x64 | AppImage, Debian/Ubuntu package, and Fedora/RHEL package |
 
-Use the download selector on [Installation](/installation) for the current release. Installed builds check for updates on launch and periodically while running; **Settings → Updates** controls automatic updates and the update channel.
+Build from the fork source to keep your local changes. The official packages install upstream releases.
 
 ## CLI only
 
@@ -72,7 +72,7 @@ Security properties:
 - A connection password remains for phone apps from before pairing codes. It does not expire; **Revoke all devices** rotates it and signs out every paired device.
 - Treat the QR as a credential: do not share it or screenshots of it.
 - Direct LAN traffic is plaintext and belongs on a trusted network. Away from home the phone connects through a managed HTTPS endpoint; see [Connect Mobile](/configuration/remote-access), including the Tailscale option.
-- Daemon control, telemetry, and browser-control routes remain loopback-only.
+- Daemon control and browser-control routes remain loopback-only.
 
 Mobile defaults new workers and orchestrators to Chat when the selected harness supports it. Terminal UI remains available as a compatibility choice.
 
@@ -81,10 +81,6 @@ Mobile defaults new workers and orchestrators to Chat when the selected harness 
 The primary desktop listener is fixed to `127.0.0.1` and has no authentication. Do not expose it with a public bind or reverse proxy. Connect Mobile provides a separate authenticated listener for local or secure remote connections. Never publish the primary listener.
 
 For unattended work, keep the desktop host awake and reachable on its local network. On a server or VM without the desktop app, install the CLI, run `ao serve` (or `ao service install` to keep it running; on Linux, also `loginctl enable-linger $USER`), and link the machine to your account so your desktops and phones can use it; see [Connect a VM or other headless machine](/configuration/remote-access#connect-a-vm-or-other-headless-machine). Orchestrator does not turn the local desktop product into a hosted multi-user service.
-
-When Orchestrator Cloud is enabled for your build and account, its remote sessions run in hosted sandboxes through a separate control plane. Availability and provider choices are gated; local desktop installation alone does not grant Cloud access. See [Cloud sessions](/guides/cloud).
-
-<span id="next" />
 
 ## Next steps
 

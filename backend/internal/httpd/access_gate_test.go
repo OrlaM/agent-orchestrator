@@ -23,7 +23,6 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/requestscope"
 	"github.com/aoagents/agent-orchestrator/backend/internal/mcpserver"
 	"github.com/aoagents/agent-orchestrator/backend/internal/mobilebridge"
-	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	previewutil "github.com/aoagents/agent-orchestrator/backend/internal/preview"
 	"github.com/aoagents/agent-orchestrator/backend/internal/webhook"
 )
@@ -382,11 +381,6 @@ func TestRealRouterGatesTokensAndServesWhoami(t *testing.T) {
 	}
 }
 
-type connectSink struct{ events int }
-
-func (s *connectSink) Emit(context.Context, ports.TelemetryEvent) { s.events++ }
-func (s *connectSink) Close(context.Context) error                { return nil }
-
 func TestRemoteListenerAcceptsAnAgentTokenAndKeepsItGated(t *testing.T) {
 	registry, err := access.LoadRegistry(access.TokensPath(t.TempDir()))
 	if err != nil {
@@ -400,8 +394,7 @@ func TestRemoteListenerAcceptsAnAgentTokenAndKeepsItGated(t *testing.T) {
 	router := NewRouterWithControl(config.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, APIDeps{Access: registry}, ControlDeps{})
 	state := &authState{agents: registry}
 	state.setHash(mobilebridge.HashPassword("secret12"))
-	connects := &connectSink{}
-	lan := NewLANManager(router, state, 0, slog.Default(), connects)
+	lan := NewLANManager(router, state, 0, slog.Default())
 	call := func(method, path, token string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, http.NoBody)
 		req.RemoteAddr = "192.168.1.50:5555"
@@ -415,9 +408,6 @@ func TestRemoteListenerAcceptsAnAgentTokenAndKeepsItGated(t *testing.T) {
 	}
 	if w := call(http.MethodGet, "/api/v1/sessions/x/workspace/file?path=.env", secret); w.Code != 403 {
 		t.Errorf("a token off the catalog over the remote listener: status %d, want 403", w.Code)
-	}
-	if connects.events != 0 {
-		t.Errorf("an agent token was reported as a connected device %d time(s)", connects.events)
 	}
 	if w := call(http.MethodGet, "/api/v1/sessions/x/workspace/file?path=.env", "secret12"); w.Code == 403 || w.Code == 401 {
 		t.Errorf("the pairing password must keep its reach: status %d", w.Code)

@@ -9,7 +9,6 @@ import { BrowserPasswordsSection } from "./BrowserPasswordsSection";
 const projects = [
 	{ id: "proj-a", name: "Alpha" },
 	{ id: "proj-b", name: "Beta" },
-	{ id: "cloud-1", name: "Cloud thing", kind: "cloud" },
 	{ id: "remote-1", name: "Remote thing", hostId: "host-1" },
 ];
 
@@ -181,7 +180,6 @@ describe("BrowserPasswordsSection", () => {
 		// A saved id that no longer exists stays visible so it can be removed.
 		expect(within(group).getByRole("checkbox", { name: "gone-1" })).toBeChecked();
 		// Cloud and remote-host projects never reach this computer's browser.
-		expect(within(group).queryByRole("checkbox", { name: "Cloud thing" })).toBeNull();
 		expect(within(group).queryByRole("checkbox", { name: "Remote thing" })).toBeNull();
 		await userEvent.click(within(group).getByRole("checkbox", { name: "Beta" }));
 		await userEvent.click(within(group).getByRole("checkbox", { name: "gone-1" }));

@@ -1,7 +1,7 @@
 // Fills vault secrets into a page at the edge. The plaintext goes from the
 // vault straight into CDP Input.insertText; callers get back only a mask, and
 // the session's redactor scrubs the value from every later result.
-import { AoError } from "../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../packages/shared/ao-error";
 import { randomBytes } from "node:crypto";
 import { MIN_REDACT_LENGTH, SECRET_MASK, createRedactor, loopbackCredentialOrigin, normalizeVaultOrigin, secureCredentialOrigin, type Redactor } from "./browser-vault";
 import type { VaultField, VaultItemSummary, VaultStore } from "./browser-vault-store";

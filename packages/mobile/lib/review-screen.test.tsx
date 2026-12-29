@@ -11,7 +11,6 @@ const fixtures = vi.hoisted(() => ({
 	restore: vi.fn(async (_id: string, _hostId?: string) => {}),
 	refresh: vi.fn(async () => {}),
 	hostId: "dev",
-	cloudClient: {} as Record<string, ReturnType<typeof vi.fn>>,
 	theme: new Proxy({}, { get: () => "#000000" }),
 	getSessionPR: vi.fn(async (): Promise<unknown[]> => []),
 	loadPRDetails: vi.fn(async (): Promise<void> => {}),
@@ -87,7 +86,7 @@ vi.mock("./api", () => ({
 vi.mock("./store", () => ({
 	HostScope: ({ children }: { children: unknown }) => children,
 	useApp: () => ({ config: fixtures.hostId === "dev" && fixtures.connected ? fixtures.config : null, sessions: fixtures.sessions, currentHostId: fixtures.hostId, restore: fixtures.restore, refresh: fixtures.refresh,
-		hostStates: fixtures.hostStates, allProjects: [{ id: "repo", hostId: "other", name: "Wrong" }, { id: "repo", hostId: "dev", name: "Northwind" }], cloud: null }),
+		hostStates: fixtures.hostStates, allProjects: [{ id: "repo", hostId: "other", name: "Wrong" }, { id: "repo", hostId: "dev", name: "Northwind" }] }),
 }));
 vi.mock("./ThemeProvider", () => ({ useTheme: () => fixtures.theme, useThemeState: () => ({ scheme: "light" }), useThemedStyles: (factory: (theme: object) => object) => factory(fixtures.theme) }));
 vi.mock("./ui", () => ({ Button: "Button", Dot: "Dot", EmptyState: "EmptyState", ListSectionHeader: "ListSectionHeader" }));
@@ -108,8 +107,6 @@ vi.mock("./haptics", () => ({ haptics: { tap: vi.fn(), success: vi.fn(), select:
 vi.mock("./openGitHub", () => ({ openGitHub: vi.fn() }));
 vi.mock("./pageNavigation", () => ({ useOpenPage: () => fixtures.openPage }));
 vi.mock("./RouteErrorBoundary", () => ({ RouteErrorBoundary: () => null }));
-const cloudState = vi.hoisted(() => ({ client: {} as unknown, org: null as null | { id: string }, status: "signed-out", shared: [], sharedAccess: {} }));
-vi.mock("./cloud/CloudProvider", () => ({ useCloud: () => cloudState }));
 
 import ReviewDetailScreen from "../app/review/[sessionId]";
 import { resetPRMerges } from "./prMergeTracker";
@@ -140,9 +137,6 @@ beforeEach(() => {
 	fixtures.runs = [];
 	fixtures.hostStates = [{ hostId: "dev", name: "Studio Mac" }];
 	fixtures.connected = true;
-	cloudState.client = {};
-	cloudState.org = null;
-	cloudState.status = "signed-out";
 	const error = console.error;
 	vi.spyOn(console, "error").mockImplementation((...args) => {
 		if (String(args[0]).startsWith("react-test-renderer is deprecated")) return;
@@ -166,7 +160,6 @@ async function render(section?: "comments") {
 const pill = (label: string) => renderer!.root.findAll((node) => (node.type as unknown) === "ReviewActionButton" && node.props.accessibilityLabel === label);
 const workerRow = () => renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.testID === "pr-worker-row");
 const alerts = () => renderer!.root.findAll((node) => (node.type as unknown) === "Text" && node.props.accessibilityRole === "alert").map((node) => node.props.children);
-const outlined = (node: { props: { tone?: string } }) => node.props.tone === "outlined";
 
 it("reads an archived worker the board poll leaves out and offers Restore", async () => {
 	fixtures.getSession.mockResolvedValue(worker({ status: "terminated", isTerminated: true }));
@@ -480,136 +473,6 @@ it("marks only the comments that fit in the message as sent", async () => {
 	expect(listed.length).toBeGreaterThan(0);
 	expect(listed.length).toBeLessThan(60);
 	expect(sendAll().props.label).toBe(`Send ${60 - listed.length} open to agent`);
-});
-
-describe("a Cloud worker's pull request", () => {
-	const PR_URL = "https://github.com/acme/repo/pull/12";
-	function signedIn(state: { reviewerSurface?: object; runs?: object[]; reviews?: object[] } = {}) {
-		fixtures.hostId = "orchestrator-cloud";
-		const client = {
-			getSessionReviewState: vi.fn(async () => ({
-				sessionId: "worker-1",
-				reviews: [{ pullRequestUrl: PR_URL, pullRequestNumber: 12, title: "Improve mobile review", targetSha: "abcdef123456", status: "needs_review" }],
-				runs: [],
-				...state,
-			})),
-			listSessionPullRequests: vi.fn(async () => ({ sessionId: "worker-1", pullRequests: [{
-				url: PR_URL, number: 12, title: "Improve mobile review", state: "open", provider: "github", repository: "acme/repo", author: "ao", sourceBranch: "ao/fix", targetBranch: "main", headSha: "abc123",
-				additions: 3, deletions: 1, changedFiles: 2, ci: { state: "passing", failingChecks: [] },
-				review: { decision: "approved", hasUnresolvedHumanComments: false, unresolvedBy: [] },
-				mergeability: { state: "mergeable", reasons: [], pullRequestUrl: PR_URL },
-			}] })),
-			getSession: vi.fn(async () => { throw new Error("not found"); }),
-			triggerSessionReviews: vi.fn(async () => ({ sessionId: "worker-1", reviews: [], runs: [], created: false })),
-			mergePullRequest: vi.fn(async () => ({ status: "merge_accepted" })),
-		};
-		cloudState.client = client;
-		cloudState.org = { id: "org-1" };
-		cloudState.status = "ready";
-		return client;
-	}
-	const mergeBar = () => renderer!.root.findAll((node) => (node.type as unknown) === "SwipeToMerge");
-
-	// The PR tab's card used to open this page on a Cloud worker and spin for good.
-	it("loads its reviews and pull request from Orchestrator Cloud", async () => {
-		const client = signedIn();
-		await render();
-		expect(client.getSessionReviewState).toHaveBeenCalledWith("org-1", "worker-1");
-		expect(client.listSessionPullRequests).toHaveBeenCalledWith("org-1", "worker-1");
-		expect(renderer!.root.findAll((node) => (node.type as unknown) === "Spinner")).toHaveLength(0);
-		expect(mergeBar()).toHaveLength(1);
-	});
-
-	it("names the squash Cloud does, whatever method this repository remembers", async () => {
-		const storage = (await import("@react-native-async-storage/async-storage")).default;
-		vi.mocked(storage.getItem).mockImplementation(async (key: string) => key === "ao.prMergeMethod" ? JSON.stringify({ "acme/repo": "rebase" }) : null);
-		signedIn();
-		await render();
-		await act(async () => { await Promise.resolve(); });
-		expect(mergeBar()[0].props.label).toBe("Swipe to squash and merge");
-		vi.mocked(storage.getItem).mockImplementation(async () => null);
-	});
-
-	it("merges through the control plane, fenced to the head commit on screen", async () => {
-		const client = signedIn();
-		await render();
-		await act(async () => { await mergeBar()[0].props.onMerge(); });
-		expect(client.mergePullRequest).toHaveBeenCalledWith("org-1", "worker-1", 12, PR_URL, "abc123");
-		// The board shows the merge at once, not on its next poll.
-		expect(fixtures.refresh).toHaveBeenCalled();
-		expect(mergeBar()[0].props.merged).toBe(true);
-	});
-
-	// Leaving the page mid-merge used to drop it: the page opened again on an
-	// empty slider, and the success arrived as a haptic with nothing moving.
-	it("shows a merge still running on a page opened again, then the merge as it lands", async () => {
-		const client = signedIn();
-		let land!: (value: { status: string }) => void;
-		client.mergePullRequest.mockImplementation(() => new Promise((resolve) => { land = resolve; }));
-		await render();
-		let swiped!: Promise<boolean>;
-		act(() => { swiped = mergeBar()[0].props.onMerge(); });
-		act(() => renderer!.unmount());
-
-		await render();
-		expect(mergeBar()[0].props).toMatchObject({ busy: true, merged: false });
-		await act(async () => { land({ status: "merge_accepted" }); await swiped; });
-		expect(mergeBar()[0].props).toMatchObject({ busy: false, merged: true });
-		expect(client.mergePullRequest).toHaveBeenCalledTimes(1);
-	});
-
-	it("says why a merge failed on a page opened after it failed", async () => {
-		const client = signedIn();
-		let fail!: (error: unknown) => void;
-		client.mergePullRequest.mockImplementation(() => new Promise((_resolve, reject) => { fail = reject; }));
-		await render();
-		let swiped!: Promise<boolean>;
-		act(() => { swiped = mergeBar()[0].props.onMerge(); });
-		act(() => renderer!.unmount());
-		await act(async () => { fail(new Error("Head commit changed.")); await swiped; });
-
-		await render();
-		expect(mergeBar()[0].props).toMatchObject({ busy: false, merged: false });
-		expect(alerts()).toEqual([expect.stringContaining("Head commit changed")]);
-	});
-
-	it("says when the head commit was already reviewed", async () => {
-		const client = signedIn();
-		await render("comments");
-		const start = renderer!.root.find((node) => (node.type as unknown) === "ReviewActionButton" && node.props.label === "Review now");
-		await act(async () => { start.props.onPress(); });
-		expect(client.triggerSessionReviews).toHaveBeenCalledWith("org-1", "worker-1");
-		expect(renderer!.root.findAll((node) => (node.type as unknown) === "Text" && String(node.props.children).startsWith("This commit has already been reviewed"))).toHaveLength(1);
-	});
-
-	// Cloud reviewers run as conversations: no reviewer session to restore or stop.
-	it("opens the reviewer's conversation and offers nothing a Cloud reviewer cannot do", async () => {
-		signedIn({ reviewerSurface: { mode: "chat", reviewId: "run-1", harness: "codex" } });
-		await render("comments");
-		expect(reviewerMenu().props.actions.map((action: { id: string }) => action.id)).toEqual(["open"]);
-	});
-
-	// As the desktop does: Cloud sends the stored run, and marks it sent.
-	it("sends a finished review to the worker through the control plane's review route", async () => {
-		const run = { id: "run-1", reviewId: "run-1", sessionId: "worker-1", batchId: "run-1", harness: "codex", triggerSource: "manual", pullRequestUrl: PR_URL, targetSha: "abcdef123456", status: "delivered", verdict: "changes_requested", body: "Fix the sum.", createdAt: "2026-11-08T21:00:00Z", autoInjectReview: false };
-		const client = Object.assign(signedIn({ runs: [run], reviews: [{ pullRequestUrl: PR_URL, pullRequestNumber: 12, title: "Improve mobile review", targetSha: "abcdef123456", status: "changes_requested", latestRun: run }] } as object), {
-			sendReviewToWorker: vi.fn(async () => ({ event: {} })),
-			sendMessage: vi.fn(),
-		});
-		await render("comments");
-		// The Orchestrator's review is the Comments section's first row, open with Send to agent in reach.
-		const sendButton = renderer!.root.find((node) => (node.type as unknown) === "ReviewActionButton" && node.props.label === "Send to agent");
-		const send = { onPress: sendButton.props.onPress as () => void };
-		await act(async () => { send!.onPress(); });
-		expect(client.sendReviewToWorker).toHaveBeenCalledWith("org-1", "worker-1", "run-1");
-		expect(client.sendMessage).not.toHaveBeenCalled();
-	});
-
-	it("asks to sign in rather than spinning when signed out", async () => {
-		fixtures.hostId = "orchestrator-cloud";
-		await render();
-		expect(renderer!.root.findAll((node) => (node.type as unknown) === "EmptyState" && node.props.title === "Signed out of Orchestrator Cloud")).toHaveLength(1);
-	});
 });
 
 describe("the PR page", () => {

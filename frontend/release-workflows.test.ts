@@ -162,24 +162,7 @@ run: |
     );
   });
 
-  it("requires the WorkOS client ID for unsigned artifacts", async () => {
-    const contents = await readFile(artifactBuilder, "utf8");
 
-    expect(contents).toContain(
-      "VITE_WORKOS_CLIENT_ID: ${{ vars.VITE_WORKOS_CLIENT_ID }}",
-    );
-    expect(contents).toContain(
-      "Repository variable VITE_WORKOS_CLIENT_ID is required",
-    );
-  });
-
-  it("marks artifacts as published builds and hands Sentry source maps to the conductor", async () => {
-    const contents = await readFile(artifactBuilder, "utf8");
-
-    expect(contents).toContain('AO_PUBLISHED_BUILD: "1"');
-    expect(contents).toContain("name: sentry-sourcemaps-${{ matrix.platform }}");
-    expect(contents).toContain("frontend/.vite/renderer/main_window/assets/*.js.map");
-  });
 
   it("builds the Linux arm64 host package natively in every release build", async () => {
     const builder = await readFile(artifactBuilder, "utf8");
@@ -217,15 +200,6 @@ run: |
     expect(host).toContain('bash scripts/install.test.sh "frontend/dist-host/ao-host-$TARGET.tar.gz"');
     expect(arm64).toContain("bash scripts/install.test.sh frontend/dist-host/ao-host-linux-arm64.tar.gz");
     expect(host).toContain("github.event.pull_request.number || github.run_id");
-  });
-
-  it("takes Teams for stable builds only from the VITE_AO_TEAMS repository variable", async () => {
-    const contents = await readFile(artifactBuilder, "utf8");
-
-    expect(contents).toContain("VITE_AO_TEAMS: ${{ vars.VITE_AO_TEAMS }}");
-    // Never forced on in the workflow itself: stable gets Teams only when
-    // someone sets the variable.
-    expect(contents).not.toMatch(/VITE_AO_TEAMS:\s*["']?on\b/);
   });
 
   it("only runs maker-zip on macOS in the unsigned artifact builder", async () => {

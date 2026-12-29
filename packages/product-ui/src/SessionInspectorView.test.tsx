@@ -134,7 +134,7 @@ describe("SessionInspectorShellView", () => {
     />);
     const body = screen.getByTestId("pull-requests-slot").parentElement;
     expect(body).toHaveClass("p-0", "overflow-hidden");
-    expect(body).toHaveAttribute("data-telemetry-surface", "inspector_pull_requests");
+    expect(body).toHaveAttribute("data-inspector-panel", "pullRequests");
     expect(screen.getByRole("tab", { name: "Pull requests" })).toHaveAttribute("aria-selected", "true");
   });
   it("preserves the tab semantics, visible labels, badge, and host slots", () => {

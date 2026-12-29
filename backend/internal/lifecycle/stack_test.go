@@ -2,10 +2,10 @@ package lifecycle
 
 import (
 	"context"
+	stderrors "errors"
+	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/getsentry/sentry-go"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
@@ -22,11 +22,12 @@ func TestConvertedErrorCarriesCreationStack(t *testing.T) {
 		}
 		return err
 	}()
-	st := sentry.ExtractStacktrace(err)
-	if st == nil || len(st.Frames) == 0 {
+	var st interface{ StackTrace() []uintptr }
+	if !stderrors.As(err, &st) || len(st.StackTrace()) == 0 {
 		t.Fatalf("error %v has no creation stack", err)
 	}
-	if got := st.Frames[len(st.Frames)-1].Function; !strings.HasSuffix(got, "(*Manager).ApplyActivitySignal") {
+	frame, _ := runtime.CallersFrames(st.StackTrace()).Next()
+	if got := frame.Function; !strings.HasSuffix(got, "(*Manager).ApplyActivitySignal") {
 		t.Fatalf("innermost frame = %q, want (*Manager).ApplyActivitySignal", got)
 	}
 }

@@ -1,10 +1,6 @@
 import { type ReactElement, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { sessionArtifacts, sessionDeliverables, type WorkspaceSession } from "../types/workspace";
-import { sessionPublishedCheck, type PublishedCheck } from "../lib/unpublish-artifacts";
-import { usePublishedLinkCount } from "../hooks/usePublishedLinkCount";
-import { useSettings } from "../hooks/useSettings";
-import { useHostShareLinks } from "./ShareArtifactPopover";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Checkbox } from "./ui/checkbox";
 
@@ -63,16 +59,12 @@ function SessionArchiveDialogModal({
 	useEffect(() => {
 		if (open) setDeleteArtifacts(false);
 	}, [open]);
-	// A cloud session's teardown is restorable too — the control plane keeps its
-	// conversation and work so it can be re-provisioned later.
-	const isCloud = session?.cloud !== undefined;
-	const body = isCloud ? t("archive.bodyCloud") : t("archive.body");
+	const body = t("archive.body");
 	// Counted as every list shows them: registered files, a bundle as one. The
 	// delete still takes the whole folder, so its other files are mentioned.
 	const deliverables = session ? sessionDeliverables(session) : [];
 	const artifactCount = deliverables.length;
 	const otherFiles = session ? sessionArtifacts(session).length > deliverables.reduce((sum, artifact) => sum + (artifact.bundle?.fileCount ?? 1), 0) : false;
-	const published = sessionPublishedCheck(session);
 	const deleting = artifactCount > 0 && deleteArtifacts;
 	return (
 		<ConfirmDialog
@@ -100,7 +92,6 @@ function SessionArchiveDialogModal({
 							<p className="text-settings-muted">
 								{t("archive.deleteArtifactsHint", { count: artifactCount })}
 								{otherFiles ? ` ${t("archive.deleteArtifactsFiles")}` : null}
-								{session?.hostId ? <HostPublishedNote session={session} /> : published.lookup.length > 0 ? <LookedUpPublishedNote check={published} /> : <PublishedNote count={published.known} />}
 							</p>
 						</div>
 					</div>
@@ -109,21 +100,3 @@ function SessionArchiveDialogModal({
 	);
 }
 
-function PublishedNote({ count }: { count: number }) {
-	const { t } = useTranslation();
-	return count > 0 ? <>{` ${t("archive.deleteArtifactsPublished", { count })}`}</> : null;
-}
-
-/**
- * The note for a cloud session, whose files' links are recorded on this
- * computer only and so are looked up; mounted only then, while the confirm is open.
- */
-function LookedUpPublishedNote({ check }: { check: PublishedCheck }) {
-	const baseUrl = useSettings().settings?.cloudControlPlaneUrl ?? "";
-	return <PublishedNote count={usePublishedLinkCount(baseUrl, check, true)} />;
-}
-
-/** The note for a remote host's session, whose links only this computer's host links name. */
-function HostPublishedNote({ session }: { session: WorkspaceSession }) {
-	return <PublishedNote count={sessionPublishedCheck(session, useHostShareLinks()).known} />;
-}

@@ -17,7 +17,6 @@ import { afterVerified, createLiveSlot, HELD_WAIT_MS, holdArtifactsBackend, hold
 
 const daemon = (host: string) => ({
 	key: "machine-a",
-	cloud: false,
 	canChange: true,
 	webSource: (sessionId: string, path: string) => ({ uri: `http://${host}/${sessionId}/${path}`, headers: { Authorization: "Bearer machine-password" } }),
 	imageSource: (sessionId: string, path: string) => ({ uri: `http://${host}/${sessionId}/${path}`, headers: { Authorization: "Bearer machine-password" } }),
@@ -53,7 +52,7 @@ describe("a held backend's verification", () => {
 
 	it("is on the Files backend too, and on another branch's", () => {
 		const slot = createLiveSlot<FilesBackend>();
-		const files = { key: "k", cloud: false, git: { at: () => files } } as unknown as FilesBackend;
+		const files = { key: "k", git: { at: () => files } } as unknown as FilesBackend;
 		slot.set(files);
 		const held = holdFilesBackend(slot, files, "machine-a");
 		slot.set(null);
@@ -115,26 +114,6 @@ describe("useVerifiedOnMount", () => {
 		await act(async () => { slot.set(daemon("tunnel")); });
 		await act(async () => {});
 		expect(images(renderer!)[0]!.props.source.uri).toBe("http://tunnel/s/shot.png");
-	});
-
-	it("does not wait for a backend that needs no verification (Cloud's)", async () => {
-		const cloud = { ...daemon("signed"), cloud: true } as ArtifactsBackend;
-		await act(async () => { renderer = create(createElement(Picture, { backend: cloud })); });
-		expect(images(renderer!)).toHaveLength(1);
-	});
-
-	// A view that mounted while the machine's connection was away, whose backend
-	// then becomes Cloud's in place, must not stay on its placeholder.
-	it("becomes ready when its backend changes in place to one with no verification", async () => {
-		const slot = createLiveSlot<ArtifactsBackend>();
-		slot.set(daemon("lan"));
-		const held = holdArtifactsBackend(slot, slot.get()!, "machine-a");
-		slot.set(null);
-		await act(async () => { renderer = create(createElement(Picture, { backend: held })); });
-		expect(images(renderer!)).toHaveLength(0);
-		const cloud = { ...daemon("signed"), cloud: true } as ArtifactsBackend;
-		await act(async () => { renderer!.update(createElement(Picture, { backend: cloud })); });
-		expect(images(renderer!)[0]!.props.source.uri).toBe("http://signed/s/shot.png");
 	});
 });
 
@@ -254,20 +233,11 @@ describe("useVerifiedFor", () => {
 		await act(async () => { renderer!.update(createElement(Card, { backend: b, visible: true })); });
 		expect(images(renderer!)).toHaveLength(0);
 	});
-
-	it("loads nothing for a null key, and does not wait for Cloud's", async () => {
-		const cloud = { ...daemon("signed"), cloud: true } as ArtifactsBackend;
-		await act(async () => { renderer = create(createElement(Card, { backend: cloud, visible: false })); });
-		expect(images(renderer!)).toHaveLength(0);
-		await act(async () => { renderer!.update(createElement(Card, { backend: cloud, visible: true })); });
-		expect(images(renderer!)).toHaveLength(1);
-	});
 });
 
 describe("retryWhenVerified", () => {
 	const files = (host: string, present = true) => ({
 		key: "machine-a",
-		cloud: false,
 		imageSource: async (_sessionId: string, path: string) => present ? { uri: `http://${host}/${path}` } : undefined,
 	}) as unknown as FilesBackend;
 
@@ -327,7 +297,6 @@ describe("retryWhenVerified", () => {
 describe("resolveWhenVerified", () => {
 	const files = (host: string) => ({
 		key: "machine-a",
-		cloud: false,
 		imageSource: async (_sessionId: string, path: string) => ({ uri: `http://${host}/${path}`, headers: { Authorization: "Bearer machine-password" } }),
 	}) as unknown as FilesBackend;
 

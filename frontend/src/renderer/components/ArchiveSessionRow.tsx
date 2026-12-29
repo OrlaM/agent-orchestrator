@@ -11,10 +11,7 @@ import { cn } from "../lib/utils";
 import { useSessionContentExpired } from "../stores/content-expired-sessions-store";
 import type { WorkspaceSession } from "../types/workspace";
 import { AgentAvatar } from "./AgentAvatar";
-import { MovedHereNote } from "./MovedHereNote";
-import { MovedToCloudNote } from "./MovedToCloudNote";
 import { ProductExternalLink } from "./ProductExternalLink";
-import { SessionOwnerTag } from "./SessionOwnerTag";
 import { prIcons } from "./SessionQuickDetails";
 import { Button } from "./ui/button";
 import { commandRowClassName } from "./ui/command";
@@ -52,7 +49,7 @@ export const ArchiveSessionRow = memo(function ArchiveSessionRow({
 }) {
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
-	const contentExpired = useSessionContentExpired(session.cloud ? session.id : undefined);
+	const contentExpired = useSessionContentExpired(undefined);
 	const branch = sessionBranchPresentation(session).branch;
 	const context = [showProject ? session.workspaceName : undefined, branch ? branchTopic(branch) : undefined].filter(Boolean).join(" · ");
 	// Cache only: an archive of hundreds must not watch or fetch one summary per row.
@@ -61,8 +58,8 @@ export const ArchiveSessionRow = memo(function ArchiveSessionRow({
 		totalLimit: ROW_PR_LIMIT,
 	});
 	const message = contentExpired ? t("restoreUnavailable.contentExpired") : restoreError;
-	const restorable = !contentExpired && !session.movedTo && !session.cloud?.movedAway;
-	const hasActions = restorable || !session.cloud;
+	const restorable = !contentExpired && !session.movedTo;
+	const hasActions = restorable || true;
 	return (
 		// A grid of one column, not a listbox: a row holds its own links and buttons.
 		<div className="min-w-0" role="row">
@@ -73,7 +70,6 @@ export const ArchiveSessionRow = memo(function ArchiveSessionRow({
 				data-archive-session={session.id}
 				data-pointer-control=""
 				data-selected={active}
-				data-telemetry-id="board.card"
 				data-testid="session-archive-row"
 				id={id}
 				onClick={() => actions.open(session)}
@@ -85,7 +81,6 @@ export const ArchiveSessionRow = memo(function ArchiveSessionRow({
 					<span className="max-w-full shrink-0 truncate" title={session.title}>{session.title}</span>
 					{context ? <span className="min-w-0 truncate text-muted-foreground" title={branch}>{context}</span> : null}
 				</span>
-				<SessionOwnerTag session={session} />
 				{prs.visible.map((pr) => <RowPullRequest key={pr.url || pr.number} pr={pr} />)}
 				{prs.hiddenCount > 0 ? (
 					<span className="shrink-0 text-caption tabular-nums text-muted-foreground">{t("pr.checks.more", { count: prs.hiddenCount })}</span>
@@ -106,8 +101,7 @@ export const ArchiveSessionRow = memo(function ArchiveSessionRow({
 								</RowButton>
 							) : null}
 							{/* The control plane owns a cloud session's record; this daemon cannot delete it. */}
-							{session.cloud ? null : (
-								<RowButton
+							{<RowButton
 									destructive
 									disabled={restoreDisabled || !deletable}
 									label={t("shell.deleteSessionNamed", { title: session.title })}
@@ -115,8 +109,7 @@ export const ArchiveSessionRow = memo(function ArchiveSessionRow({
 									tooltip={t("shell.deleteSession")}
 								>
 									<Trash2 className="size-icon-sm" aria-hidden="true" />
-								</RowButton>
-							)}
+								</RowButton>}
 						</>
 					) : (
 						<span
@@ -128,9 +121,7 @@ export const ArchiveSessionRow = memo(function ArchiveSessionRow({
 					)}
 				</span>
 				{session.movedTo ? (
-					<MovedToCloudNote className="basis-full pb-1 pl-6.5" session={session} />
-				) : session.cloud?.movedAway ? (
-					<MovedHereNote className="basis-full pb-1 pl-6.5" session={session} />
+					null
 				) : message ? (
 					<span className="basis-full pb-1 pl-6.5 text-xs text-destructive" role="alert">{message}</span>
 				) : null}
@@ -148,7 +139,6 @@ function RowPullRequest({ pr }: { pr: SessionPRSummary }) {
 			className="inline-flex shrink-0 items-center gap-1 hover:underline"
 			href={prBrowserUrl(pr)}
 			stopPropagation
-			telemetryId="board.pr_link"
 		>
 			<Icon aria-hidden="true" className={cn("size-icon-sm shrink-0", className)} />
 			<span className="text-xs font-medium tabular-nums text-foreground">#{pr.number}</span>

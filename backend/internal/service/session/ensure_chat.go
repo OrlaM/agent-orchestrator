@@ -388,13 +388,11 @@ func (s *Service) startChatOrchestrator(ctx context.Context, project domain.Proj
 			return EnsureChatResult{}, apierr.Conflict("INTERFACE_HANDOFF_UNSUPPORTED", "This build cannot replace an orchestrator safely", nil)
 		}
 		retireCtx := context.WithoutCancel(ctx)
-		before, live := s.liveSessionBeforeEnd(retireCtx, old.ID)
 		err := retirer.RetireIdleForReplacement(ports.WithStopReport(retireCtx), old.ID)
 		if errors.Is(err, sessionmanager.ErrSessionTurnActive) {
 			return EnsureChatResult{State: EnsureChatWaiting, Session: old, ReasonCode: "SESSION_TURN_ACTIVE",
 				Reason: "Waiting for the orchestrator to finish its turn before replacing it with one that runs in Chat."}, nil
 		}
-		s.recordKillOutcome(retireCtx, before, live, err)
 		if err != nil {
 			return EnsureChatResult{}, toAPIError(err)
 		}

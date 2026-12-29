@@ -25,7 +25,6 @@ import {
 } from "./command-palette";
 import type { PRReviewState } from "./session-reviews";
 import {
-	CLOUD_PROJECT_KIND,
 	STANDALONE_PROJECT_KIND,
 	STANDALONE_WORKSPACE_ID,
 	type PullRequestFacts,
@@ -100,18 +99,6 @@ describe("session import commands", () => {
 		const command = byId(items).get("current-import-sessions");
 		expect(command).toMatchObject({ group: "current", action: { kind: "open-session-import", projectId: "proj-1" } });
 		expect(filterCommands(items, "import app")).toContain(command);
-	});
-
-	it.each([
-		["Scratch", { id: STANDALONE_WORKSPACE_ID, kind: STANDALONE_PROJECT_KIND }],
-		["Cloud", { kind: CLOUD_PROJECT_KIND }],
-		["shared", { shared: {} }],
-		["connected host", { hostId: "host-a" }],
-	] satisfies [string, Partial<WorkspaceSummary>][])("omits project import for %s", (_name, overrides) => {
-		const workspace = { ...workspaces()[0]!, ...overrides };
-		const items = byId(buildCommands({ workspaces: [workspace], currentProjectId: workspace.id, currentHostId: workspace.hostId }));
-		expect(items.has("current-import-sessions")).toBe(false);
-		expect(items.get("global-import-sessions")?.action).toEqual({ kind: "open-session-import" });
 	});
 });
 
@@ -1022,13 +1009,6 @@ describe("the blank palette", () => {
 		expect(items.get("global-automations")?.action).toEqual({ kind: "navigate", target: { to: "/automations" } });
 		expect(items.get("global-artifacts")?.action).toEqual({ kind: "navigate", target: { to: "/artifacts" } });
 	});
-
-	it("marks Cloud sessions and projects", () => {
-		const cloud = { ...workspaces()[0]!, id: "cloud-1", name: "web", kind: CLOUD_PROJECT_KIND, sessions: [session({ id: "c1", workspaceId: "cloud-1" })] } as WorkspaceSummary;
-		const items = byId(buildCommands({ workspaces: [cloud] }));
-		expect(items.get("project:cloud-1")?.subtitle).toBe("Cloud");
-		expect(items.get("session:c1")?.subtitle).toBe("web · Cloud");
-	});
 });
 
 describe("project actions", () => {
@@ -1048,17 +1028,6 @@ describe("project actions", () => {
 			"project-action:remove",
 		]);
 		expect(byId(items).get("project-action:archive")?.state).toBe("1");
-	});
-
-	it("names Cloud project removal as a delete, like the sidebar", () => {
-		const cloud = { ...workspaces()[0]!, kind: CLOUD_PROJECT_KIND } as WorkspaceSummary;
-		expect(byId(buildProjectActions(cloud, ctx)).get("project-action:remove")?.title).toBe("Delete project");
-		expect(byId(buildProjectActions(workspaces()[0]!, ctx)).get("project-action:remove")?.title).toBe("Remove project");
-	});
-
-	it("leaves out remove for a project shared from another organization", () => {
-		const shared = { ...workspaces()[0]!, kind: CLOUD_PROJECT_KIND, shared: { byName: "Acme" } } as WorkspaceSummary;
-		expect(buildProjectActions(shared, ctx).map((item) => item.id)).not.toContain("project-action:remove");
 	});
 
 	it("leaves out board, settings and remove for Scratchpad, and pin when it can't pin", () => {
@@ -1119,7 +1088,6 @@ describe("buildArtifactCommands", () => {
 		key: `k:${name}`,
 		row: { path: `out/${name}`, name, kind: "file", updatedAt: "2026-12-01T00:00:00Z", sessionId: "s1", sessionTitle: "Pricing", ...extra },
 		groupName: "app",
-		shared: Boolean(extra.shared),
 		updatedAt: 0,
 	});
 
@@ -1127,11 +1095,6 @@ describe("buildArtifactCommands", () => {
 		const rows = buildArtifactCommands(Array.from({ length: 9 }, (_, index) => item(`a${index}.md`)));
 		expect(rows).toHaveLength(PALETTE_ARTIFACT_ROWS);
 		expect(rows[0]).toMatchObject({ group: "artifacts", title: "a0.md", subtitle: "Pricing · app", searchOnly: true, action: { kind: "open-artifact", projectName: "app" } });
-	});
-
-	it("names a shared link by its sharer line only", () => {
-		const [row] = buildArtifactCommands([{ ...item("q4.html", { shared: { linkId: "l1", access: "restricted" }, sessionTitle: "Design team" }), groupName: "Design team" }]);
-		expect(row?.subtitle).toBe("Design team");
 	});
 
 	it("never shows artifacts in the blank palette and groups them under Artifacts while searching", () => {
@@ -1205,22 +1168,5 @@ describe("session search recency", () => {
 			expect(filterCommands(ranked, "archive")).toEqual(ranked);
 			expect(bestMatch(ranked, "archive")).toBe(ranked[0]);
 		}
-	});
-
-	it("falls back to updatedAt/createdAt for cloud sessions and createdAt for unmessaged local sessions", () => {
-		const rows = workspaces();
-		rows[0].sessions = [
-			session({ id: "cloud", title: "Cloud session", updatedAt: "2026-12-15T00:00:00Z", createdAt: "2026-12-10T00:00:00Z", cloud: { orgId: "org-1" } }),
-			session({ id: "local-created", title: "Fresh local session", updatedAt: "2026-12-16T00:00:00Z", createdAt: "2026-12-12T00:00:00Z" }),
-			session({ id: "local-updated-only", title: "Updated only local session", updatedAt: "2026-12-16T00:00:00Z" }),
-		];
-		const byId = new Map(
-			buildCommands({ workspaces: rows })
-				.filter((item) => item.group === "sessions")
-				.map((item) => [item.id, { at: item.lastInteractionAt, source: item.lastInteractionSource }]),
-		);
-		expect(byId.get("session:cloud")).toEqual({ at: "2026-12-15T00:00:00Z", source: "updated" });
-		expect(byId.get("session:local-created")).toEqual({ at: "2026-12-12T00:00:00Z", source: "updated" });
-		expect(byId.get("session:local-updated-only")).toEqual({ at: undefined, source: undefined });
 	});
 });

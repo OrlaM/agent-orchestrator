@@ -2,16 +2,11 @@ import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-rout
 import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { ManualConnectSheet } from "../lib/ManualConnectSheet";
-import { activeHost, findHost, type Host } from "../lib/hosts";
-import { loadAccount } from "../lib/account";
-import { syncAccountHosts, unignoreAccountHost } from "../lib/accountHosts";
+import { findHost, type Host } from "../lib/hosts";
 import { releaseSheetResult, takeSheetResult } from "../lib/sheetResult";
 import { backOr } from "../lib/backNavigation";
-import { registerForPush } from "../lib/push";
 import { Spinner } from "../lib/Spinner";
 import { useApp } from "../lib/store";
-import { MOBILE_EVENTS } from "../lib/telemetry/events";
-import { mobileTelemetry } from "../lib/telemetry/runtime";
 import { EmptyState } from "../lib/ui";
 
 // Manual pairing and editing use the same native connection form, on a page
@@ -59,29 +54,14 @@ export default function ConnectRoute() {
 				editingEndpointIndex={activeEndpointIndex < 0 ? 0 : activeEndpointIndex}
 				onBusyChange={setBusy}
 				onScanInstead={() => backOr(router)}
-				onConnected={(connection) => {
-					// A pairing typed by hand is as deliberate as a scan, so it may
-					// spend the one-shot OS prompt too (see `ask` in lib/push.ts).
-					// Without it a phone paired this way stays without notifications
-					// until its owner finds the Settings switch. An edit has no
-					// connection: the machine was paired, and asked, before.
-					if (connection) void registerForPush(connection, { ask: true }).catch((e) => console.warn("[push] registration failed", e));
+				onConnected={() => {
 					// Reported here rather than by the pair screen's callback, which is
 					// gone if the person left this page while it connected (below).
 					// Opened from Pair a machine (it parks a result), a new pairing,
 					// a re-pair or an edit, the same as a scan.
 					if (resultKey) {
-						const fromOnboarding = from === "onboarding";
-						mobileTelemetry()?.capture(MOBILE_EVENTS.paired, { method: "manual", from_onboarding: fromOnboarding });
-						if (fromOnboarding) mobileTelemetry()?.capture(MOBILE_EVENTS.onboardingCompleted);
 					}
-					void loadAccount().then(async (account) => {
-						if (account) {
-							const pairedId = editingHost?.id ?? (await activeHost())?.id;
-							if (pairedId) await unignoreAccountHost(account.id, pairedId);
-							await syncAccountHosts(account);
-						}
-					}).catch(() => {});
+
 					const done = takeSheetResult<void>(resultKey);
 					if (editingHost) void reloadConfig().catch(() => {});
 					// Left while it connected (Android's system back still works):

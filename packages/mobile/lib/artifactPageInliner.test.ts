@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CARD_PAGE_LIMITS, inlineArtifactPage as inline, LOCAL_PAGE_LIMITS, resolveArtifactReference, type ArtifactAssetLoader, type InlineLimits } from "./artifactPageInliner";
+import { CARD_PAGE_LIMITS, offlineArtifactHtml, inlineArtifactPage as inline, LOCAL_PAGE_LIMITS, resolveArtifactReference, type ArtifactAssetLoader, type InlineLimits } from "./artifactPageInliner";
 
 /** `ao render`'s limits, as the viewer used before its pages kept their files on the phone. */
 const FULL_PAGE_LIMITS: InlineLimits = { name: "full", imageBytes: 10 << 20, pageBytes: 25 << 20 };
@@ -12,6 +12,13 @@ function loader(files: Record<string, string>, images: Record<string, number> = 
 		asset: vi.fn(async (path: string) => path in images ? { uri: `data:image/png;base64,${path}`, bytes: images[path]! } : undefined),
 	};
 }
+
+it("applies the offline policy before any artifact markup including on cached pages", () => {
+	const html = offlineArtifactHtml('<!doctype html><img src="https://example.test/pixel">');
+	expect(html.startsWith('<!doctype html><meta http-equiv="Content-Security-Policy"')).toBe(true);
+	expect(html.split("<img")[0]).not.toMatch(/https?:/);
+	expect(html).toContain("default-src file: data: blob:");
+});
 
 describe("inlineArtifactPage", () => {
 	it("writes the page's images into it, once per file", async () => {

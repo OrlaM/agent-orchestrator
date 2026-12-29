@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useRef } from "react";
 import { priorityOf } from "../agentPicker";
 import { AUTOMATIC_MODEL, repickedSwitch } from "../agentSwitch";
-import { cloudAgentLabel } from "../cloud/agents";
 
 import { useEffortSliderSwitch } from "../useEffortSlider";
 import type { WheelItem } from "../model-list";
@@ -14,8 +13,8 @@ export function agentName(id: string | undefined, label?: string): string {
 	if (id === "claude-code") return "Claude";
 	if (label && label !== id) return label;
 	if (!id) return "Agent";
-	const known = cloudAgentLabel(id);
-	if (known !== id) return known;
+
+
 	return AGENT_NAMES[id] ?? id.split(/[-_]/).map((part) => (part ? part[0].toUpperCase() + part.slice(1) : part)).join(" ");
 }
 

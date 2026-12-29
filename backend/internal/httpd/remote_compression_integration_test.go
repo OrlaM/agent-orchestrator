@@ -26,7 +26,7 @@ import (
 
 func TestLANManagerCompressionPreservesBoundaries(t *testing.T) {
 	router := NewRouterWithControl(config.Config{}, discardLogger(), nil, APIDeps{HostID: "h_scratch"}, ControlDeps{})
-	remote := NewMobileLAN(router, "h_scratch", 0, discardLogger(), nil)
+	remote := NewMobileLAN(router, "h_scratch", 0, discardLogger())
 	remote.SetPasswordHash(mobilebridge.HashPassword("test-password"))
 	for _, tc := range []struct {
 		name, method, path, auth, accept string
@@ -99,7 +99,7 @@ func TestLANManagerCompressionFlushesEventStreamOnWire(t *testing.T) {
 		case <-r.Context().Done():
 		}
 	})
-	remote := NewMobileLAN(inner, "h_scratch", 0, discardLogger(), nil)
+	remote := NewMobileLAN(inner, "h_scratch", 0, discardLogger())
 	remote.SetPasswordHash(mobilebridge.HashPassword("test-password"))
 	server := httptest.NewServer(remote.handler)
 	defer server.Close()
@@ -135,7 +135,7 @@ func TestLANManagerCompressionThroughTunnel(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, body)
 	})
-	remote := NewMobileLAN(inner, "h_scratch", 0, discardLogger(), nil)
+	remote := NewMobileLAN(inner, "h_scratch", 0, discardLogger())
 	remote.SetPasswordHash(mobilebridge.HashPassword("test-password"))
 	port, err := remote.StartLoopback(0)
 	if err != nil {
@@ -306,7 +306,7 @@ func TestLANManagerEventStreamOptInLeavesJSONUnchanged(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("ETag", `"v1"`)
 		_, _ = io.WriteString(w, body)
-	}), "h_scratch", 0, discardLogger(), nil)
+	}), "h_scratch", 0, discardLogger())
 	remote.SetPasswordHash(mobilebridge.HashPassword("test-password"))
 	for _, accept := range []string{"gzip", "deflate", "identity"} {
 		get := func(optIn bool) *httptest.ResponseRecorder {
@@ -329,7 +329,7 @@ func TestLANManagerEventStreamOptInLeavesJSONUnchanged(t *testing.T) {
 
 func eventStreamClient(ctx context.Context, t *testing.T, router http.Handler, route string) (*http.Client, string) {
 	t.Helper()
-	remote := NewMobileLAN(router, "h_scratch", 0, discardLogger(), nil)
+	remote := NewMobileLAN(router, "h_scratch", 0, discardLogger())
 	remote.SetPasswordHash(mobilebridge.HashPassword("test-password"))
 	if route != "tunnel" {
 		handler := remote.handler

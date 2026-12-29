@@ -32,7 +32,7 @@ func TestRequestLoggerKeepsRoutineReadsAtTrace(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var buf bytes.Buffer
 			log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-			handler := requestLogger(log, &captureSink{})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			handler := requestLogger(log)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				time.Sleep(tc.delay)
 				w.WriteHeader(tc.status)
 			}))

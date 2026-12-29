@@ -14,8 +14,6 @@
  */
 
 import { create } from "zustand";
-import { reportNudgeClicked, reportNudgeDismissed, reportNudgeShown } from "./nudges/telemetry";
-import type { AgentSwitchNudge } from "./nudges/rules";
 
 const ACTIVE_KEY = "ao.activeTime.v1";
 const SWITCHED_KEY = "ao.agentSwitch.used.v1";
@@ -28,7 +26,6 @@ export const ACTIVE_TICK_MS = 15_000;
 /** No input for this long and the app is open but not in use. */
 export const IDLE_AFTER_MS = 5 * 60_000;
 
-const NUDGE: AgentSwitchNudge = { kind: "agent_switch", key: "agent_switch" };
 
 /** How long the tip stays up (while not hovered or focused) before it goes away for good. */
 export const COACHMARK_SHOW_MS = 5_000;
@@ -76,9 +73,7 @@ interface CoachmarkState {
 	/** The chat surface showing it this launch; no other may. */
 	owner?: string;
 	/** Sessions it was seen in this launch, for the switched-after-seeing event. */
-	seenIn: string[];
 	/** Sessions whose switch after seeing it was already reported. */
-	reportedSwitchIn: string[];
 }
 
 function loadState(): Pick<CoachmarkState, "activeMs" | "switched" | "done"> {
@@ -90,7 +85,7 @@ function loadState(): Pick<CoachmarkState, "activeMs" | "switched" | "done"> {
 	};
 }
 
-export const useAgentSwitchCoachmarkStore = create<CoachmarkState>(() => ({ ...loadState(), tick: 0, seenIn: [], reportedSwitchIn: [] }));
+export const useAgentSwitchCoachmarkStore = create<CoachmarkState>(() => ({ ...loadState(), tick: 0 }));
 
 /**
  * May it start now: never switched, not started before, enough active use.
@@ -108,27 +103,19 @@ export function coachmarkMayShow(state: Pick<CoachmarkState, "switched" | "done"
 }
 
 /** Records the start of its one showing, for this surface and session. */
-export function markCoachmarkShown(owner: string, sessionId: string): void {
+export function markCoachmarkShown(owner: string, _sessionId: string): void {
 	const state = useAgentSwitchCoachmarkStore.getState();
-	const seenIn = state.seenIn.includes(sessionId) ? state.seenIn : [...state.seenIn, sessionId];
-	if (state.done === "shown" && state.owner === owner) {
-		useAgentSwitchCoachmarkStore.setState({ seenIn });
-		return;
-	}
 	if (!coachmarkMayShow(state, owner)) return;
 	write(COACHMARK_KEY, "shown");
-	useAgentSwitchCoachmarkStore.setState({ done: "shown", owner, seenIn });
-	reportNudgeShown(NUDGE, "chat");
+	useAgentSwitchCoachmarkStore.setState({ done: "shown", owner });
 }
 
 /** Ends it for good. Opening the selector or Show me is also reported as the coachmark's action. */
-export function dismissCoachmark(reason: CoachmarkDismissal): void {
+export function dismissCoachmark(_reason: CoachmarkDismissal): void {
 	const state = useAgentSwitchCoachmarkStore.getState();
 	if (state.done === "dismissed") return;
 	write(COACHMARK_KEY, "dismissed");
 	useAgentSwitchCoachmarkStore.setState({ done: "dismissed" });
-	reportNudgeDismissed(NUDGE, "chat", reason);
-	if (reason === "open_selector" || reason === "show_me") reportNudgeClicked(NUDGE, "chat", reason);
 }
 
 /**
@@ -136,12 +123,8 @@ export function dismissCoachmark(reason: CoachmarkDismissal): void {
  * switched). A switch in a session where the coachmark was seen this launch is
  * reported once as its conversion, and a coachmark still up is dismissed.
  */
-export function markAgentSwitched(sessionId?: string): void {
+export function markAgentSwitched(_sessionId?: string): void {
 	const state = useAgentSwitchCoachmarkStore.getState();
-	if (sessionId && state.seenIn.includes(sessionId) && !state.reportedSwitchIn.includes(sessionId)) {
-		useAgentSwitchCoachmarkStore.setState({ reportedSwitchIn: [...state.reportedSwitchIn, sessionId] });
-		reportNudgeClicked(NUDGE, "chat", "switch_agent");
-	}
 	if (state.done === "shown") dismissCoachmark("switched");
 	if (state.switched) return;
 	write(SWITCHED_KEY, "1");
@@ -219,5 +202,5 @@ if (typeof window !== "undefined") {
 
 /** Test seam: reads storage again and forgets this launch's showing. */
 export function resetAgentSwitchCoachmarkForTest(): void {
-	useAgentSwitchCoachmarkStore.setState({ ...loadState(), tick: 0, owner: undefined, seenIn: [], reportedSwitchIn: [] }, true);
+	useAgentSwitchCoachmarkStore.setState({ ...loadState(), tick: 0, owner: undefined }, true);
 }

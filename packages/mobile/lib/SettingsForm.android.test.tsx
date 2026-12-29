@@ -43,7 +43,7 @@ vi.mock("@expo/ui/jetpack-compose/modifiers", () => {
 	};
 });
 
-import { SettingsAccountRow, SettingsButtonRow, SettingsChoiceSection, SettingsLinkRow, SettingsPickerRow, SettingsSection, SettingsStatusRow, SettingsToggleRow, SettingsValueRow } from "./SettingsForm.android";
+import { SettingsAccountRow, SettingsButtonRow, SettingsChoiceSection, SettingsLinkRow, SettingsPickerRow, SettingsStatusRow, SettingsToggleRow, SettingsValueRow } from "./SettingsForm.android";
 import { settingsIcons } from "./SettingsForm.types";
 import { materialDrawableNames } from "./toolbarIcon.types";
 

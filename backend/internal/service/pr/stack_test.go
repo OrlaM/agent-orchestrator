@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aoagents/agent-orchestrator/backend/internal/deliverytelemetry"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/telemetrymeta"
@@ -452,8 +451,8 @@ func TestMergeStack_RecordsMergedViaForEveryLandedLayer(t *testing.T) {
 		ctx  context.Context
 		want string
 	}{
-		"from the desktop": {ctx: telemetrymeta.WithSurface(context.Background(), domain.RequestSurfaceDesktop), want: deliverytelemetry.MergedViaDesktop},
-		"from the CLI":     {ctx: context.Background(), want: deliverytelemetry.MergedViaCLI},
+		"from the desktop": {ctx: telemetrymeta.WithSurface(context.Background(), domain.RequestSurfaceDesktop), want: "desktop"},
+		"from the CLI":     {ctx: context.Background(), want: "cli"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, book, _ := newLandingFixture()

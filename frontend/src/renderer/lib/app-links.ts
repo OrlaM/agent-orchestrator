@@ -52,17 +52,11 @@ const GLOBAL_SECTIONS: Record<string, GlobalSettingsSection> = {
 	help: "help",
 };
 
-const PROJECT_SECTIONS: readonly ProjectSettingsSection[] = ["general", "agents", "sandbox", "environment", "scripts", "repositories", "instructions", "secrets", "sharing"];
-/**
- * Project settings pages only a Cloud project has, and pages a remote host's
- * project lacks (SettingsDialog's list). Instructions can be on any project,
- * depending on the daemon; the dialog itself shows General when it is not.
- */
-const CLOUD_ONLY_SECTIONS: ReadonlySet<ProjectSettingsSection> = new Set(["repositories", "sandbox", "secrets", "sharing"]);
+const PROJECT_SECTIONS: readonly ProjectSettingsSection[] = ["general", "agents", "environment", "scripts", "instructions"];
 const LOCAL_MACHINE_SECTIONS: ReadonlySet<ProjectSettingsSection> = new Set(["scripts", "environment"]);
 
 /** What a link needs to know about the project it names. */
-export type AppLinkProject = { cloud: boolean };
+export type AppLinkProject = { };
 
 /** The Settings page a link's section names, case-insensitively. */
 export function globalSettingsSection(name: string): GlobalSettingsSection | undefined {
@@ -142,7 +136,6 @@ export function planAppLink(target: AppLinkTarget, findProject?: (projectId: str
 			if (!target.section) return { open: "projectSettings", projectId: target.projectId, ...anchor };
 			const known = projectSettingsSection(target.section);
 			const section = known
-				&& !(project && CLOUD_ONLY_SECTIONS.has(known) && !project.cloud)
 				&& !(remote && LOCAL_MACHINE_SECTIONS.has(known))
 				? known
 				: undefined;

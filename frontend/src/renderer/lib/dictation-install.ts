@@ -1,4 +1,4 @@
-import { AoError } from "../../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../../packages/shared/ao-error";
 import { useSyncExternalStore } from "react";
 import type { components } from "../../api/schema";
 import { apiClient } from "./api-client";

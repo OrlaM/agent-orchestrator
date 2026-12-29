@@ -44,10 +44,8 @@ type State struct {
 	AccountTokenOwner string `json:"accountTokenOwner,omitempty"`
 	// RequireDeviceCredentials makes the remote listener refuse the pairing password.
 	RequireDeviceCredentials bool `json:"requireDeviceCredentials,omitempty"`
-	// NoPublicTunnel keeps the self-hosted remote listener off the managed
-	// Cloudflare tunnel, including after daemon restart. Old Connect Mobile
-	// configs default to false and keep their existing behavior.
-	NoPublicTunnel bool `json:"noPublicTunnel"`
+	AllowPublicTunnel        bool `json:"allowPublicTunnel,omitempty"`
+	NoPublicTunnel           bool `json:"noPublicTunnel"`
 	// LoopbackOnly keeps the authenticated listener reachable only by a local
 	// connector. Old Connect Mobile configs remain LAN-bound by default.
 	LoopbackOnly bool `json:"loopbackOnly,omitempty"`

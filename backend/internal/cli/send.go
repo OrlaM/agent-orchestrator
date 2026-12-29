@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -203,7 +202,7 @@ func (c *commandContext) sendMessage(ctx context.Context, opts sendOptions) erro
 		opts.result.SessionID = session
 	}
 	message := opts.message
-	name, sender := c.sender(ctx)
+	name, sender := c.sender()
 	prefix := "[from " + sender + "] "
 	if sender == "" {
 		prefix = "[via " + name + "] "
@@ -241,7 +240,7 @@ func (c *commandContext) sendMessage(ctx context.Context, opts sendOptions) erro
 	return c.steerMessage(ctx, path, message, sender, name, strings.TrimSpace(opts.clientMessageID), opts.recoverOnly, opts.result)
 }
 
-func (c *commandContext) sender(ctx context.Context) (name, session string) {
+func (c *commandContext) sender() (name, session string) {
 	name = c.fromSession
 	if name != "" && c.host == "" {
 		return "", name
@@ -251,9 +250,6 @@ func (c *commandContext) sender(ctx context.Context) (name, session string) {
 		if match, ok := registry.DetectCaller(os.Getenv); ok {
 			name = string(match.Harness)
 		}
-	}
-	if c.host != "" {
-		name += " on " + c.machineName(ctx)
 	}
 	name = strings.Map(func(r rune) rune {
 		if r == ']' || r == '#' || r == '\n' {
@@ -265,20 +261,6 @@ func (c *commandContext) sender(ctx context.Context) (name, session string) {
 		name = string(runes[:60])
 	}
 	return name, ""
-}
-
-func (c *commandContext) machineName(ctx context.Context) string {
-	var status remoteHostStatus
-	local := &commandContext{deps: c.deps}
-	if login, err := readCLILogin(); err == nil && login != nil && local.doJSON(ctx, http.MethodGet, "mobile/status", nil, &status) == nil {
-		for _, host := range login.Hosts {
-			if host.HostID == status.HostID && host.Label != "" {
-				return host.Label
-			}
-		}
-	}
-	name, _ := os.Hostname()
-	return fitHostLabel(name)
 }
 
 func (c *commandContext) steerMessage(

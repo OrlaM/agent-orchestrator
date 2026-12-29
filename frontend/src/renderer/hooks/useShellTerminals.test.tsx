@@ -17,7 +17,6 @@ const { deleteMock, getMock, postMock, isWindowsMock, remoteA, remoteB } = vi.ho
 	remoteA: { DELETE: vi.fn(), GET: vi.fn(), PATCH: vi.fn(), POST: vi.fn() },
 	remoteB: { DELETE: vi.fn(), GET: vi.fn(), PATCH: vi.fn(), POST: vi.fn() },
 }));
-const cloudResumeMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../lib/api-client", () => ({
 	apiClient: { DELETE: deleteMock, GET: getMock, PATCH: patchMock, POST: postMock },
@@ -36,19 +35,13 @@ vi.mock("../lib/platform", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../lib/platform")>()),
 	isWindowsPlatform: isWindowsMock,
 }));
-vi.mock("./useCloudCp", () => ({
-	useCloudCp: () => ({ client: { resumeSession: cloudResumeMock } }),
-}));
 vi.mock("../stores/terminal-shell-store", () => ({
 	terminalShellRequestValue: (preference: { kind: string; path?: string }) =>
 		preference.kind === "custom" ? preference.path?.trim() || "auto" : preference.kind,
 		useTerminalShellStore: { getState: () => shellStoreMock },
 }));
-
-import { cloudPaneRequestId, takeCloudPaneSplit } from "../lib/cloud-pane";
 import {
 	adoptedShellHandle,
-	reloadCloudShellTerminalsForTest,
 	resetFailedShellTerminalsForTest,
 	type ShellTerminal,
 	shellTerminalsQueryOptions,
@@ -108,8 +101,6 @@ beforeEach(() => {
 		client.PATCH.mockReset();
 		client.POST.mockReset();
 	}
-	cloudResumeMock.mockReset();
-	cloudResumeMock.mockResolvedValue({ session: { desiredState: "running" } });
 	resetFailedShellTerminalsForTest();
 	isWindowsMock.mockReturnValue(false);
 	shellStoreMock.load.mockClear();
@@ -271,108 +262,6 @@ describe("useOpenShellTerminal", () => {
 			code: "SHELL_TERMINAL_SHELL_UNAVAILABLE",
 		});
 		await waitFor(() => expect(shellStoreMock.setPreference).toHaveBeenCalledWith({ kind: "auto" }));
-	});
-
-	it("routes a fresh split to one Cloud shell without persisting the request", async () => {
-		const queryClient = new QueryClient();
-		queryClient.setQueryData(shellTerminalsQueryKey, []);
-		const open = renderHook(() => useOpenShellTerminal(), { wrapper: wrapper(queryClient) });
-		const requestId = "a58fcec9-a677-448e-a510-4ce9862a7110";
-		const event = {
-			type: "pane.split", sequence: 1, sessionId: "cloud-session", createdAt: new Date().toISOString(),
-			payload: { requestId, side: "bottom" },
-		};
-		expect(takeCloudPaneSplit(event, "another-session", true)).toBeUndefined();
-		expect(takeCloudPaneSplit({ ...event, createdAt: new Date(Date.now() - 31_000).toISOString() }, event.sessionId, true)).toBeUndefined();
-		const hidden = { ...event, payload: { ...event.payload, requestId: "94ee6f94-4d25-4296-9e13-4a54cbbec11f" } };
-		expect(takeCloudPaneSplit(hidden, event.sessionId, false)).toBeUndefined();
-		expect(takeCloudPaneSplit(hidden, event.sessionId, true)).toBeUndefined();
-		const split = takeCloudPaneSplit(event, event.sessionId, true);
-		expect(split).toEqual(event.payload);
-		expect(takeCloudPaneSplit(event, event.sessionId, true)).toBeUndefined();
-		const shell = (await act(async () => open.result.current.mutateAsync({
-			projectId: "cloud-project", sessionId: event.sessionId, cloud: { orgId: "cloud-org" }, paneRequestId: split?.requestId,
-		})))!;
-		expect(cloudPaneRequestId(shell.handleId)).toBe(requestId);
-		expect(window.localStorage.getItem("ao.cloudShellTerminals")).not.toContain(requestId);
-		expect(postMock).not.toHaveBeenCalled();
-		const close = renderHook(() => useCloseShellTerminal(), { wrapper: wrapper(queryClient) });
-		await act(async () => close.result.current.mutateAsync(shell.handleId));
-	});
-
-	it("creates cloud shell metadata without asking the local daemon", async () => {
-		const queryClient = new QueryClient({
-			defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
-		});
-		queryClient.setQueryData(shellTerminalsQueryKey, []);
-		const open = renderHook(() => useOpenShellTerminal(), { wrapper: wrapper(queryClient) });
-
-		const shell = (await act(async () =>
-			open.result.current.mutateAsync({
-				projectId: "cloud-project",
-				sessionId: "cloud-session",
-				cloud: { orgId: "cloud-org" },
-			}),
-		))!;
-
-		expect(postMock).not.toHaveBeenCalled();
-		expect(cloudResumeMock).toHaveBeenCalledWith("cloud-org", "cloud-session");
-		expect(shell).toMatchObject({
-			projectId: "cloud-project",
-			sessionId: "cloud-session",
-			workingDir: "/workspace/repository",
-			title: "Terminal 1",
-			cloud: { orgId: "cloud-org" },
-		});
-		expect(shell.handleId).toMatch(/^cloud-shell-/);
-		expect(queryClient.getQueryData(shellTerminalsQueryKey)).toEqual([shell]);
-
-		const close = renderHook(() => useCloseShellTerminal(), { wrapper: wrapper(queryClient) });
-		await act(async () => close.result.current.mutateAsync(shell.handleId));
-		expect(deleteMock).not.toHaveBeenCalled();
-		expect(queryClient.getQueryData(shellTerminalsQueryKey)).toEqual([]);
-	});
-});
-
-describe("Cloud shell tabs across a restart", () => {
-	it("lists a session's open and renamed Cloud shells again after a restart, and forgets closed ones", async () => {
-		window.localStorage.removeItem("ao.cloudShellTerminals");
-		reloadCloudShellTerminalsForTest();
-		getMock.mockResolvedValue({ data: { shellTerminals: [] } });
-		const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
-		queryClient.setQueryData(shellTerminalsQueryKey, []);
-		const open = renderHook(() => useOpenShellTerminal(), { wrapper: wrapper(queryClient) });
-		const input = { projectId: "cloud-project", sessionId: "cloud-session", cloud: { orgId: "cloud-org" } };
-		const kept = (await act(async () => open.result.current.mutateAsync(input)))!;
-		const closed = (await act(async () => open.result.current.mutateAsync(input)))!;
-		const rename = renderHook(() => useRenameShellTerminal(), { wrapper: wrapper(queryClient) });
-		await act(async () => rename.result.current.mutateAsync({ handleId: kept.handleId, title: "server" }));
-		const close = renderHook(() => useCloseShellTerminal(), { wrapper: wrapper(queryClient) });
-		await act(async () => close.result.current.mutateAsync(closed.handleId));
-
-		// A restart: a fresh renderer reads the tabs back from storage.
-		reloadCloudShellTerminalsForTest();
-		const restarted = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const listed = renderHook(() => useShellTerminals(), { wrapper: wrapper(restarted) });
-		await waitFor(() => expect(listed.result.current.data).toEqual([{ ...kept, title: "server" }]));
-
-		await act(async () => close.result.current.mutateAsync(kept.handleId));
-		reloadCloudShellTerminalsForTest();
-		expect(JSON.parse(window.localStorage.getItem("ao.cloudShellTerminals") ?? "null")).toEqual([]);
-	});
-
-	it("ignores stored entries that are not Cloud shells", async () => {
-		window.localStorage.setItem("ao.cloudShellTerminals", JSON.stringify([
-			{ handleId: "ptyhost-v1:shellterm-one", sessionId: "s", title: "t", workingDir: "/", createdAt: "2026-08-27T00:00:00Z", cloud: { orgId: "o" } },
-			{ handleId: "cloud-shell-1", title: "no session", workingDir: "/", createdAt: "2026-08-27T00:00:00Z", cloud: { orgId: "o" } },
-			"garbage",
-		]));
-		reloadCloudShellTerminalsForTest();
-		getMock.mockResolvedValue({ data: { shellTerminals: [] } });
-		const listed = renderHook(() => useShellTerminals(), { wrapper: wrapper(new QueryClient({ defaultOptions: { queries: { retry: false } } })) });
-		await waitFor(() => expect(listed.result.current.data).toEqual([]));
-		window.localStorage.removeItem("ao.cloudShellTerminals");
-		reloadCloudShellTerminalsForTest();
 	});
 });
 
@@ -820,46 +709,12 @@ describe("closing an ended tab while it reopens", () => {
 });
 
 describe("a shell tab whose create request fails", () => {
-	const cloudInput = { projectId: "cloud-project", sessionId: "cloud-session", cloud: { orgId: "cloud-org" } };
 	const newQueryClient = () => {
 		const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
 		queryClient.setQueryData(shellTerminalsQueryKey, []);
 		return queryClient;
 	};
 	const listed = (queryClient: QueryClient) => queryClient.getQueryData<ShellTerminal[]>(shellTerminalsQueryKey);
-
-	it("keeps the tab with the reason when the Cloud session cannot be woken, and retries it in place", async () => {
-		const refusal = Object.assign(new Error("The organization has reached its running-session limit."), { code: "SESSION_LIMIT_REACHED" });
-		cloudResumeMock.mockRejectedValueOnce(refusal);
-		getMock.mockResolvedValue({ data: { shellTerminals: [] } });
-		const queryClient = newQueryClient();
-		const { result } = renderHook(() => useOpenShellTerminal(), { wrapper: wrapper(queryClient) });
-
-		let pending!: ShellTerminal;
-		const paneRequestId = "26558454-8abe-41df-9363-b661eeafce23";
-		takeCloudPaneSplit({
-			type: "pane.split", sequence: 2, sessionId: cloudInput.sessionId, createdAt: new Date().toISOString(),
-			payload: { requestId: paneRequestId, side: "right" },
-		}, cloudInput.sessionId, true);
-		act(() => { pending = result.current.open({ ...cloudInput, paneRequestId }); });
-		await waitFor(() => expect(listed(queryClient)).toEqual([{ ...pending, openError: refusal }]));
-
-		// A list refetch (another tab opening or closing) keeps the failed tab.
-		await act(async () => { await queryClient.fetchQuery(shellTerminalsQueryOptions); });
-		expect(listed(queryClient)).toEqual([{ ...pending, openError: refusal }]);
-
-		// Retrying sends the request again under the same tab, which becomes the shell.
-		act(() => result.current.retry(pending.handleId));
-		expect(listed(queryClient)?.[0]?.openError).toBeUndefined();
-		await waitFor(() => expect(listed(queryClient)?.[0]?.handleId).toMatch(/^cloud-shell-/));
-		expect(listed(queryClient)).toHaveLength(1);
-		expect(adoptedShellHandle(pending.handleId)).toBe(listed(queryClient)?.[0]?.handleId);
-		expect(cloudPaneRequestId(listed(queryClient)?.[0]?.handleId ?? "")).toBe(paneRequestId);
-		expect(cloudResumeMock).toHaveBeenCalledTimes(2);
-
-		window.localStorage.removeItem("ao.cloudShellTerminals");
-		reloadCloudShellTerminalsForTest();
-	});
 
 	it("forgets a failed tab the person closes", async () => {
 		const failure = { code: "SHELL_TERMINAL_START_FAILED", message: "could not start the shell" };

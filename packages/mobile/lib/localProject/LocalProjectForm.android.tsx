@@ -15,7 +15,6 @@ import { fillMaxWidth, padding, size, testID as testTag } from "@expo/ui/jetpack
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { repositoryDetail } from "../cloud/newProject";
 import { GroupedRow, GroupedSection } from "../composeGroupedList.android";
 import { SegmentedChoice } from "../files/SegmentedChoice";
 import { FormTextField, FormToggle } from "../formFields";
@@ -34,7 +33,6 @@ import {
 	chooseHereLabel,
 	cloneTargetNote,
 	destinationTitle,
-	githubSearchHint,
 	LOCAL_SOURCE_OPTIONS,
 	NEW_NAME_PLACEHOLDER,
 	nameNote,
@@ -48,7 +46,6 @@ import {
 	SETUP_TITLE,
 } from "./LocalProjectForm.types";
 import { actionLabel } from "./importRules";
-import { PlacementPicker } from "./PlacementPicker";
 import { baseName, clonePathPreview, displayPath, LOCAL_PROJECT_NAME_MAX, newProjectPathPreview, placeTitle, repositoryNameFromUrl } from "./newLocalProject";
 import type { BrowseTarget, NewLocalProject } from "./useNewLocalProject";
 
@@ -57,7 +54,7 @@ import type { BrowseTarget, NewLocalProject } from "./useNewLocalProject";
 // item that opens a dropdown, and the machine's folders browsed in place as a
 // connected list under a filled filter field.
 
-export function LocalProjectForm({ project, placement }: LocalProjectFormProps) {
+export function LocalProjectForm({ project }: LocalProjectFormProps) {
 	const styles = useThemedStyles(makeStyles);
 	const { scheme } = useThemeState();
 	const insets = useSafeAreaInsets();
@@ -108,9 +105,8 @@ export function LocalProjectForm({ project, placement }: LocalProjectFormProps) 
 				contentContainerStyle={[styles.content, { paddingBottom: space.xxl + insets.bottom }]}
 				keyboardShouldPersistTaps="handled"
 			>
-				{placement ? <PlacementPicker placement={placement} /> : null}
 				{/* Held still while a create runs: no touches, dimmed as Material dims a disabled control. */}
-				<View pointerEvents={project.busy ? "none" : "auto"} style={[placement ? styles.block : undefined, project.busy ? styles.held : undefined]}>
+				<View pointerEvents={project.busy ? "none" : "auto"} style={[project.busy ? styles.held : undefined]}>
 					<SegmentedChoice
 						value={project.source}
 						options={LOCAL_SOURCE_OPTIONS}
@@ -157,11 +153,6 @@ export function LocalProjectForm({ project, placement }: LocalProjectFormProps) 
 								<Footnote>{cloneTargetNote(clonePathPreview(project.remoteUrl, displayPath(project.destinationParent, project.home)))}</Footnote>
 							</Column>
 						</FormHost>
-						{project.github.available ? (
-							<FormHost matchContents={{ vertical: true }} colorScheme={scheme} style={styles.block}>
-								<GitHubSection project={project} />
-							</FormHost>
-						) : null}
 						{destinationBlock}
 						{setupBlock}
 						{nameBlock}
@@ -194,56 +185,6 @@ function NameField({ project }: { project: NewLocalProject }) {
  * The repositories the Orchestrator GitHub App reaches, as a filled search
  * field over a connected list of matches: a match fills the URL.
  */
-function GitHubSection({ project }: { project: NewLocalProject }) {
-	const t = useTheme();
-	const github = project.github;
-	const text = useNativeState(github.query);
-	const change = useNativeTextInput<string>(github.query, text, github.setQuery);
-	const reveal = useRevealField();
-	const footer = github.searching
-		? github.matches.length ? undefined : `No repository matches “${github.query.trim()}”.`
-		: githubSearchHint(github.count);
-	return (
-		<Column verticalArrangement={{ spacedBy: space.sm }} modifiers={[fillMaxWidth()]}>
-			<SectionTitle>From GitHub</SectionTitle>
-			<TextField
-				value={text}
-				onValueChange={(next) => change(next)}
-				onFocusChanged={reveal ? (focused) => { if (focused) reveal(); } : undefined}
-				singleLine
-				shape={Shape.Pill({})}
-				keyboardOptions={{ capitalization: "none", autoCorrectEnabled: false, imeAction: "search" }}
-				colors={{ focusedIndicatorColor: "transparent", unfocusedIndicatorColor: "transparent", cursorColor: t.highlight }}
-				textSelectionColors={{ handleColor: t.highlight, backgroundColor: t.selection }}
-				modifiers={[fillMaxWidth(), testTag("new-local-project-github-search")]}
-			>
-				<TextField.Placeholder><ComposeText>Search repositories</ComposeText></TextField.Placeholder>
-				<TextField.LeadingIcon><Icon source={materialDrawable("search")} /></TextField.LeadingIcon>
-				{/* Always drawn and only shown with text: Compose doesn't draw a trailing slot that fills in later. */}
-				<TextField.TrailingIcon>
-					<IconButton onClick={() => { if (github.searching) change("", true); }}>
-						<Icon source={materialDrawable("close")} tint={github.searching ? t.textSecondary : "transparent"} contentDescription={github.searching ? "Clear search" : undefined} />
-					</IconButton>
-				</TextField.TrailingIcon>
-			</TextField>
-			{github.matches.length || footer ? (
-				<GroupedSection footer={footer}>
-					{github.matches.map((repo) => (
-						<GroupedRow
-							key={repo.githubRepositoryId}
-							headline={repo.fullName}
-							supporting={repositoryDetail(repo)}
-							leading={<RowIcon name="folder" />}
-							onPress={() => project.takeRepository(repo)}
-							testID={`new-local-project-github-${repo.githubRepositoryId}`}
-						/>
-					))}
-				</GroupedSection>
-			) : null}
-		</Column>
-	);
-}
-
 function namePlaceholder(project: NewLocalProject): string | undefined {
 	if (project.source === "new") return NEW_NAME_PLACEHOLDER;
 	if (project.source === "folder") return project.folder ? baseName(project.folder) : undefined;

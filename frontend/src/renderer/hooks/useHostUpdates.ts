@@ -4,7 +4,6 @@ import type { HostUpdateView } from "../../main/remote-request";
 import { aoBridge } from "../lib/bridge";
 import { isNightlyBuild } from "../lib/build-channel";
 import { useAppVersion } from "./useAppVersion";
-import { useUiStore } from "../stores/ui-store";
 import { requestRemoteHostsRefresh, type RemoteHost } from "./useRemoteHosts";
 
 const REFRESH_MS = 10 * 60_000;
@@ -120,21 +119,6 @@ export async function startHostUpdate(url: string, version?: string): Promise<vo
 	}
 }
 
-const AUTO_ATTEMPTS_KEY = "ao.autoUpdateRemoteHostAttempts";
-
-export function autoUpdateHosts(): void {
-	const { byUrl, hostIds, localVersion } = useHostUpdateStore.getState();
-	let attempts: Record<string, string> = {};
-	try { attempts = JSON.parse(localStorage.getItem(AUTO_ATTEMPTS_KEY) ?? "{}") ?? {}; } catch { attempts = {}; }
-	for (const [url, state] of Object.entries(byUrl)) {
-		const host = hostIds[url];
-		if (!host || !localVersion || hostUpdateAction(state, localVersion)?.kind !== "update" || attempts[host] === localVersion) continue;
-		attempts[host] = localVersion;
-		localStorage.setItem(AUTO_ATTEMPTS_KEY, JSON.stringify(attempts));
-		void startHostUpdate(url);
-	}
-}
-
 export function useHostUpdatePolling(hosts: RemoteHost[]): void {
 	const localVersion = useAppVersion();
 	useEffect(() => { useHostUpdateStore.setState({ localVersion }); }, [localVersion]);
@@ -156,7 +140,5 @@ export function useHostUpdatePolling(hosts: RemoteHost[]): void {
 		const timer = setInterval(() => { for (const url of urls) void refreshHostUpdate(url); }, UPDATING_POLL_MS);
 		return () => clearInterval(timer);
 	}, [updatingKey]);
-	const autoUpdate = useUiStore((state) => state.autoUpdateRemoteHosts);
-	const behindKey = useHostUpdateStore((state) => [state.localVersion, ...Object.keys(state.byUrl).filter((url) => hostUpdateAction(state.byUrl[url], state.localVersion)?.kind === "update")].join("\0"));
-	useEffect(() => { if (autoUpdate) autoUpdateHosts(); }, [autoUpdate, behindKey]);
+
 }

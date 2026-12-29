@@ -1,9 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHAT_FLASH_MS, clearChatFlash, flashChatMessage } from "../../lib/chat-flash";
-import { TeamTile } from "../teams/TeamVisuals";
 import { asideBoxClass } from "./AsideMarker";
 import { CHAT_BUBBLE_SHAPE } from "./chatBubble";
 import { humanBubbleClass } from "./ChatTimelineItems";
@@ -16,7 +14,7 @@ const tokensCss = source("../../../styles/tokens.css");
 const stylesCss = source("../../styles.css");
 
 describe("comment and mention surfaces follow DESIGN.md", () => {
-	const files = ["AsideMarker.tsx", "AsidePane.tsx", "ComposerSuggestMenu.tsx", "MentionChip.tsx", "../ThreadsView.tsx"];
+	const files = ["AsideMarker.tsx", "ComposerSuggestMenu.tsx", "MentionChip.tsx"];
 
 	it.each(files)("%s uses no one-off hex, radius, leading or type size, and no raw <button>", (file) => {
 		const text = source(file);
@@ -75,13 +73,6 @@ describe("comment and mention surfaces follow DESIGN.md", () => {
 		}
 	});
 
-	it("gives an inline team tile its own xs size", () => {
-		render(<TeamTile name="Platform" size="xs" />);
-		const tile = document.querySelector("[data-team-tile]")!;
-		expect(tile.className).toContain("size-4");
-		expect(tile.className).toContain("rounded-xs");
-		expect(tile.className).not.toMatch(/text-\[\d/);
-	});
 });
 
 describe("the shared message flash", () => {

@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { CHAT_FAILURE_REASONS, chatFailureReason } from "./chat-failure-reason";
-import { ERROR_CODES } from "./ui-usage-registry";
+import { chatFailureReason } from "./chat-failure-reason";
 
 describe("chatFailureReason", () => {
 	it.each([
@@ -40,8 +39,4 @@ describe("chatFailureReason", () => {
 		expect(chatFailureReason(undefined)).toBeUndefined();
 	});
 
-	it("only produces codes the UI error event may send", () => {
-		const allowed = new Set<string>(ERROR_CODES);
-		expect(CHAT_FAILURE_REASONS.filter((reason) => !allowed.has(reason.toUpperCase()))).toEqual([]);
-	});
 });

@@ -1,7 +1,5 @@
 // Identity markers stay local. They carry no messages, keys, URLs or IDs.
-import { wasCapturedBeforeRenderer } from "../../shared/renderer-error-handlers";
 const apiErrors = new WeakSet<object>();
-const capturedErrors = new WeakSet<object>();
 const expectedTimeouts = new WeakSet<object>();
 
 /** A deadline a caller set on purpose and shows to the user: neither a failed request nor a crash. */
@@ -32,14 +30,6 @@ export function isApiError(error: unknown): boolean {
 	return false;
 }
 
-export function reserveException(error: unknown): boolean {
-	if ((error instanceof Error || error instanceof DOMException) && error.name === "AbortError") return false;
-	if (error !== null && (typeof error === "object" || typeof error === "function")) {
-		if (isApiError(error) || capturedErrors.has(error) || wasCapturedBeforeRenderer(error)) return false;
-		capturedErrors.add(error);
-	}
-	return true;
-}
 
 // Mark the exact error object produced by openapi-fetch after it parses the
 // response. Non-object error bodies need an identity to survive rethrowing;

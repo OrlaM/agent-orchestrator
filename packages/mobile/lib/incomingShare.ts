@@ -1,7 +1,7 @@
 import * as Application from "expo-application";
 import { Directory, File, Paths } from "expo-file-system";
 import { Platform } from "react-native";
-import { AoError } from "../../shared/telemetry/ao-error";
+import { AoError } from "../../shared/ao-error";
 import { clearSharedPayloads, getResolvedSharedPayloadsAsync, getSharedPayloads, type ResolvedSharePayload, type SharePayload } from "expo-sharing";
 import { shareWaiting } from "./shareLink";
 import { MAX_FILE_BYTES, type PickedSpawnAttachment } from "./spawn-attachments";

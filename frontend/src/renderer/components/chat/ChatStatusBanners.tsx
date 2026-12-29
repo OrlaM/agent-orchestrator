@@ -69,7 +69,6 @@ export const ReauthBanner = memo(function ReauthBanner({
 	harness,
 	sessionId,
 	hostId,
-	cloud = false,
 	onLogIn,
 }: {
 	account: ConversationAccount;
@@ -77,8 +76,6 @@ export const ReauthBanner = memo(function ReauthBanner({
 	sessionId?: string;
 	/** The remote host that runs the session; omitted for this computer's. */
 	hostId?: string;
-	/** The session runs in the cloud, so its login is the cloud connection's. */
-	cloud?: boolean;
 	/** Starts the login so that it brings the user back to this chat once it takes. */
 	onLogIn?: () => void;
 }) {
@@ -99,15 +96,15 @@ export const ReauthBanner = memo(function ReauthBanner({
 				<Button type="button" size="sm" variant="secondary" className="shrink-0" onClick={onLogIn}>
 					{t("chat.reauth.logInAgain")}
 				</Button>
-			) : <ReauthLogInButton harness={harness} sessionId={sessionId} hostId={hostId} cloud={cloud} />}
+			) : <ReauthLogInButton harness={harness} sessionId={sessionId} hostId={hostId} />}
 		</div>
 	);
 });
 
-function ReauthLogInButton({ harness, sessionId, hostId, cloud }: { harness: string; sessionId?: string; hostId?: string; cloud: boolean }) {
+function ReauthLogInButton({ harness, sessionId, hostId }: { harness: string; sessionId?: string; hostId?: string; }) {
 	const { t } = useTranslation();
 	const openGlobalSettings = useUiStore((state) => state.openGlobalSettings);
-	const provider = !hostId && !cloud && sessionId ? agentAccountProviderFor(harness) : null;
+	const provider = !hostId && sessionId ? agentAccountProviderFor(harness) : null;
 	const sessionAccounts = useSessionAgentAccounts(provider ? sessionId : undefined);
 	const sessionAccountId = provider ? sessionAccounts.data?.[provider] : undefined;
 	return (
@@ -115,7 +112,7 @@ function ReauthLogInButton({ harness, sessionId, hostId, cloud }: { harness: str
 			onClick={() => openGlobalSettings("harness", {
 				focusAgentId: harness,
 				...(hostId ? { hostId } : {}),
-				harnessView: cloud ? "cloud" : "local",
+				harnessView: "local",
 				...(sessionAccountId ? { loginAccountId: sessionAccountId } : { startLogin: true }),
 				preserveProject: true,
 			})}>

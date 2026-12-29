@@ -26,7 +26,6 @@ import {
 	type ArtifactCommentThread,
 	type CommentsSelectionRect,
 } from "../../../shared/artifact-comments";
-import type { SharedMediaSource } from "../SharedArtifactFrame";
 import { mediaPlayerState, mediaTime, rememberMediaPlayerState, rememberMediaTime } from "../../lib/media-playback";
 import { bufferedRanges, dropQueuedSeek, releaseDetachedVideo, repaintPausedFrame, sameRanges, seekTarget, seekVideo, trackPercent, type BufferedRange } from "../../lib/video-playback";
 import { artifactCommentAnchorText } from "./anchor-label";
@@ -47,9 +46,6 @@ const TONES = {
 	note: { pin: NOTE_PIN, selected: "bg-logo-accent text-logo-accent-foreground hover:bg-logo-accent-bright", border: "border-primary", fill: "bg-primary/15" },
 } as const;
 export type ArtifactCommentsMediaTone = keyof typeof TONES;
-
-/** How long a media URL is used for seeking before a fresh one is fetched (its view token lasts 10 minutes). */
-const URL_FRESH_FOR = 8 * 60_000;
 
 /** Comments closer than this share one point on the seek bar (a fraction of its length). */
 const SAME_POINT = 0.012;
@@ -124,7 +120,7 @@ export function ArtifactVideoPlayer({ active = true, crossOrigin, onError, onSta
 	);
 }
 
-export function ArtifactCommentsMedia({ active = true, autoPlay = false, crossOrigin, focused = null, kind, onError, onPick, onSelect, onSelection, onShown, onStale, picked, positionKey, selected, selectedKeys, source, src, threads, title, tone: toneName = "thread", pinText }: {
+export function ArtifactCommentsMedia({ active = true, autoPlay = false, crossOrigin, focused = null, kind, onError, onPick, onSelect, onSelection, onShown, onStale, picked, positionKey, selected, selectedKeys, src, threads, title, tone: toneName = "thread", pinText }: {
 	kind: "image" | "video";
 	/** A video: the anchor key of the thread open in the popover; the frame outlines only its box. */
 	focused?: string | null;
@@ -145,7 +141,6 @@ export function ArtifactCommentsMedia({ active = true, autoPlay = false, crossOr
 	onSelection: (rect: CommentsSelectionRect | null) => void;
 	onShown?: () => void;
 	/** Where src came from, to fetch a fresh one before its view token ends. */
-	source?: SharedMediaSource;
 	crossOrigin?: "anonymous" | "use-credentials";
 	/** The file failed to load (after a fresh view token, when it has a source). */
 	onError?: () => void;
@@ -307,8 +302,6 @@ export function ArtifactCommentsMedia({ active = true, autoPlay = false, crossOr
 	// Seeking asks the file host for more bytes, with the URL's view token, so
 	// a URL near the token's end is fetched again first; a seek made before
 	// the video can take it (or across a new URL) waits for its metadata.
-	const sourceRef = useRef(source);
-	sourceRef.current = source;
 	const pendingSeek = useRef<number | null>(null);
 	const lastTime = useRef(0);
 	const positionKeyRef = useRef(positionKey);
@@ -324,22 +317,6 @@ export function ArtifactCommentsMedia({ active = true, autoPlay = false, crossOr
 		// The label and fill go there at once; the frame follows when it has decoded.
 		setTime(at);
 		if (Number.isFinite(video.duration)) seekTrackRef.current?.style.setProperty("--slider-value", trackPercent(at, video.duration));
-		const current = sourceRef.current;
-		if (current && Date.now() - current.fetchedAt > URL_FRESH_FOR) {
-			pendingSeek.current = at;
-			current.refresh();
-			// The same URL back (no reload): seek anyway once the fetch has had its moment.
-			window.setTimeout(() => {
-				const still = videoRef.current;
-				if (still && pendingSeek.current === at && still.readyState >= 1) {
-					pendingSeek.current = null;
-					// This jump is the latest: a scrub queued before it must not replay after it.
-					dropQueuedSeek(still);
-					still.currentTime = at;
-				}
-			}, 3000);
-			return;
-		}
 		if (video.readyState < 1) {
 			pendingSeek.current = at;
 			return;
@@ -358,7 +335,6 @@ export function ArtifactCommentsMedia({ active = true, autoPlay = false, crossOr
 	const firstSrc = useRef(src);
 	const selectedTimeRef = useRef(selectedTime);
 	selectedTimeRef.current = selectedTime;
-	const retriedFor = useRef<string | null>(null);
 	useEffect(() => {
 		if (src === firstSrc.current) return;
 		firstSrc.current = src;
@@ -517,7 +493,7 @@ export function ArtifactCommentsMedia({ active = true, autoPlay = false, crossOr
 
 	// Menus portal to <body>, which a fullscreen element hides; a shared link's file is not offered for saving.
 	const withMediaMenu = (node: ReactElement) => (
-		<MediaContextMenu canSave={!source} cors={crossOrigin !== undefined} disabled={fullscreen} kind={kind} label={title} onStale={onStale ?? source?.refresh} src={src}>{node}</MediaContextMenu>
+		<MediaContextMenu canSave cors={crossOrigin !== undefined} disabled={fullscreen} kind={kind} label={title} onStale={onStale} src={src}>{node}</MediaContextMenu>
 	);
 
 	if (kind === "image") {
@@ -641,15 +617,7 @@ export function ArtifactCommentsMedia({ active = true, autoPlay = false, crossOr
 					onDurationChange={(event) => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)}
 					onError={() => {
 						setLoading(false);
-						// Its view token ran out (or the host refused it): once per URL, a fresh one, back at the same moment.
-						const current = sourceRef.current;
-						if (!current || retriedFor.current === src) {
-							onError?.();
-							return;
-						}
-						retriedFor.current = src;
-						pendingSeek.current ??= selectedTimeRef.current ?? lastTime.current;
-						current.refresh();
+						onError?.();
 					}}
 					onLoadStart={(event) => {
 						// A reload aborts the seek a queued one waited behind; it would replay over the restored moment.

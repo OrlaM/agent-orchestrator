@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { expect, it } from "vitest";
-import { isExpectedTimeout, markExpectedTimeout, reserveException } from "./reported-errors";
+import { isExpectedTimeout, markExpectedTimeout } from "./reported-errors";
 
 // CI source guard: API display wrappers must retain transport ownership.
 function unsafeWrappers(source: string, filename = "source.ts"): number[] {
@@ -56,7 +56,5 @@ it("keeps a caller's own deadline out of reports, and only that one", () => {
 	const other = new DOMException("The operation timed out.", "TimeoutError");
 	markExpectedTimeout(ours);
 	expect(isExpectedTimeout(ours)).toBe(true);
-	expect(reserveException(ours)).toBe(false);
 	expect(isExpectedTimeout(other)).toBe(false);
-	expect(reserveException(other)).toBe(true);
 });

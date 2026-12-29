@@ -979,40 +979,6 @@ describe("ACP session config options", () => {
 		expect(agentPicker.current?.models.find((model) => model.id === "opus")?.hint).toBe("Same as orchestrator");
 	});
 
-	it("keeps Cloud model and effort choices without a per-turn permission picker", () => {		render(
-			<TurnSettingsBar
-				harness="codex"
-				models={[{ id: "codex-test", displayName: "Codex Test", default: true, efforts: ["low", "high"] }]}
-				settings={{}}
-				onChange={vi.fn()}
-				showApprovalMode={false}
-			/>,
-		);
-		expect(screen.getByRole("button", { name: "Model and reasoning effort for the next turn" })).toHaveTextContent("Codex Test");
-		expect(screen.queryByRole("button", { name: "Approval policy for the next turn" })).not.toBeInTheDocument();
-	});
-
-	it("shows the Cloud mode picker for a provider with no model catalog", async () => {
-		const onChange = vi.fn();
-		render(
-			<TurnSettingsBar
-				harness="cursor"
-				models={[]}
-				settings={{}}
-				showApprovalMode={false}
-				configOptions={[{
-					id: "mode", category: "mode", name: "Permission mode", type: "select",
-					currentValue: "trusted",
-					choices: [{ value: "standard", name: "Standard" }, { value: "trusted", name: "Full access" }],
-				}]}
-				onChangeConfigOption={onChange}
-			/>,
-		);
-		await userEvent.click(screen.getByRole("button", { name: "Permission mode" }));
-		await userEvent.click(screen.getByRole("menuitemradio", { name: "Standard" }));
-		expect(onChange).toHaveBeenCalledWith("mode", { value: "standard" });
-	});
-
 	it("keeps Codex native model+effort in one trigger when the provider has no catalog", () => {
 		render(
 			<TurnSettingsBar
@@ -1078,16 +1044,6 @@ describe("ACP session config options", () => {
 });
 
 describe("remember project permissions", () => {
-	it("limits Codex approval choices to the Cloud session's permission ceiling", async () => {
-		const user = userEvent.setup();
-		render(<TurnSettingsBar models={[]} harness="codex" settings={{ approvalMode: "accept-edits" }}
-			approvalModes={["accept-edits", "auto"]} onChange={vi.fn()} />);
-		await user.click(screen.getByRole("button", { name: "Approval policy for the next turn" }));
-		expect(screen.getByRole("menuitemradio", { name: "Ask for approval" })).toBeInTheDocument();
-		expect(screen.getByRole("menuitemradio", { name: "Approve for me" })).toBeInTheDocument();
-		expect(screen.queryByRole("menuitemradio", { name: "Full access" })).not.toBeInTheDocument();
-		expect(screen.queryByRole("menuitemradio", { name: "Bypass permissions" })).not.toBeInTheDocument();
-	});
 	it("shows a mode the selected model cannot run as unavailable, and says which mode runs instead", async () => {
 		const user = userEvent.setup();
 		const onChange = vi.fn();
@@ -2416,35 +2372,6 @@ describe("agy acp approval under AO's auto tiers", () => {
 		await user.click(picker);
 		await user.click(screen.getByRole("menuitemradio", { name: "Auto-approve" }));
 		expect(onChangeConfigOption).toHaveBeenCalledWith("mode", { value: "ao-auto-approve" });
-	});
-
-	// The picker may still show another mode, such as an unlabelled one agy reports.
-	it.each(["auto", "bypass-permissions"] as const)("reports an Auto-approve pick in a Cloud chat already on %s, without asking agy for accept-edits", async (approvalMode) => {
-		const user = userEvent.setup();
-		const onChange = vi.fn();
-		const onChangeConfigOption = vi.fn();
-		render(<TurnSettingsBar harness="agy" models={[]} settings={{ approvalMode }}
-			configOptions={[agyACPMode("custom", aoAutoApprove, { value: "custom", name: "Custom" })]} onChange={onChange} onChangeConfigOption={onChangeConfigOption} />);
-		await user.click(screen.getByRole("button", { name: "Approval policy for the next turn" }));
-		await user.click(screen.getByRole("menuitemradio", { name: "Auto-approve" }));
-		expect(onChange).toHaveBeenCalledWith({ approvalMode }, "approvalMode");
-		expect(onChangeConfigOption).not.toHaveBeenCalled();
-	});
-
-	it("picks AO's auto approval in a Cloud chat, and the provider mode for the others", async () => {
-		const user = userEvent.setup();
-		const onChange = vi.fn();
-		const onChangeConfigOption = vi.fn();
-		render(<TurnSettingsBar harness="agy" models={[]} settings={{ approvalMode: "accept-edits" }}
-			configOptions={[agyACPMode("accept-edits", aoAutoApprove)]} onChange={onChange} onChangeConfigOption={onChangeConfigOption} />);
-		const picker = screen.getByRole("button", { name: "Approval policy for the next turn" });
-		await user.click(picker);
-		await user.click(screen.getByRole("menuitemradio", { name: "Auto-approve" }));
-		expect(onChange).toHaveBeenCalledWith({ approvalMode: "auto" }, "approvalMode");
-		expect(onChangeConfigOption).not.toHaveBeenCalled();
-		await user.click(picker);
-		await user.click(screen.getByRole("menuitemradio", { name: "Ask for approval" }));
-		expect(onChangeConfigOption).toHaveBeenCalledWith("mode", { value: "default" });
 	});
 
 	it("checks Auto-approve and describes full auto-approval when an agy session uses AO's approval picker in bypass-permissions", async () => {

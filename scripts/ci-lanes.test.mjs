@@ -117,11 +117,6 @@ test('the desktop harness marks and the daemon harness list reach the mobile par
   assert.ok(!pickLanes(pr(['backend/internal/domain/session.go'])).lanes.includes('mobile'));
 });
 
-test('the renderer typechecks against cloud-client types', () => {
-  assert.deepEqual(pickLanes(pr(['packages/cloud-client/src/types.ts'])).lanes, ['frontend', 'boundary', 'cloud']);
-  assert.deepEqual(pickLanes(pr(['contracts/cloud/openapi.yaml'])).lanes, ['cloud']);
-});
-
 test('a workflow edit runs every lane except native macOS', () => {
   const pick = pickLanes(pr(['.github/workflows/ci.yml']));
   assert.deepEqual(pick.lanes, everyLane);

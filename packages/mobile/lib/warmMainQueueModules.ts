@@ -9,10 +9,6 @@ import { Platform, TurboModuleRegistry } from "react-native";
  * thread is drawing, it waits for the drawing to finish, with everything else
  * in JS queued behind it:
  *
- * - `RNSentry`: Sentry's JS looks it up as it is imported, although this app
- *   keeps native capture off (`enableNative: false` in sentry.ts). The import
- *   lands just after the app's first commit: about 110 ms of standstill before
- *   the first frame's rows.
  * - `AOImagePaste`: the chat composer's module. On a launch that reopens a
  *   chat it was first asked for as the transcript mounted: about 315 ms in
  *   which the transcript was rendered and nothing could show it.
@@ -20,7 +16,7 @@ import { Platform, TurboModuleRegistry } from "react-native";
  * (iPhone 17 Pro simulator, Release.) A module that needs this and is first
  * used during a launch belongs in this list.
  */
-const MODULES = ["RNSentry", "AOImagePaste"];
+const MODULES = ["AOImagePaste"];
 
 /**
  * Has iOS set those modules up as the bundle loads, when the main thread is

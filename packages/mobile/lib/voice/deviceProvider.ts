@@ -5,7 +5,7 @@ import {
 	ExpoSpeechRecognitionModule,
 } from "expo-speech-recognition";
 import { Platform } from "react-native";
-import type { VoiceCallbacks, VoiceMode, VoiceProvider } from "./types";
+import type { VoiceCallbacks, VoiceProvider } from "./types";
 
 // On-device speech recognition: iOS SFSpeechRecognizer, Android SpeechRecognizer.
 // Chosen over a cloud recogniser because it is free, private, needs no API key

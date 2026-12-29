@@ -3,7 +3,6 @@ package httpd
 import (
 	"compress/gzip"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -45,7 +44,7 @@ func TestMobileLANRejectsReassignedAddressWithSamePassword(t *testing.T) {
 	})
 	// The address formerly belonged to h_A; h_B now answers there and happens
 	// to use the same connection password.
-	m := NewMobileLAN(inner, "h_B", 0, nil, nil)
+	m := NewMobileLAN(inner, "h_B", 0, nil)
 	m.SetPasswordHash(mobilebridge.HashPassword("same-secret"))
 	request := func(expectedHostID, password string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/orchestrators/delegate", nil)
@@ -81,7 +80,7 @@ func TestLANManagerGzipsJSONButNotEventStreams(t *testing.T) {
 		}
 		io.WriteString(w, body)
 	})
-	m := NewMobileLAN(inner, "h_A", 0, nil, nil)
+	m := NewMobileLAN(inner, "h_A", 0, nil)
 	m.SetPasswordHash(mobilebridge.HashPassword("secret12"))
 	get := func(path string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -114,7 +113,7 @@ func TestLANManagerAuthGatesSharedHandler(t *testing.T) {
 	})
 	st := &authState{}
 	st.setHash(mobilebridge.HashPassword("secret12"))
-	m := NewLANManager(inner, st, 0, slog.Default(), nil) // port 0 → ephemeral
+	m := NewLANManager(inner, st, 0, slog.Default()) // port 0 → ephemeral
 	port, err := m.Start(0)
 	if err != nil {
 		t.Fatalf("start: %v", err)
@@ -145,7 +144,7 @@ func TestLANManagerLetsOnlyHookCallsSkipAuth(t *testing.T) {
 	})
 	st := &authState{}
 	st.setHash(mobilebridge.HashPassword("secret12"))
-	m := NewLANManager(inner, st, 0, slog.Default(), nil)
+	m := NewLANManager(inner, st, 0, slog.Default())
 	port, err := m.Start(0)
 	if err != nil {
 		t.Fatalf("start: %v", err)
@@ -185,7 +184,7 @@ func TestLANManagerServesHTTP2WithoutTLS(t *testing.T) {
 	})
 	st := &authState{}
 	st.setHash(mobilebridge.HashPassword("secret12"))
-	m := NewLANManager(inner, st, 0, slog.Default(), nil)
+	m := NewLANManager(inner, st, 0, slog.Default())
 	port, err := m.Start(0)
 	if err != nil {
 		t.Fatalf("start: %v", err)
@@ -218,7 +217,7 @@ func TestLANManagerServesHTTP2WithoutTLS(t *testing.T) {
 }
 
 func TestLANManagerTunnelOnlyBindsLoopback(t *testing.T) {
-	m := NewMobileLAN(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), "h_test", 0, nil, nil)
+	m := NewMobileLAN(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), "h_test", 0, nil)
 	m.SetPasswordHash(mobilebridge.HashPassword("secret12"))
 	if _, err := m.StartLoopback(0); err != nil {
 		t.Fatal(err)
@@ -232,14 +231,14 @@ func TestLANManagerTunnelOnlyBindsLoopback(t *testing.T) {
 	}
 }
 
-func TestAccountTokenIssuanceReturnsThroughRealLANListener(t *testing.T) {
+func TestLANDoesNotIssueAccountTokens(t *testing.T) {
 	bridge := &controllers.BridgeService{ConfigPath: mobilebridge.Path(t.TempDir()), HostID: "h_test"}
 	if err := mobilebridge.Save(bridge.ConfigPath, mobilebridge.State{Enabled: true, Password: "secret12"}); err != nil {
 		t.Fatal(err)
 	}
 	router := chi.NewRouter()
 	mountMobile(router, &controllers.MobileController{Bridge: bridge})
-	lan := NewMobileLAN(router, bridge.HostID, 0, nil, nil)
+	lan := NewMobileLAN(router, bridge.HostID, 0, nil)
 	bridge.LAN = lan
 	lan.SetPasswordHash(mobilebridge.HashPassword("secret12"))
 	port, err := lan.StartLoopback(0)
@@ -248,20 +247,18 @@ func TestAccountTokenIssuanceReturnsThroughRealLANListener(t *testing.T) {
 	}
 	defer lan.Stop(context.Background())
 	client := &http.Client{Timeout: 2 * time.Second}
-	for _, account := range []string{"account-a", "account-b"} {
-		req, _ := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d/api/v1/remote-host/account-token", port), nil)
-		req.Header.Set("Authorization", "Bearer secret12")
-		req.Header.Set("X-AO-Account-ID", account)
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatalf("account linking lost its response: %v", err)
-		}
-		var issued controllers.RemoteHostAccountTokenResponse
-		err = json.NewDecoder(resp.Body).Decode(&issued)
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK || err != nil || issued.HostID != bridge.HostID || len(issued.Token) != 64 {
-			t.Fatalf("account linking: status=%d decode=%v host=%s tokenLength=%d", resp.StatusCode, err, issued.HostID, len(issued.Token))
-		}
+	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d/api/v1/remote-host/account-token", port), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer secret12")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unexpected account token endpoint: %d", resp.StatusCode)
 	}
 }
 
@@ -275,7 +272,7 @@ func TestLANManagerIdentityEndpoint(t *testing.T) {
 	})
 	st := &authState{}
 	st.setHash(mobilebridge.HashPassword("secret12"))
-	m := NewLANManager(inner, st, 0, slog.Default(), nil)
+	m := NewLANManager(inner, st, 0, slog.Default())
 	port, err := m.Start(0)
 	if err != nil {
 		t.Fatalf("start: %v", err)
@@ -319,7 +316,7 @@ func TestLANManagerBlocksLoopbackOnlyControlRoutes(t *testing.T) {
 	})
 	st := &authState{}
 	st.setHash(mobilebridge.HashPassword("secret12"))
-	m := NewLANManager(inner, st, 0, slog.Default(), nil)
+	m := NewLANManager(inner, st, 0, slog.Default())
 	port, err := m.Start(0)
 	if err != nil {
 		t.Fatalf("start: %v", err)
@@ -506,7 +503,7 @@ func TestLANManagerBlocksLoopbackOnlyControlRoutes(t *testing.T) {
 }
 
 func TestLANManagerStartStopIdempotent(t *testing.T) {
-	m := NewLANManager(http.NotFoundHandler(), &authState{}, 0, slog.Default(), nil)
+	m := NewLANManager(http.NotFoundHandler(), &authState{}, 0, slog.Default())
 	p1, _ := m.Start(0)
 	p2, _ := m.Start(0) // idempotent — same port, no error
 	if p1 != p2 {
@@ -533,7 +530,7 @@ func TestLANManagerServesIdentityProbeWithoutAPassword(t *testing.T) {
 	})
 	st := &authState{}
 	st.setHash(mobilebridge.HashPassword("secret12"))
-	m := NewLANManager(inner, st, 0, slog.Default(), nil)
+	m := NewLANManager(inner, st, 0, slog.Default())
 	port, err := m.Start(0)
 	if err != nil {
 		t.Fatalf("start: %v", err)
@@ -618,7 +615,7 @@ func TestLANListenerServesCodexModelRoutesFromRealRouter(t *testing.T) {
 
 	st := &authState{}
 	st.setHash(mobilebridge.HashPassword("secret12"))
-	m := NewLANManager(router, st, 0, slog.Default(), nil)
+	m := NewLANManager(router, st, 0, slog.Default())
 	port, err := m.Start(0)
 	if err != nil {
 		t.Fatalf("start: %v", err)
@@ -721,7 +718,7 @@ func TestLANBlocksAOMCPEndpoint(t *testing.T) {
 	})
 	st := &authState{}
 	st.setHash(mobilebridge.HashPassword("secret12"))
-	m := NewLANManager(inner, st, 0, slog.Default(), nil)
+	m := NewLANManager(inner, st, 0, slog.Default())
 	port, err := m.Start(0)
 	if err != nil {
 		t.Fatalf("start: %v", err)

@@ -60,7 +60,6 @@ export async function adoptManualConnection(
 	const machineName = name.trim();
 	if (!machineName) throw new Error("Machine name is required");
 	const hostId = await deps.identity(cfg);
-	const hostname = normalizeServerHost(cfg.host);
 	await deps.saveHost({
 		id: hostId,
 		name: machineName,

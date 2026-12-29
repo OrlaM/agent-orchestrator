@@ -3,12 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COACHMARK_ACTIVE_MS, resetAgentSwitchCoachmarkForTest, useAgentSwitchCoachmarkStore } from "../../lib/agent-switch-coachmark";
 import { AgentSwitchCoachmark } from "./AgentSwitchCoachmark";
 
-vi.mock("../../lib/nudges/telemetry", () => ({ reportNudgeShown: vi.fn(), reportNudgeClicked: vi.fn(), reportNudgeDismissed: vi.fn() }));
 
 function Composer({ busy = false }: { busy?: boolean }) {
 	return (
 		<div>
-			<button type="button" data-telemetry-id="composer.model_picker" data-state="closed">Claude Code</button>
+			<button type="button" data-model-picker="true" data-state="closed">Claude Code</button>
 			<AgentSwitchCoachmark sessionId="s1" busy={busy} />
 		</div>
 	);

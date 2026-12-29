@@ -1,7 +1,7 @@
 import type { useNavigate } from "@tanstack/react-router";
 import { sessionUiKey } from "./hosts";
 import { useUiStore } from "../stores/ui-store";
-import { CLOUD_PROJECT_KIND, STANDALONE_WORKSPACE_ID, type WorkspaceSummary } from "../types/workspace";
+import { STANDALONE_WORKSPACE_ID, type WorkspaceSummary } from "../types/workspace";
 
 export function isNewChatPathname(pathname: string): boolean {
 	return pathname.toLowerCase() === "/new";
@@ -37,8 +37,7 @@ export function openNewTask({
 		Boolean(
 			localWorkspaces?.some(
 				(workspace) =>
-					workspace.id === projectId &&
-					workspace.kind !== CLOUD_PROJECT_KIND &&
+					(workspace.id === projectId) &&
 					!workspace.standaloneAgent &&
 					!workspace.shared,
 			),

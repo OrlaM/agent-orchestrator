@@ -5,7 +5,6 @@ import { aoBridge } from "./bridge";
 import { apiClient, eventStreamBaseUrl, getApiBaseUrl, subscribeApiBaseUrl } from "./api-client";
 import { computeSseRetryDelayMs } from "./sse-backoff";
 import { isShownInSession } from "./notification-preferences";
-import { captureRendererEvent } from "./telemetry";
 
 export type NotificationDTO = components["schemas"]["NotificationResponse"];
 export type NotificationsPage = components["schemas"]["ListNotificationsResponse"];
@@ -570,13 +569,7 @@ export function createNotificationsTransport(
 						body: event.notification.body || undefined,
 						type,
 						watched: event.watched,
-					}).then((shown) => {
-						// The daemon sends the in_app and mobile_push events; the OS
-						// toast is only known here.
-						if (shown?.toasted || shown?.heldOut) {
-							void captureRendererEvent("ao.notifications.sent", { type, channel: "desktop_os", notification_id: id, held_out: shown.heldOut });
-						}
-					}, () => undefined);
+					}).catch(() => undefined);
 					onArrived?.(event.notification, event.watched);
 				}
 			};

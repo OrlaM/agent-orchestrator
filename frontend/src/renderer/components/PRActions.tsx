@@ -1,25 +1,20 @@
 import { apiErrorException } from "../lib/api-error-exception";
-import { AoError } from "../../../../packages/shared/telemetry/ao-error";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownUp, ArrowUpFromLine, ArrowUpRight, ChevronDown, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, ListEnd, ListX, Loader2, RefreshCw, type LucideIcon } from "lucide-react";
+import { ArrowDownUp, ArrowUpFromLine, ChevronDown, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, ListEnd, ListX, Loader2, RefreshCw, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { prStackQueryKey, usePRStack } from "../hooks/usePRStack";
 import type { SessionPRSummary } from "../hooks/useSessionScmSummary";
 import { sessionScmSummaryQueryKey } from "../hooks/useSessionScmSummary";
 import { workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
-import { useCloudCp } from "../hooks/useCloudCp";
-import { cloudPRDetailsQueryKey } from "../hooks/useCloudPRDetails";
-import type { WorkspaceSession } from "../types/workspace";
 import { clientForSessionHost } from "../lib/host-clients";
-import { prBrowserUrl, prMergeQueueDetail, prMergeQueueEntry, prSummaryBlockReason, type PRBlockReason, type PRMergeQueueEntry, type PRMergeRoute } from "../lib/pr-display";
+import { prMergeQueueDetail, prMergeQueueEntry, prSummaryBlockReason, type PRBlockReason, type PRMergeQueueEntry } from "../lib/pr-display";
 import { stackBlocker, stackLayersToLand, type StackBlockReason } from "../lib/pr-stack";
 import { usesPreviewWorkspaceData as usePreviewData } from "../lib/preview-mode";
 import { cn } from "../lib/utils";
 import type { SessionGitActionKind } from "../stores/session-git-action-store";
 import type { BranchGitStep } from "./SessionBranchSummary";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { ProductExternalLink } from "./ProductExternalLink";
 import { prStateIcon } from "./PRPills";
 import { Button } from "./ui/button";
 import {
@@ -62,129 +57,26 @@ const gitIcon: Record<SessionGitActionKind, LucideIcon> = {
 	createDraftPR: GitPullRequestDraft,
 };
 
-/**
- * A Cloud PR card's git step: the control plane merges from the card itself,
- * so the step stands alone rather than sharing PRActionButton, whose merge,
- * close and stack actions go to the local daemon.
- */
-export function CloudPRGitStepButton({ git }: { git: BranchGitStep }) {
-	const primary = git.primary;
-	if (!git.pending && !primary) return null;
-	const Icon = git.pending ? Loader2 : gitIcon[primary!.kind];
-	const label = git.pending ?? primary!.label;
-	return (
-		<div className="flex min-w-0 flex-col items-stretch gap-1" data-testid="pr-git-step">
-			<Button
-				loading={Boolean(git.pending)}
-				loadingLabel={git.pending}
-				className="min-w-0 gap-1 px-2 text-xs"
-				onClick={() => primary && git.run(primary.kind)}
-				size="sm"
-				type="button"
-				variant="secondary"
-			>
-				<Icon aria-hidden="true" className="size-icon-sm" />
-				<span className="truncate">{label}</span>
-			</Button>
-			{git.error ? <p className="m-0 text-xs leading-normal text-error" role="status">{git.error}</p> : null}
-		</div>
-	);
-}
-
-/**
- * What a Cloud PR card shows in place of Merge when AO can't merge it as the
- * person: "Merge on GitHub" when AO can't write to the repository as them
- * (its GitHub App isn't installed there, or the session's owner hasn't
- * connected GitHub; the control plane doesn't say which), or "Waiting for a
- * maintainer to merge" when they don't have write access. Either way the PR
- * opens on GitHub; its next status read shows the merge.
- */
-export function PRMergeOutsideAO({ pr, route }: { pr: SessionPRSummary; route: Exclude<PRMergeRoute, "ao"> }) {
-	const { t } = useTranslation();
-	const repository = pr.repo || prBrowserUrl(pr);
-	if (route === "github") {
-		return (
-			<Button asChild className="gap-1 px-2" size="sm" variant="secondary">
-				<ProductExternalLink
-					ariaLabel={t("pr.merge.onGitHubFor", { number: pr.number })}
-					href={prBrowserUrl(pr)}
-					title={t("pr.merge.githubOnly", { repository })}
-				>
-					<GitMerge aria-hidden="true" className="size-icon-sm" />
-					{t("pr.merge.onGitHub")}
-					<ArrowUpRight aria-hidden="true" className="size-icon-xs" />
-				</ProductExternalLink>
-			</Button>
-		);
-	}
-	// As compact as Merge, so the status beside it keeps its width; why the
-	// person can't merge it is PRMaintainerMergeNotice, under the status.
-	return (
-		<Button asChild className="gap-1 px-2" data-testid="pr-merge-maintainer-open" size="sm" variant="secondary">
-			<ProductExternalLink ariaLabel={t("inspector.openPR", { number: pr.number })} href={prBrowserUrl(pr)} title={t("pr.merge.noWriteAccess", { repository })}>
-				{t("pr.merge.openOnGitHub")}
-				<ArrowUpRight aria-hidden="true" className="size-icon-xs" />
-			</ProductExternalLink>
-		</Button>
-	);
-}
-
-/** Under an open PR's merge status: a maintainer has to merge it, since the person has no write access. */
-export function PRMaintainerMergeNotice({ pr }: { pr: SessionPRSummary }) {
-	const { t } = useTranslation();
-	return (
-		// pl-4 lines it up with the merge status's own text above it.
-		<p className="mt-1 pl-4 text-xs leading-normal text-muted-foreground" data-testid="pr-merge-maintainer" title={t("pr.merge.noWriteAccess", { repository: pr.repo || prBrowserUrl(pr) })}>
-			{t("pr.merge.waitingForMaintainer")}
-		</p>
-	);
-}
-
-/** Refreshes what the inspector shows of the PR after a write to the provider. */
-/** An AO Cloud session's PR summary, as useSessionScmSummary reads it. */
-const cloudScmSummaryQueryKey = (baseUrl: string, orgId: string, sessionId: string) => ["cloud-session-scm-summary", baseUrl, orgId, sessionId];
-
-function useRefreshPR(sessionId: string, hostId?: string, cloud?: WorkspaceSession["cloud"]) {
+function useRefreshPR(sessionId: string, hostId?: string) {
 	const queryClient = useQueryClient();
-	const { baseUrl } = useCloudCp(Boolean(cloud));
 	return () => Promise.all([
 		queryClient.invalidateQueries({ queryKey: sessionScmSummaryQueryKey(sessionId, hostId) }),
 		queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(hostId) }),
-		...(cloud ? [
-			queryClient.invalidateQueries({ queryKey: cloudScmSummaryQueryKey(baseUrl, cloud.orgId, sessionId) }),
-			queryClient.invalidateQueries({ queryKey: cloudPRDetailsQueryKey(cloud.orgId, sessionId) }),
-		] : []),
 	]);
 }
-
-/** An AO Cloud session's PR writes go to its control plane, as the person. */
-function useCloudPRWrites(cloud: WorkspaceSession["cloud"] | undefined, sessionId: string, pr: SessionPRSummary) {
-	const { client } = useCloudCp(Boolean(cloud));
-	if (!cloud) return undefined;
-	return {
-		changeState: (action: PRStateAction) => client.changePullRequestState(cloud.orgId, sessionId, pr.number, { prUrl: pr.url, action }),
-		// Squash is the control plane's default: it is left out, so the merge reads as before.
-		merge: (method: PRMergeMethod) => client.mergeSessionPullRequest(cloud.orgId, sessionId, pr.number, { prUrl: pr.url, expectedHeadSha: pr.headSha, ...(method === "squash" ? {} : { method }) }),
-	};
-}
-
-/** The state a PR is in once an action on it is done. */
-const stateAfter: Record<PRStateAction, SessionPRSummary["state"]> = { ready: "open", draft: "draft", close: "closed", reopen: "open" };
 
 /**
  * What the inspector shows of a PR, written from a confirmed provider answer
  * before the next sync, and the refetch that reconciles the rest.
  */
-function usePRSummaryCache(pr: SessionPRSummary, sessionId: string, hostId?: string, cloud?: WorkspaceSession["cloud"]) {
+function usePRSummaryCache(pr: SessionPRSummary, sessionId: string, hostId?: string) {
 	const queryClient = useQueryClient();
-	const refresh = useRefreshPR(sessionId, hostId, cloud);
-	const { baseUrl } = useCloudCp(Boolean(cloud));
+	const refresh = useRefreshPR(sessionId, hostId);
 	// A Cloud session's PR tab reads the control plane's summary, so it is written too.
 	const update = (change: Partial<SessionPRSummary>) => {
 		const apply = (current: { prs: SessionPRSummary[]; linkedPrs: unknown[] } | undefined) =>
 			current ? { ...current, prs: current.prs.map((cached) => cached.url === pr.url ? { ...cached, ...change } : cached) } : current;
 		queryClient.setQueryData(sessionScmSummaryQueryKey(sessionId, hostId), apply);
-		if (cloud) queryClient.setQueryData(cloudScmSummaryQueryKey(baseUrl, cloud.orgId, sessionId), apply);
 	};
 	const showState = (state: SessionPRSummary["state"], changedAt: string) => update({ state, stateChangedAt: changedAt, updatedAt: changedAt });
 	/** Shows the PR's confirmed place in its merge queue, or that it left, before the next sync. */
@@ -197,21 +89,12 @@ function usePRSummaryCache(pr: SessionPRSummary, sessionId: string, hostId?: str
  * the refetch reconciles the rest (the workspace refetch alone can take several
  * seconds) without holding the control.
  */
-export function usePRStateChange(pr: SessionPRSummary, sessionId: string, hostId?: string, onChanged?: () => void, cloud?: WorkspaceSession["cloud"]) {
+export function usePRStateChange(pr: SessionPRSummary, sessionId: string, hostId?: string, onChanged?: () => void) {
 	const { t } = useTranslation();
-	const { refresh, showQueue, showState } = usePRSummaryCache(pr, sessionId, hostId, cloud);
-	const cloudWrites = useCloudPRWrites(cloud, sessionId, pr);
+	const { refresh, showQueue, showState } = usePRSummaryCache(pr, sessionId, hostId);
 	const change = useMutation({
 		mutationFn: async (action: PRStateAction) => {
 			if (usePreviewData) return undefined;
-			if (cloudWrites) {
-				try {
-					await cloudWrites.changeState(action);
-				} catch (error) {
-					throw new AoError("CLOUD_PR_STATE_FAILED", error instanceof Error && error.message ? error.message : t(`pr.state.failed.${action}`, { number: pr.number }));
-				}
-				return { state: stateAfter[action], stateChangedAt: new Date().toISOString() };
-			}
 			const { data, error } = await clientForSessionHost(hostId).POST("/api/v1/prs/{id}/state", {
 				params: { path: { id: String(pr.number) } },
 				body: { prUrl: pr.url, action },
@@ -234,23 +117,13 @@ export function usePRStateChange(pr: SessionPRSummary, sessionId: string, hostId
  * daemon skips its readiness guard and the queue, and the provider refuses
  * unless this account may bypass the branch's protection.
  */
-export function usePRMerge(pr: SessionPRSummary, sessionId: string, hostId?: string, onMerged?: () => void, cloud?: WorkspaceSession["cloud"]) {
+export function usePRMerge(pr: SessionPRSummary, sessionId: string, hostId?: string, onMerged?: () => void) {
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
-	const { refresh, showQueue, showState } = usePRSummaryCache(pr, sessionId, hostId, cloud);
-	const cloudWrites = useCloudPRWrites(cloud, sessionId, pr);
+	const { refresh, showQueue, showState } = usePRSummaryCache(pr, sessionId, hostId);
 	return useMutation({
 		mutationFn: async ({ method, expectedHeadSha, admin = false }: { method: PRMergeMethod; expectedHeadSha: string; admin?: boolean }) => {
 			if (usePreviewData) return undefined;
-			if (cloudWrites) {
-				try {
-					await cloudWrites.merge(method);
-				} catch (error) {
-					throw new AoError("CLOUD_PR_MERGE_FAILED", error instanceof Error && error.message ? error.message : t("pr.merge.failed", { number: pr.number }));
-				}
-				// The control plane records the merge when GitHub reports it.
-				return undefined;
-			}
 			const { data, error } = await clientForSessionHost(hostId).POST("/api/v1/prs/{id}/merge", {
 				params: { path: { id: String(pr.number) } },
 				// The PR view merges a PR nothing checks; the daemon confirms it first.
@@ -335,11 +208,9 @@ export function usePRDequeue(pr: SessionPRSummary, sessionId: string, hostId?: s
  * branch steps, the merge method and Close. Merge stays visible while the PR
  * isn't ready, greyed out with the reason.
  */
-export function PRActionButton({ canMerge, cloud, git, hostId, pr, sessionId }: {
+export function PRActionButton({ canMerge, git, hostId, pr, sessionId }: {
 	/** Readiness allows merging, fenced to the head commit the card shows. */
 	canMerge: boolean;
-	/** An AO Cloud session's PR, written through its control plane. */
-	cloud?: WorkspaceSession["cloud"];
 	/** The branch's git step, when this is the PR the branch updates. */
 	git?: BranchGitStep;
 	hostId?: string;
@@ -353,21 +224,20 @@ export function PRActionButton({ canMerge, cloud, git, hostId, pr, sessionId }: 
 	const [confirmClose, setConfirmClose] = useState(false);
 	const [confirmStack, setConfirmStack] = useState(false);
 	const [confirmBypass, setConfirmBypass] = useState<string | null>(null);
-	const { change, refresh, showState } = usePRStateChange(pr, sessionId, hostId, () => setConfirmClose(false), cloud);
+	const { change, refresh, showState } = usePRStateChange(pr, sessionId, hostId, () => setConfirmClose(false));
 	const queued = prMergeQueueEntry(pr);
 	// The base branch merges through a queue: merging means joining it.
 	const viaQueue = pr.mergeQueueRequired === true;
-	const stackQuery = usePRStack(pr, hostId, !cloud && (pr.state === "open" || pr.state === "draft"));
+	const stackQuery = usePRStack(pr, hostId, (pr.state === "open" || pr.state === "draft"));
 	// A disabled query still returns what a local session cached for the same
 	// PR: a Cloud merge must never route through the local daemon's stack.
-	const stack = cloud ? undefined : stackQuery.data?.stack;
+	const stack = stackQuery.data?.stack;
 	const landing = stackLayersToLand(stack, pr.number);
 	const blockReason = pr.state === "open" && !canMerge ? prSummaryBlockReason(pr) : undefined;
 	const { canBypass } = usePRMergeAccess(
 		pr,
 		hostId,
-		!cloud
-			&& pr.state === "open"
+		(pr.state === "open")
 			&& !queued
 			&& !landing
 			&& !stackQuery.isLoading
@@ -377,7 +247,7 @@ export function PRActionButton({ canMerge, cloud, git, hostId, pr, sessionId }: 
 			&& Boolean(pr.headSha),
 	);
 
-	const merge = usePRMerge(pr, sessionId, hostId, () => setConfirmBypass(null), cloud);
+	const merge = usePRMerge(pr, sessionId, hostId, () => setConfirmBypass(null));
 	const dequeue = usePRDequeue(pr, sessionId, hostId);
 	const mergeStack = useMutation({
 		mutationFn: async () => {
@@ -623,10 +493,10 @@ const stateLabel = {
  * marked ready for review or close, and a closed one can reopen. Closing asks
  * first, as it does on the card. A merged PR is done, so its pill is only a label.
  */
-export function PRStateMenu({ cloud, hostId, pr, readOnly = false, sessionId }: { cloud?: WorkspaceSession["cloud"]; hostId?: string; pr: SessionPRSummary; readOnly?: boolean; sessionId: string }) {
+export function PRStateMenu({ hostId, pr, readOnly = false, sessionId }: { hostId?: string; pr: SessionPRSummary; readOnly?: boolean; sessionId: string }) {
 	const { t } = useTranslation();
 	const [confirmClose, setConfirmClose] = useState(false);
-	const { change } = usePRStateChange(pr, sessionId, hostId, () => setConfirmClose(false), cloud);
+	const { change } = usePRStateChange(pr, sessionId, hostId, () => setConfirmClose(false));
 	const { icon: Icon, className } = prStateIcon[pr.state];
 	const pill = cn("inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-control font-medium", stateTint[pr.state], className);
 	const label = t(stateLabel[pr.state]);

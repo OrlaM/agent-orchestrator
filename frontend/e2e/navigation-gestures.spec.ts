@@ -8,9 +8,9 @@ test("@P0 navigation gestures are on by default, can be turned off, and survive 
 	await expect(toggle).toBeChecked();
 
 	const general = page.getByRole("button", { name: "General", exact: true });
-	const updates = page.getByRole("button", { name: "Updates", exact: true });
+	const agents = page.getByRole("button", { name: "Agents", exact: true });
 	const settings = page.getByTestId("settings-page");
-	await updates.click();
+	await agents.click();
 	await settings.hover();
 	await page.mouse.wheel(-160, 0);
 	await expect(general).toHaveAttribute("aria-current", "page");
@@ -20,9 +20,9 @@ test("@P0 navigation gestures are on by default, can be turned off, and survive 
 	await page.reload();
 	await page.goto("/#/settings");
 	await expect(toggle).not.toBeChecked();
-	await updates.click();
+	await agents.click();
 	await settings.hover();
 	await page.mouse.wheel(-160, 0);
 	await page.waitForTimeout(200);
-	await expect(updates).toHaveAttribute("aria-current", "page");
+	await expect(agents).toHaveAttribute("aria-current", "page");
 });

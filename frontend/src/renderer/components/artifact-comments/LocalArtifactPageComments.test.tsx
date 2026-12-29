@@ -353,11 +353,6 @@ describe("frameScale", () => {
 		return frame;
 	};
 
-	it("is the frame's drawn width over its layout width, as a Cloud page's zoomed frame is drawn", () => {
-		expect(frameScale(frameOf(500), new DOMRect(0, 0, 750, 400))).toBe(1.5);
-		expect(frameScale(frameOf(800), new DOMRect(0, 0, 400, 300))).toBe(0.5);
-	});
-
 	it("is 1 for an unscaled or unlaid-out frame", () => {
 		expect(frameScale(frameOf(600), new DOMRect(0, 0, 600, 400))).toBe(1);
 		expect(frameScale(frameOf(0), new DOMRect(0, 0, 600, 400))).toBe(1);

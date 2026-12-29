@@ -6,13 +6,8 @@ import { remoteWorkspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { useSessionLinkSource } from "./use-session-link-navigation";
 
 const mocks = vi.hoisted(() => ({ org: vi.fn(), projects: vi.fn(), sessions: vi.fn() }));
-
-vi.mock("../hooks/useCloudOrg", () => ({ useCloudOrg: () => mocks.org() }));
 vi.mock("../hooks/useWorkspaceQuery", () => ({
 	remoteWorkspaceQueryKey: (hostId: string) => ["remote-workspaces", hostId],
-	toCloudWorkspace: vi.fn(),
-	useCloudProjectsQuery: () => mocks.projects(),
-	useCloudSessionsQuery: () => mocks.sessions(),
 	useWorkspaceQuery: vi.fn(),
 }));
 vi.mock("./navigate-to-session", () => ({ useNavigateToSession: vi.fn() }));
@@ -39,11 +34,5 @@ describe("useSessionLinkSource", () => {
 		expect(renderHook(() => useSessionLinkSource("box-a"), { wrapper }).result.current.isLoading).toBe(false);
 		query.setState({ fetchStatus: "fetching" });
 		expect(renderHook(() => useSessionLinkSource("box-a"), { wrapper }).result.current.isLoading).toBe(true);
-	});
-
-	it("does not stay loading for a signed-out Cloud source", () => {
-		mocks.org.mockReturnValue({ org: undefined, ready: false });
-		const { result } = renderHook(() => useSessionLinkSource(undefined, "cloud"), { wrapper: wrapperFor(new QueryClient()) });
-		expect(result.current).toMatchObject({ isLoading: false, ready: false });
 	});
 });

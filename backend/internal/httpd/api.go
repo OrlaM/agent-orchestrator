@@ -30,7 +30,6 @@ import (
 	prsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/pr"
 	projectsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/project"
 	reviewsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/review"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
 )
 
 // APIDeps bundles every service the API layer's controllers depend on.
@@ -48,17 +47,15 @@ type APIDeps struct {
 	// SessionStatesQuit sends ao.sessions.state_snapshot and the open
 	// ao.sessions.state_rollup for a desktop quit, or for a close to the menu
 	// bar when hidden is true. Nil sends nothing.
-	SessionStatesQuit func(ctx context.Context, method string, hidden bool)
-	Awake             controllers.AwakeService
-	Agents            controllers.AgentCatalog
-	CodexAccounts     controllers.CodexAccountService
-	AgentAccounts     controllers.AgentAccountService
-	Projects          projectsvc.Manager
-	Sessions          controllers.SessionService
-	SessionMoves      controllers.SessionMover
-	ArtifactVersions  controllers.ArtifactVersionService
-	// ShareLinks is the session service's record of published artifact links.
-	ShareLinks         *sessionartifacts.ShareLinks
+	SessionStatesQuit  func(ctx context.Context, method string, hidden bool)
+	Awake              controllers.AwakeService
+	Agents             controllers.AgentCatalog
+	CodexAccounts      controllers.CodexAccountService
+	AgentAccounts      controllers.AgentAccountService
+	Projects           projectsvc.Manager
+	Sessions           controllers.SessionService
+	SessionMoves       controllers.SessionMover
+	ArtifactVersions   controllers.ArtifactVersionService
 	Automations        controllers.AutomationService
 	DesktopWorkspaces  controllers.DesktopWorkspaceService
 	Activity           controllers.ActivityRecorder
@@ -106,17 +103,13 @@ type APIDeps struct {
 	// Settings is the daemon-owned preference surface.
 	Settings controllers.SettingsService
 	// ClaudeInChrome reports the Claude in Chrome settings page; nil answers 501.
-	ClaudeInChrome controllers.ClaudeInChromeStatusSource
-	DevImport      controllers.DevImportService
-	CDC            cdc.Source
-	Events         cdcSubscriber
-	TaskChanges    taskSubscription
-	ChatDeltas     chatDeltaSubscription
-	Telemetry      ports.EventSink
-	// TelemetryIdentity is the live telemetry identity, served to the phone by
-	// GET /api/v1/telemetry/identity and updated by the desktop over loopback.
-	TelemetryIdentity ports.TelemetryIdentityStore
-	LifetimeSessions  func(context.Context) (int64, error)
+	ClaudeInChrome   controllers.ClaudeInChromeStatusSource
+	DevImport        controllers.DevImportService
+	CDC              cdc.Source
+	Events           cdcSubscriber
+	TaskChanges      taskSubscription
+	ChatDeltas       chatDeltaSubscription
+	LifetimeSessions func(context.Context) (int64, error)
 	// LifetimeWork counts worker and standalone sessions ever started.
 	LifetimeWork func(context.Context) (int64, error)
 	// DaemonVersion is this daemon's release, reported to a paired phone.
@@ -127,8 +120,6 @@ type APIDeps struct {
 	BrowserChrome controllers.BrowserChromeService
 	// Panes relays split-pane requests from agents to the desktop window.
 	Panes controllers.PaneService
-	// CloudSuggestions relays cloud suggestions between agents and the desktop app.
-	CloudSuggestions controllers.CloudSuggestionService
 	// PaneTerminals lets an agent type into and read its session's shell terminals.
 	PaneTerminals controllers.PaneTerminalService
 	// Devices serves simulators and emulators to sessions; nil answers 501.
@@ -253,12 +244,10 @@ type API struct {
 	devices       *controllers.DevicesController
 	browser       *controllers.BrowserController
 	panes         *controllers.PanesController
-	cloudSuggest  *controllers.CloudSuggestionsController
 	system        *controllers.SystemController
 	identity      *controllers.IdentityController
 	endpoints     *controllers.EndpointsController
 	hostUpdate    *controllers.HostUpdateController
-	telemetryID   *controllers.TelemetryIdentityController
 	systemInstall *controllers.SystemInstallController
 	dictation     *controllers.DictationController
 	computerUse   *controllers.ComputerUseController
@@ -304,7 +293,6 @@ func newAPIWithLogger(cfg config.Config, deps APIDeps, log *slog.Logger) *API {
 			ArtifactVersions:         deps.ArtifactVersions,
 			Canvas:                   canvas.NewStore(cfg.DataDir),
 			Snapshots:                artifactSnapshots(cfg.DataDir),
-			ShareLinks:               deps.ShareLinks,
 			ShellPreviewCapabilities: deps.ShellPreviewCapabilities,
 			AgentBrowser:             agentBrowserURL(cfg.AgentBrowserURL),
 			AgentBrowserToken:        cfg.AgentBrowserToken,
@@ -331,19 +319,17 @@ func newAPIWithLogger(cfg config.Config, deps APIDeps, log *slog.Logger) *API {
 		shellTerms:    &controllers.ShellTerminalsController{Svc: deps.ShellTerminals},
 		repoSetup:     &controllers.RepoSetupController{Svc: deps.RepoSetup},
 		connectors:    &controllers.ConnectorsController{Svc: deps.Connectors},
-		conversations: &controllers.ConversationsController{Svc: deps.Conversations, Renders: attachmentstore.New(cfg.DataDir), Search: deps.ConversationSearch, UserMessages: userMessageRecorder(deps.Sessions), Models: deps.Agents, Tasks: deps.TaskStatus},
+		conversations: &controllers.ConversationsController{Svc: deps.Conversations, Renders: attachmentstore.New(cfg.DataDir), Search: deps.ConversationSearch, Models: deps.Agents, Tasks: deps.TaskStatus},
 		settings:      &controllers.SettingsController{Svc: deps.Settings, ClaudeInChrome: deps.ClaudeInChrome, DataDir: cfg.DataDir, Orchestrators: orchestratorModeMarker(deps.Sessions)},
 		access:        &controllers.AccessController{Registry: deps.Access},
 		dev:           &controllers.DevController{Import: deps.DevImport},
 		browser:       &controllers.BrowserController{Svc: deps.Browser, Chrome: deps.BrowserChrome},
 		devices:       &controllers.DevicesController{Svc: deps.Devices, Sessions: deps.Sessions, Capabilities: deps.SessionCapabilities},
 		panes:         &controllers.PanesController{Svc: deps.Panes, Terminals: deps.PaneTerminals, Sessions: deps.Sessions, Capabilities: deps.SessionCapabilities},
-		cloudSuggest:  &controllers.CloudSuggestionsController{Svc: deps.CloudSuggestions, Sessions: deps.Sessions, Capabilities: deps.SessionCapabilities},
 		system:        &controllers.SystemController{Checks: deps.SystemChecks},
 		identity:      &controllers.IdentityController{HostID: deps.HostID},
 		endpoints:     &controllers.EndpointsController{Source: deps.Endpoints},
 		hostUpdate:    &controllers.HostUpdateController{Updater: deps.HostUpdate},
-		telemetryID:   &controllers.TelemetryIdentityController{Source: deps.TelemetryIdentity, LifetimeSessions: deps.LifetimeSessions, LifetimeWork: deps.LifetimeWork, DaemonVersion: deps.DaemonVersion},
 		systemInstall: &controllers.SystemInstallController{Installer: deps.Installer},
 		dictation:     &controllers.DictationController{Svc: deps.Dictation},
 		computerUse:   &controllers.ComputerUseController{Svc: deps.ComputerUse, DeviceName: accessDeviceName(deps.AccessDevices)},
@@ -592,12 +578,10 @@ func (a *API) Register(root chi.Router) {
 			a.browser.Register(r)
 			a.devices.Register(r)
 			a.panes.Register(r)
-			a.cloudSuggest.Register(r)
 			a.system.Register(r)
 			a.identity.Register(r)
 			a.endpoints.Register(r)
 			a.hostUpdate.Register(r)
-			a.telemetryID.Register(r)
 			a.systemInstall.Register(r)
 			a.computerUse.Register(r)
 			a.dictation.Register(r)
@@ -713,16 +697,9 @@ func agentBrowserURL(raw string) *url.URL {
 	return u
 }
 
-// userMessageRecorder reuses the session service, which owns session telemetry,
-// to report human chat sends. Nil when the service cannot record.
 func orchestratorModeMarker(sessions any) controllers.OrchestratorModeMarker {
 	marker, _ := sessions.(controllers.OrchestratorModeMarker)
 	return marker
-}
-
-func userMessageRecorder(sessions any) controllers.UserMessageRecorder {
-	recorder, _ := sessions.(controllers.UserMessageRecorder)
-	return recorder
 }
 
 func transferRoute(req *http.Request) bool {

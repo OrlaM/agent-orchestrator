@@ -3,13 +3,9 @@ import { resolveArtifactReference } from "./artifactPageInliner";
 import { parseVersion, parseVersionHistory, parseVersionSummaries, type ArtifactVersion, type ArtifactVersionSummary } from "./artifactVersions";
 import type { ArchiveSummary } from "./archive/archiveSummary";
 import type { PRCheck, PRCheckStatus, PRMergeQueueFacts } from "../../shared/pr/pr-readiness";
-import { AoError } from "../../shared/telemetry/ao-error";
+import { AoError } from "../../shared/ao-error";
 import { authHeaders, httpBase, normalizeServerHost, type ServerConfig } from "./config";
-import type { DesktopTelemetryIdentity } from "./telemetry/telemetry";
 import { cachedInstallId, getInstallId } from "./installId";
-import { apiOperation } from "./apiOperation";
-import { captureMobileApiError, httpCategory } from "./sentry";
-import { reportRequestTimed, requestStartedIn, transportOf } from "./telemetry/uiUsageRegistry";
 import { noteRequestAnswered } from "./answeredRequests";
 import { UnreachableError } from "./connectionError";
 import type { AttentionLevel } from "./theme";
@@ -158,12 +154,6 @@ export type DashboardSession = {
 	autoInjectCI?: boolean;
 	/** Files in the session's artifact directory, newest first. */
 	artifacts?: SessionArtifact[];
-	/**
-	 * Set on an Orchestrator Cloud session someone in another organization
-	 * shared with this person: the organization it lives in, and what they may
-	 * do in it (once read) and the team it reached them through.
-	 */
-	cloudShare?: { orgId: string; role?: "viewer" | "editor"; via?: string };
 };
 
 export type OrchestratorLink = {
@@ -546,7 +536,6 @@ function watchHost(cfg: ServerConfig, lost: () => void): () => void {
 // server is unreachable" need very different advice. The message keeps the
 // `${status} ${statusText}` prefix that call sites already match on.
 export class ApiError extends Error {
-	readonly telemetryCode: string = "API_ERROR";
 	constructor(
 		readonly status: number,
 		message: string,
@@ -591,12 +580,6 @@ async function req(cfg: ServerConfig, path: string, init?: RequestInit, timeoutM
 	const stopWatching = options?.whileHostAnswers ? watchHost(cfg, cancel) : undefined;
 	let received: Response | undefined;
 	let bodyText = "";
-	// Time to the answer's headers, reported once the request's outcome is known.
-	let headersMs = 0;
-	// A background while this is in flight leaves it out of the timings. Both
-	// are taken again when the request leaves its lane: time in the queue is
-	// not the machine's.
-	let startedIn = requestStartedIn();
 	try {
 		const installId = cachedInstallId();
 		let startedAt = Date.now();
@@ -605,7 +588,7 @@ async function req(cfg: ServerConfig, path: string, init?: RequestInit, timeoutM
 			signal: controller.signal,
 			timeoutMs,
 			lanePriority: options?.priority,
-			onDispatch: () => { startedAt = Date.now(); startedIn = requestStartedIn(); },
+			onDispatch: () => { startedAt = Date.now(); },
 			headers: {
 				...authHeaders(cfg),
 				"Content-Type": "application/json",
@@ -615,7 +598,6 @@ async function req(cfg: ServerConfig, path: string, init?: RequestInit, timeoutM
 		}, async (response) => {
 			received = response;
 			noteRequestAnswered(startedAt);
-			headersMs = Date.now() - startedAt;
 			// This boundary serves finite JSON responses, not SSE or downloads.
 			// Finish loading here so writes with no body consumer also release their
 			// timer, and /sessions cannot fan out while its body is still stalled.
@@ -630,12 +612,8 @@ async function req(cfg: ServerConfig, path: string, init?: RequestInit, timeoutM
 			// error envelope stalls. Never turn a 401 into a retryable timeout.
 		} else if (isTimeoutError(e) || isAbortError(e)) {
 			// Timed out reaching the host (commonly a sleeping Tailscale peer).
-			captureMobileApiError(apiOperation(init?.method, path), "timeout", undefined, undefined, undefined, cfg.hostId, transportOf(cfg.endpointKind));
-			reportRequestTimed(null, transportOf(cfg.endpointKind), false, startedIn);
 			throw new UnreachableError("timeout", { cause: e });
 		} else {
-			captureMobileApiError(apiOperation(init?.method, path), "offline", undefined, undefined, undefined, cfg.hostId, transportOf(cfg.endpointKind));
-			reportRequestTimed(null, transportOf(cfg.endpointKind), false, startedIn);
 			throw new UnreachableError("offline", { cause: e });
 		}
 	} finally {
@@ -643,9 +621,6 @@ async function req(cfg: ServerConfig, path: string, init?: RequestInit, timeoutM
 		init?.signal?.removeEventListener("abort", cancel);
 	}
 	const res = received!;
-	// Once per answered request, by the kind of connection it went over. Timeouts
-	// and network failures were reported above; a cancelled request never is.
-	reportRequestTimed(headersMs, transportOf(cfg.endpointKind), res.ok, startedIn);
 	if (!res.ok) {
 		// The daemon returns a locked JSON envelope: { error, code, message, requestId }.
 		let detail = "";
@@ -659,10 +634,6 @@ async function req(cfg: ServerConfig, path: string, init?: RequestInit, timeoutM
 		} catch {
 			/* ignore */
 		}
-		// Server answered with an error: classify by status + daemon code, named
-		// by its route. The requestId stays on ApiError; the daemon's Sentry does
-		// not tag it, so sending it would correlate with nothing.
-		captureMobileApiError(apiOperation(init?.method, path), httpCategory(res.status), res.status, code, detail, cfg.hostId, transportOf(cfg.endpointKind));
 		throw new ApiError(
 			res.status,
 			`${res.status} ${res.statusText}${detail ? ` - ${detail}` : ""}`,
@@ -1165,66 +1136,6 @@ export async function deleteArtifact(cfg: ServerConfig, sessionId: string, path:
 	return mapSession(data?.session ?? data);
 }
 
-/**
- * A machine's artifact prepared for publishing (daemon: artifact-snapshots).
- * The daemon copied and hashed it, and for an HTML page the files it uses;
- * it uploads the parts the phone presigns. It never publishes: the phone
- * starts, presigns and finalizes the link with the person's Cloud sign-in.
- */
-export type ArtifactSnapshot = {
-	id: string;
-	path: string;
-	name: string;
-	size: number;
-	sha256: string;
-	fingerprint: string;
-	/** For an HTML page: the files it uses, by the path its link serves them at. */
-	files: Array<{ path: string; artifactPath: string; size: number; sha256: string }>;
-	skipped: Array<{ reference: string; reason: string }>;
-	sentBytes: number;
-	totalBytes: number;
-	uploads: Array<{ file: string; partSize: number; parts: Array<{ partNumber: number; state: "pending" | "sending" | "done" | "failed"; etag?: string; error?: string }> }>;
-};
-
-/**
- * Copying and hashing a large file can take a while, but only a machine that
- * still answers is waited for: an unreachable one fails in seconds, as a
- * Setup's long request does.
- */
-const SNAPSHOT_TIMEOUT_MS = 5 * 60_000;
-const SNAPSHOT_LANE: RequestLaneOptions = { whileHostAnswers: true, priority: "long" };
-
-function artifactSnapshotsPath(sessionId: string, id?: string): string {
-	const base = `${API}/sessions/${encodeURIComponent(sessionId)}/artifact-snapshots`;
-	return id ? `${base}/${encodeURIComponent(id)}` : base;
-}
-
-export async function prepareArtifactSnapshot(cfg: ServerConfig, sessionId: string, path: string, init?: Pick<RequestInit, "signal">): Promise<ArtifactSnapshot> {
-	const res = await req(cfg, artifactSnapshotsPath(sessionId), { ...init, method: "POST", body: JSON.stringify({ path }) }, SNAPSHOT_TIMEOUT_MS, SNAPSHOT_LANE);
-	return (await res.json()).snapshot as ArtifactSnapshot;
-}
-
-export async function getArtifactSnapshot(cfg: ServerConfig, sessionId: string, id: string, init?: Pick<RequestInit, "signal">): Promise<ArtifactSnapshot> {
-	const res = await req(cfg, artifactSnapshotsPath(sessionId, id), init);
-	return (await res.json()).snapshot as ArtifactSnapshot;
-}
-
-/** One file's part hashes, for the part size its upload was started with; `file` is "" for the published file. */
-export async function artifactSnapshotPartHashes(cfg: ServerConfig, sessionId: string, id: string, file: string, partSize: number, init?: Pick<RequestInit, "signal">): Promise<Array<{ partNumber: number; sha256: string }>> {
-	const res = await req(cfg, `${artifactSnapshotsPath(sessionId, id)}/part-hashes`, { ...init, method: "POST", body: JSON.stringify({ file, partSize }) }, SNAPSHOT_TIMEOUT_MS, SNAPSHOT_LANE);
-	return (await res.json()).parts ?? [];
-}
-
-/** Hands the daemon presigned part URLs to send one file's parts to; it answers at once. */
-export async function uploadArtifactSnapshot(cfg: ServerConfig, sessionId: string, id: string, file: string, parts: Array<{ partNumber: number; method: string; url: string; headers: Record<string, string>; size: number }>, init?: Pick<RequestInit, "signal">): Promise<ArtifactSnapshot> {
-	const res = await req(cfg, `${artifactSnapshotsPath(sessionId, id)}/uploads`, { ...init, method: "POST", body: JSON.stringify({ file, parts }) });
-	return (await res.json()).snapshot as ArtifactSnapshot;
-}
-
-export async function discardArtifactSnapshot(cfg: ServerConfig, sessionId: string, id: string): Promise<void> {
-	await req(cfg, artifactSnapshotsPath(sessionId, id), { method: "DELETE" });
-}
-
 function artifactVersionsPath(sessionId: string): string {
 	return `${API}/sessions/${encodeURIComponent(sessionId)}/artifact-versions`;
 }
@@ -1349,27 +1260,6 @@ export async function getSettings(cfg: ServerConfig): Promise<AOSettings> {
 	};
 }
 
-/**
- * The paired desktop's telemetry identity and opt-out. Older daemons without the
- * route answer 404 (ApiError); callers treat any failure as "no identity" and
- * keep the phone anonymous.
- */
-export async function getTelemetryIdentity(cfg: ServerConfig): Promise<DesktopTelemetryIdentity> {
-	const res = await req(cfg, `${API}/telemetry/identity`);
-	const data = await res.json();
-	const str = (value: unknown) => (typeof value === "string" && value !== "" ? value : undefined);
-	return {
-		distinctId: str(data?.distinctId),
-		installId: str(data?.installId),
-		cloudUserId: str(data?.cloudUserId),
-		githubLogin: str(data?.githubLogin),
-		optedOut: data?.optedOut === true,
-		...(typeof data?.isSignedIn === "boolean" ? { isSignedIn: data.isSignedIn } : {}),
-		...(typeof data?.lifetimeSessions === "number" ? { lifetimeSessions: data.lifetimeSessions } : {}),
-		daemonVersion: str(data?.daemonVersion),
-	};
-}
-
 export async function getAgents(cfg: ServerConfig): Promise<AgentCatalog> {
 	const res = await req(cfg, `${API}/agents`);
 	const data = await res.json();
@@ -1475,6 +1365,7 @@ export async function registerPushDevice(
 	const installId = await getInstallId();
 	await req(cfg, `${API}/push/devices`, {
 		method: "POST",
+		headers: { "X-AO-Expo-Push": "on" },
 		body: JSON.stringify({ ...device, installId }),
 	}, undefined, { priority: "background" });
 }

@@ -9,8 +9,6 @@ import { orchestratorStatus, type OrchestratorProjectRow } from "./orchestratorV
 import type { Theme } from "./theme";
 import { useTheme, useThemedStyles } from "./ThemeProvider";
 import { duration, easingCurve, fontScaleCap, gutter, radius, space, type } from "./tokens";
-import { CloudMark } from "./CloudMark";
-import { isCloudHost } from "./cloud/mapping";
 import { Dot } from "./ui";
 import { rowDividerWidth } from "./divider";
 import { forgetProjectAvatar, useProjectAvatars } from "./useProjectAvatars";
@@ -150,10 +148,9 @@ export const OrchestratorStrip = memo(function OrchestratorStrip({
 	onOpen: (row: OrchestratorProjectRow) => void;
 }) {
 	const styles = useThemedStyles(makeStyles);
-	const pictures = useProjectAvatars(rows.map((row) => row.project), SQUARE * 3);
+	const pictures = useProjectAvatars(rows.map((row) => row.project));
 	const items = useMemo(() => rows.map((row) => ({
 		key: hostedProjectKey(row.project),
-		cloud: isCloudHost(row.project.hostId),
 		hostName: row.project.hostName,
 		name: row.project.name,
 	})), [rows]);
@@ -164,7 +161,7 @@ export const OrchestratorStrip = memo(function OrchestratorStrip({
 	const twinNames = useMemo(() => {
 		const counts = new Map<string, number>();
 		for (const row of rows) {
-			const name = `${isCloudHost(row.project.hostId)}\n${row.project.name}`;
+			const name = row.project.name;
 			counts.set(name, (counts.get(name) ?? 0) + 1);
 		}
 		return new Set([...counts].filter(([, count]) => count > 1).map(([name]) => name));
@@ -299,7 +296,7 @@ export const OrchestratorStrip = memo(function OrchestratorStrip({
 			<SortableSquare key={key} id={key} index={index} drag={drag} fade={drawn.current && !rescoped && !seenSquares.has(key)}>
 				<OrchestratorSquare
 					row={row}
-					machine={twinNames.has(`${isCloudHost(row.project.hostId)}\n${row.project.name}`) ? row.project.hostName : undefined}
+					machine={twinNames.has(row.project.name) ? row.project.hostName : undefined}
 					picture={pictures.get(key)}
 					busy={busyProjects.has(key)}
 					selected={key === selectedProjectKey}
@@ -572,7 +569,6 @@ export function OrchestratorSquare({ row, machine, picture, busy, selected, hint
 	const styles = useThemedStyles(makeStyles);
 	const status = orchestratorStatus(t, row.link);
 	const running = row.action === "open";
-	const cloud = isCloudHost(row.project.hostId);
 	// Per source, as the picture moves from its URL to its kept file: once any
 	// has drawn, the initials stay hidden while the next one loads.
 	const [loadedUri, setLoadedUri] = useState<string | undefined>(() => (picture && drawnPictures.has(picture) ? picture : undefined));
@@ -581,7 +577,7 @@ export function OrchestratorSquare({ row, machine, picture, busy, selected, hint
 	return (
 		<Pressable
 			accessibilityRole="button"
-			accessibilityLabel={`${row.project.name} orchestrator${machine ? ` on ${machine}` : cloud ? ", Cloud" : ""}, ${status.label}`}
+			accessibilityLabel={`${row.project.name} orchestrator${machine ? ` on ${machine}` : ""}, ${status.label}`}
 			accessibilityHint={hint ?? (running ? "Opens the orchestrator" : "Starts the orchestrator")}
 			accessibilityState={{ busy, disabled: busy, selected }}
 			accessibilityActions={[
@@ -630,12 +626,6 @@ export function OrchestratorSquare({ row, machine, picture, busy, selected, hint
 								// as its initials do.
 								style={[styles.logo, !running && !selected && styles.logoIdle]}
 							/>
-						) : null}
-						{cloud ? (
-							// A Cloud project's mark, opposite the state dot.
-							<View style={styles.cloudMark}>
-								<CloudMark size={18} color={t.textSecondary} halo={t.bgBase} />
-							</View>
 						) : null}
 						<View style={styles.dotSlot}>
 							{running ? (
@@ -694,7 +684,6 @@ const makeStyles = (t: Theme) =>
 		logo: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, borderRadius: radius.md - 1.5, borderCurve: "continuous", overflow: "hidden" },
 		logoIdle: { opacity: 0.45 },
 		monogram: { fontFamily: "Geist_600SemiBold", fontSize: type.callout.fontSize, fontWeight: "600" },
-		cloudMark: { position: "absolute", bottom: -5, right: -5 },
 		dotSlot: {
 			position: "absolute",
 			top: -3,

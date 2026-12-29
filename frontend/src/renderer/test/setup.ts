@@ -1,6 +1,5 @@
 import { afterAll, beforeEach, expect } from "vitest";
 import { resetAgentLoginLifecycle } from "../lib/agent-login-lifecycle";
-import { resetTileCopyBucketForTest } from "../lib/cloud-tile-bucket";
 import { setLoadingDelayForTest } from "../lib/loading-delay";
 import { forgetQuestionDraftsForTest } from "../components/chat/questionDrafts";
 import { useHarnessAutoUpdateStore } from "../stores/harness-auto-update-store";
@@ -8,10 +7,6 @@ import { useHarnessAutoUpdateStore } from "../stores/harness-auto-update-store";
 // Login lifecycle state is module-wide; a retained disposal must not leak into
 // the next test.
 beforeEach(() => resetAgentLoginLifecycle());
-
-// The Add Project Cloud tile's copy is a per-install experiment drawn at random:
-// tests see the control copy unless one pins another bucket.
-beforeEach(() => resetTileCopyBucketForTest(99));
 
 beforeEach(() => setLoadingDelayForTest(0));
 
@@ -274,9 +269,6 @@ if (typeof window !== "undefined") {
 			onKeyboardShortcutsHelp: () => () => undefined,
 			onQuitConfirmRequest: () => () => undefined,
 			resolveQuitConfirm: () => undefined,
-			onExitFeedbackRequest: () => () => undefined,
-			onExitFeedbackSecondClose: () => () => undefined,
-			reportExitFeedback: () => undefined,
 			onNewShellTerminalShortcut: () => () => undefined,
 			onCloseShellTerminalShortcut: () => () => undefined,
 			setCloseShellTerminalShortcutEnabled: () => undefined,
@@ -346,28 +338,6 @@ if (typeof window !== "undefined") {
 			recall: async () => ({}),
 			forget: async () => undefined,
 		},
-		cloudShare: {
-			available: async () => true,
-			inspect: async () => ({ name: "", size: 0, unsupported: false, fingerprint: "" }),
-			list: async () => ({ shares: [], limit: 3, used: 0, unlimited: false, privateLinks: false }),
-			hostLinks: async () => [],
-			publish: async () => ({ status: "cancelled" as const }),
-			cancel: async () => undefined,
-			unpublish: async () => undefined,
-			setAccess: async () => {
-				throw new Error("not stubbed");
-			},
-			grants: async () => ({ people: [], teams: [], workspaces: [] }),
-			invite: async () => ({ people: [], teams: [], workspaces: [] }),
-			removeGrant: async () => undefined,
-			onProgress: () => () => undefined,
-		},
-		cloudArtifact: {
-			fetch: async () => new Uint8Array(),
-			fetchShared: async () => ({ bytes: new Uint8Array(), name: "", contentType: "" }),
-			openFolder: async () => undefined,
-			onFrameNavigated: () => () => undefined,
-		},
 		artifactSnapshot: {
 			request: async () => false,
 		},
@@ -412,29 +382,6 @@ if (typeof window !== "undefined") {
 		localFile: {
 			inspect: async () => { throw new Error("That file no longer exists."); },
 			openInDefaultApp: async () => ({ outcome: "opened" as const }),
-		},
-		telemetry: {
-			getBootstrap: async () => null,
-			getAnalyticsOptOut: async () => false,
-			setAnalyticsOptOut: async (optedOut: boolean) => optedOut,
-			onAnalyticsOptOut: () => () => undefined,
-			setCloudUser: async () => false,
-			setPlan: async () => false,
-			getGithubLogin: async () => null,
-			getLifetimeSessions: async () => null,
-			getDaemonVersion: async () => null,
-			getSessionStates: async () => null,
-			takeLaunchStart: async () => null,
-			takeResourceSummary: async () => null,
-			launchSteps: async () => null,
-			claimFirstOpen: async () => "ineligible" as const,
-			claimWebDownload: async () => null,
-			sendExitFeedbackEvent: () => undefined,
-			getPolicy: async () => ({ eventsEnabled: false, consentGeneration: "test", updatedAt: new Date(0).toISOString(), acknowledged: false, state: "applied", environmentVeto: true, durabilitySupported: false }),
-			setEventsEnabled: async () => ({ eventsEnabled: false, consentGeneration: "test", updatedAt: new Date(0).toISOString(), acknowledged: false, state: "applied", environmentVeto: true, durabilitySupported: false }),
-			onPolicy: () => () => false,
-			onClearQueues: () => () => false,
-			capture: async () => false,
 		},
 		browser: {
 			nativeCompositionEnabled: true,
@@ -652,7 +599,6 @@ if (typeof window !== "undefined") {
 			relaunch: async () => undefined,
 			shellShown: () => undefined,
 			onStatus: () => () => undefined,
-		onTelemetry: () => () => undefined,
 		},
 		featureBuilds: {
 			list: async () => [],
@@ -660,8 +606,6 @@ if (typeof window !== "undefined") {
 		},
 		remotes: {
 			list: async () => [],
-			syncAccountHosts: async () => undefined,
-			linkAccountHost: async () => undefined,
 			add: async () => "offline" as const,
 			update: async () => "offline" as const,
 			remove: async () => undefined,
@@ -680,49 +624,6 @@ if (typeof window !== "undefined") {
 		agentBrowserUrl: async () => "",
 			externalUrl: async (_hostId: string, url: string) => url,
 			loopbackReach: async () => false,
-		},
-		cloud: {
-			getSession: async () => null,
-			signIn: async () => undefined,
-			signOut: async () => undefined,
-			finishPaneSplit: async () => undefined,
-			claimPaneSplit: async () => true,
-			providerAuthAvailable: async () => false,
-			cancelProviderAuth: async () => undefined,
-			connectProviderAuth: async () => undefined,
-			localAuthAvailable: async () => false,
-			localRegister: async () => {
-				throw new Error("not available in tests");
-			},
-			localLogin: async () => {
-				throw new Error("not available in tests");
-			},
-			onSessionChanged: () => () => undefined,
-			onSignInState: () => () => undefined,
-			completeSignInLink: async () => ({ ok: false as const, reason: "invalid_link" as const }),
-			setSignInLinkPromptOpen: () => undefined,
-			onOpenShareLink: () => () => undefined,
-			takePendingShareLink: async () => null,
-			onOpenSharedArtifact: () => () => undefined,
-			takePendingSharedArtifact: async () => null,
-			openSharedArtifactWindow: async () => undefined,
-			pushFolderToRepository: async () => ({ status: "error", code: "invalid_request", message: "not available in tests" }),
-			previewFolderUpload: async () => ({ status: "ok", source: "import", leftOut: [] }),
-			prepareBrowserSignins: async () => ({ token: "test", sites: [], warnings: [] }),
-			sendBrowserSignins: async () => ({ sites: 0, cookies: 0, sessions: 0, failed: 0 }),
-			discardBrowserSignins: async () => undefined,
-			clearBrowserSignins: async () => ({ sites: 0, cookies: 0, sessions: 0, failed: 0 }),
-			takePendingSignIn: async () => null,
-		},
-		cloudCp: {
-			request: async () => ({ status: 401, headers: {}, body: "" }),
-			requestBinary: async () => ({ status: 401, headers: {}, body: new Uint8Array() }),
-			cancelBinary: () => undefined,
-			openStream: async () => ({ streamId: "stream_test" }),
-			closeStream: () => undefined,
-			onStreamEvent: () => () => undefined,
-			agentBrowserUrl: async () => "",
-			desktopEndpoint: async () => null,
 		},
 	};
 } // end if (typeof window !== "undefined")

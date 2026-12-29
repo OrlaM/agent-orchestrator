@@ -12,7 +12,7 @@ import { apiClient, apiErrorMessage } from "../lib/api-client";
 import { getEventsConnectionState } from "../lib/events-connection";
 import { clientForHost } from "../lib/host-clients";
 import { setArchiveOnMergeSnapshot } from "../lib/archive-on-merge-snapshot";
-import { captureRendererEvent, type ArchiveOnMergeChangeSource } from "../lib/telemetry";
+import { type ArchiveOnMergeChangeSource } from "../lib/diagnostic-context";
 import type { SessionMode } from "../types/workspace";
 
 /**
@@ -39,10 +39,6 @@ export interface Settings {
 	client: string;
 	/** Whether the local offering is available on this daemon. */
 	localEnabled: boolean;
-	/** Whether the cloud offering is available: on for everyone with a configured control plane. */
-	cloudEnabled: boolean;
-	/** Cloud control plane base URL; empty when cloud is not configured. */
-	cloudControlPlaneUrl: string;
 	/** Whether the daemon's AO_TRACKER_INTAKE gate is on. Off hides intake controls. */
 	trackerIntakeEnabled: boolean;
 	/** Idle open sessions move to a harness release installed while they ran. */
@@ -107,8 +103,6 @@ export function settingsQueryOptions(hostId?: string) {
 				// Offering gates fail closed for cloud and open for local, so a daemon
 				// that predates them behaves like a plain local install.
 				localEnabled: data?.localEnabled ?? true,
-				cloudEnabled: data?.cloudEnabled ?? false,
-				cloudControlPlaneUrl: data?.cloudControlPlaneUrl ?? "",
 				trackerIntakeEnabled: data?.trackerIntakeEnabled ?? false,
 				// A daemon that predates the setting never moves sessions.
 				versionRefresh: data?.versionRefresh ?? false,
@@ -343,7 +337,7 @@ export function useUpdateSkillSharing() {
 
 /** Switches archiving worker sessions once all their pull requests merge; a
  * saved change is reported with where it was made. */
-export function useUpdateArchiveOnMerge(source: ArchiveOnMergeChangeSource) {
+export function useUpdateArchiveOnMerge(_source: ArchiveOnMergeChangeSource) {
 	const queryClient = useQueryClient();
 	const mutation = useMutation({
 		mutationFn: async (enabled: boolean) => {
@@ -354,8 +348,7 @@ export function useUpdateArchiveOnMerge(source: ArchiveOnMergeChangeSource) {
 			return data;
 		},
 		// Not awaited: the notice closes on the save, not on the refetch.
-		onSuccess: (_data, enabled) => {
-			void captureRendererEvent("ao.sessions.archive_on_merge_changed", { enabled, source });
+		onSuccess: () => {
 			void queryClient.invalidateQueries({ queryKey: settingsQueryKey });
 		},
 	});

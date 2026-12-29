@@ -1,11 +1,9 @@
 import { useCallback, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Archive, ArrowRightLeft, Cloud, Code2, Copy, ExternalLink, GitBranch, GitFork, Laptop, Link, LogOut, Pencil, Pin, PinOff, Play } from "@/components/app-icons";
+import { Archive, ArrowRightLeft, Code2, Copy, ExternalLink, GitBranch, GitFork, Laptop, Link, LogOut, Pencil, Pin, PinOff, Play } from "@/components/app-icons";
 import type { OpenTarget } from "../../shared/editor-handoff";
 import { resumeAgentOnOpen, useCanResumeAgent } from "../hooks/useCanResumeAgent";
-import { useCanMoveSessionHere } from "../hooks/useCanMoveSessionHere";
-import { useCloudGate } from "../hooks/useCloudGate";
 import { conversationQueryKey } from "../hooks/useConversation";
 import { editorHandoffErrorMessage, useEditorHandoffState, useOpenSessionTarget } from "../hooks/useEditorHandoff";
 import { useMoveSession, useMoveTargets } from "../hooks/useMoveSession";
@@ -13,7 +11,6 @@ import { usePinSession, useUnpinSession } from "../hooks/usePinSession";
 import { workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
 import { aoBridge } from "../lib/bridge";
 import { moveKey, useMoveStore } from "../lib/move-runner";
-import { canMoveToCloud } from "../lib/cloud-suggestions/hooks";
 import { useLeaveShareSupported } from "../lib/leave-share";
 import { sessionBranchPresentation } from "../lib/session-branch";
 import { useUiStore } from "../stores/ui-store";
@@ -60,7 +57,7 @@ export function useSessionMenuEntries(session: WorkspaceSession | undefined, { o
 	const { mutate: pinSession } = usePinSession();
 	const { mutate: unpinSession } = useUnpinSession();
 	const developerMode = useUiStore((state) => state.developerMode);
-	const canMoveToHost = developerMode && session && sessionIsActive(session) && !session.cloud && !session.movedTo && !session.moveStarted &&
+	const canMoveToHost = (developerMode && session && sessionIsActive(session)) && !session.movedTo && !session.moveStarted &&
 		!isOrchestratorSession(session) && session.workspaceId && session.workspaceId !== STANDALONE_WORKSPACE_ID;
 	const { targets: moveTargets } = useMoveTargets(canMoveToHost ? session : undefined, { cachedOnly: true });
 	const move = useMoveSession(canMoveToHost ? session : undefined);
@@ -69,19 +66,13 @@ export function useSessionMenuEntries(session: WorkspaceSession | undefined, { o
 	// orchestrators and remote sessions resume elsewhere, so they skip the check.
 	const canResume = useCanResumeAgent(!session || session.hostId || isOrchestratorSession(session) ? undefined : session);
 	// Remote and Cloud sessions have no local workspace for Electron to hand off.
-	const hasLocalWorkspace = Boolean(session && !session.hostId && !session.cloud);
+	const hasLocalWorkspace = Boolean(session && !session.hostId);
 	const workspaceEntries = useSessionWorkspaceEntries(hasLocalWorkspace ? session : undefined);
 	const forkSession = useForkSessionFromMenu();
 	// A daemon, or a Cloud control plane that offers forks, says whether this
 	// session can be forked, and why not.
 	const forkable = useSessionForkSupported(session);
 	const forkOptions = useSessionForkOptions(session, forkable);
-	const openMoveSession = useUiStore((state) => state.openMoveSession);
-	// A remote session reads this computer's Cloud setting from cache, never fetching it.
-	const { cloudEnabled } = useCloudGate(Boolean(session && !session.hostId));
-	// Only the person who started a Cloud session may move it, and only once
-	// its organization's Cloud can push a session's branch.
-	const canMoveHere = useCanMoveSessionHere(session);
 	const leaveSupported = useLeaveShareSupported();
 	if (!session) return [];
 
@@ -91,7 +82,7 @@ export function useSessionMenuEntries(session: WorkspaceSession | undefined, { o
 	// Rename and pin go to whoever owns the session: its daemon, or the control
 	// plane for a Cloud session. A session shared from another organization is
 	// the sharer's to name and lists outside this sidebar's pins.
-	const canRenameAndPin = !session.cloud?.shared;
+	const canRenameAndPin = true;
 	const resume = () => {
 		void resumeAgentOnOpen(session.id)
 			.catch((error: unknown) => {
@@ -154,18 +145,6 @@ export function useSessionMenuEntries(session: WorkspaceSession | undefined, { o
 	}
 	const destinations: MenuEntry[] = [];
 	const running = movePhase === "waiting" || movePhase === "moving";
-	if (cloudEnabled && canMoveToCloud(session)) {
-		destinations.push({
-			kind: "item", id: "session-move-to-cloud", icon: <Cloud aria-hidden="true" />,
-			label: developerMode ? t("remote.aoCloud") : t("move.menuItem"), disabled: running, onSelect: () => openMoveSession(session),
-		});
-	}
-	if (canMoveHere) {
-		destinations.push({
-			kind: "item", id: "session-move-here", icon: <Laptop aria-hidden="true" />,
-			label: developerMode ? t("remote.thisComputer") : t("moveHere.menuItem"), onSelect: () => openMoveSession(session),
-		});
-	}
 	if (move && moveTargets.length) {
 		if (destinations.length) destinations.push({ kind: "separator", id: "session-move-hosts-sep" });
 		for (const target of moveTargets) {
@@ -225,7 +204,7 @@ export function useSessionMenuEntries(session: WorkspaceSession | undefined, { o
 		);
 	}
 	// Like removing a project, leaving takes no menu letter.
-	const leaveOrg = session.cloud?.shared ? session.cloud.orgId : undefined;
+	const leaveOrg = undefined;
 	if (leaveOrg && leaveSupported) {
 		entries.push(
 			{ kind: "separator", id: "session-leave-sep" },

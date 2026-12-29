@@ -12,7 +12,6 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 
-	"github.com/aoagents/agent-orchestrator/backend/internal/deliverytelemetry"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/telemetrymeta"
@@ -511,8 +510,8 @@ func (s *ActionService) recordMerge(ctx context.Context, tracked domain.PullRequ
 	// merge without its client; a failed local write leaves the observer to
 	// record the merge later, still attributed correctly.
 	if via, ok := s.mergeWriter.(mergedViaWriter); ok {
-		if err := via.RecordWorkerPRMergedVia(ctx, tracked.URL, deliverytelemetry.MergedViaSurface(telemetrymeta.SurfaceFromContext(ctx))); err != nil {
-			s.logger.Warn("pr merge telemetry: record merged_via", "pr", tracked.URL, "err", err)
+		if err := via.RecordWorkerPRMergedVia(ctx, tracked.URL, mergedViaSurface(telemetrymeta.SurfaceFromContext(ctx))); err != nil {
+			s.logger.Warn("pr merge: record merged_via", "pr", tracked.URL, "err", err)
 		}
 	}
 	if s.mergeWriter == nil {
@@ -1255,4 +1254,16 @@ func mapMutationError(op string, err error) error {
 	default:
 		return errors.Errorf("%s: %w", op, err)
 	}
+}
+
+func mergedViaSurface(surface domain.RequestSurface, ok bool) string {
+	if ok {
+		switch surface {
+		case domain.RequestSurfaceDesktop:
+			return "desktop"
+		case domain.RequestSurfaceMobile:
+			return "mobile"
+		}
+	}
+	return "cli"
 }

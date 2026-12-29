@@ -19,8 +19,6 @@ import {
 	tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { StyleSheet, View } from "react-native";
-import { repositoryDetail } from "../cloud/newProject";
-import type { CloudGitHubRepository } from "../cloud/types";
 import { formModifiers, FormTextField, FormToggle, sectionModifiers } from "../formFields";
 import { InlineBanner } from "../InlineBanner";
 import { SettingsSection } from "../SettingsForm";
@@ -37,7 +35,6 @@ import {
 	chooseHereLabel,
 	cloneTargetNote,
 	destinationTitle,
-	githubSearchHint,
 	LOCAL_SOURCE_OPTIONS,
 	NEW_NAME_PLACEHOLDER,
 	nameNote,
@@ -51,7 +48,6 @@ import {
 	type LocalProjectFormProps,
 } from "./LocalProjectForm.types";
 import { actionLabel } from "./importRules";
-import { PlacementPicker } from "./PlacementPicker";
 import { baseName, clonePathPreview, displayPath, LOCAL_PROJECT_NAME_MAX, newProjectPathPreview, placeTitle, repositoryNameFromUrl } from "./newLocalProject";
 import type { BrowseTarget, NewLocalProject } from "./useNewLocalProject";
 import { FormFocusContext, useTrackedField } from "../formFocus";
@@ -62,7 +58,7 @@ import { ScreenHost } from "../native-host";
 // repository row picks itself, any other folder opens, and Use this folder
 // picks the one shown. A new project is named first, as its name is its folder.
 
-export function LocalProjectForm({ project, placement, focus }: LocalProjectFormProps) {
+export function LocalProjectForm({ project, focus }: LocalProjectFormProps) {
 	const t = useTheme();
 	const { scheme } = useThemeState();
 	const browsing = project.browseTarget;
@@ -82,7 +78,6 @@ export function LocalProjectForm({ project, placement, focus }: LocalProjectForm
 			<FormFocusContext value={focus ?? null}>
 				<ScreenHost style={styles.form} colorScheme={scheme}>
 					<Form modifiers={[...formModifiers(t), appFont("body")]}>
-						{placement ? <PlacementPicker placement={placement} /> : null}
 						<MachineSection project={project} />
 						<SettingsSection>
 							<Picker
@@ -119,7 +114,6 @@ export function LocalProjectForm({ project, placement, focus }: LocalProjectForm
 										testID="new-local-project-url"
 									/>
 								</SettingsSection>
-								{project.github.available ? <GitHubSection project={project} /> : null}
 								{destination}
 								{setup}
 								{nameSection}
@@ -289,48 +283,6 @@ function DestinationSection({ project }: { project: NewLocalProject }) {
 	);
 }
 
-/**
- * The repositories the Orchestrator GitHub App reaches, searched in place: a
- * match fills the URL. Nothing is listed until something is typed.
- */
-function GitHubSection({ project }: { project: NewLocalProject }) {
-	const t = useTheme();
-	const github = project.github;
-	const trackedSearch = useTrackedField("new-local-project-github-search");
-	const text = useNativeState(github.query);
-	const change = useNativeTextInput<string>(github.query, text, github.setQuery);
-	const footer = github.searching
-		? github.matches.length ? undefined : `No repository matches “${github.query.trim()}”.`
-		: githubSearchHint(github.count);
-	return (
-		<SettingsSection title="From GitHub" footer={footer} modifiers={sectionModifiers(t)}>
-			<HStack spacing={space.sm}>
-				<Image systemName={symbols.search.ios} color={t.textTertiary} modifiers={[frame({ width: rowIconWidth }), accessibilityHidden(true)]} />
-				<TextField
-					text={text}
-					placeholder="Search repositories"
-					onTextChange={(next) => change(next)}
-					ref={trackedSearch?.ref}
-					onFocusChange={trackedSearch?.onFocusChange}
-					testID="new-local-project-github-search"
-					modifiers={[textInputAutocapitalization("never"), autocorrectionDisabled(true), submitLabel("search"), tint(t.highlight), accessibilityLabel("Search GitHub repositories"), disabledModifier(trackedSearch?.locked ?? false)]}
-				/>
-				{github.searching ? (
-					<Button systemImage="xmark.circle.fill" label="Clear search" onPress={() => change("", true)} modifiers={[labelStyle("iconOnly"), buttonStyle("borderless"), tint(t.textTertiary)]} />
-				) : null}
-			</HStack>
-			{github.matches.map((repo) => (
-				<Button key={repo.githubRepositoryId} onPress={() => project.takeRepository(repo)} testID={`new-local-project-github-${repo.githubRepositoryId}`}>
-					<RepositoryLabel repo={repo} />
-				</Button>
-			))}
-		</SettingsSection>
-	);
-}
-
-function RepositoryLabel({ repo }: { repo: CloudGitHubRepository }) {
-	return <PathLabel title={repo.fullName} detail={repositoryDetail(repo)} systemImage={repo.isPrivate ? "lock" : symbols.globe.ios} />;
-}
 
 /**
  * The machine's folders, in place: the folder shown with Up and, when there is

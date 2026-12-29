@@ -243,26 +243,6 @@ it("names the sessions that would lose a turn and waits for confirmation", async
 	expect(updInstall).toHaveBeenCalledTimes(1);
 });
 
-it("stays quiet when nothing is at risk", async () => {
-	workspaceData.current = [
-		{
-			sessions: [
-				session({ mode: "tui" }),
-				session({ id: "s2", provider: "codex", chatProviderPreserved: true }),
-				session({ id: "s3", provider: "claude-code", chatProviderPreserved: true }),
-				session({ id: "s4", provider: "cursor", chatProviderPreserved: true }),
-				session({ id: "s5", cloud: { orgId: "org-1" } }),
-				session({ id: "s6", hostId: "remote-host-1" }),
-			],
-		},
-	];
-	useUiStore.setState({ updateInstallPromptOpen: true });
-	renderDialog({ state: "downloaded", version: "1.2.3" });
-	await screen.findByTestId("restart-to-update-dialog");
-	expect(useWorkspaceQueryMock).toHaveBeenCalledWith({ includeCloud: false });
-	expect(screen.queryByTestId("restart-sessions-warning")).toBeNull();
-});
-
 it.each([false, undefined])(
 	"warns about Codex when persistent ownership is %s",
 	async (chatProviderPreserved) => {

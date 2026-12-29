@@ -165,7 +165,7 @@ func (c *SessionMovesController) importMove(w http.ResponseWriter, r *http.Reque
 		envelope.WriteError(w, r, err)
 		return
 	}
-	envelope.WriteJSON(w, http.StatusOK, MoveImportResponse{Session: sessionView(r, c.HostID, out.Session), Warnings: out.Warnings, ConversationIncomplete: out.ConversationIncomplete})
+	envelope.WriteJSON(w, http.StatusOK, MoveImportResponse{Session: sessionView(r, out.Session), Warnings: out.Warnings, ConversationIncomplete: out.ConversationIncomplete})
 }
 
 func (c *SessionMovesController) complete(w http.ResponseWriter, r *http.Request) {
@@ -186,7 +186,7 @@ func (c *SessionMovesController) complete(w http.ResponseWriter, r *http.Request
 		envelope.WriteError(w, r, err)
 		return
 	}
-	envelope.WriteJSON(w, http.StatusOK, MoveCompleteResponse{Session: sessionView(r, c.HostID, sess)})
+	envelope.WriteJSON(w, http.StatusOK, MoveCompleteResponse{Session: sessionView(r, sess)})
 }
 
 func (c *SessionMovesController) abandon(w http.ResponseWriter, r *http.Request) {

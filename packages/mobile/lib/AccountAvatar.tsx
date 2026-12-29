@@ -31,7 +31,7 @@ export function AccountAvatar({ account, size }: { account: { name?: string; ema
 			<Text allowFontScaling={false} style={[styles.initials, { color: t.textSecondary, fontSize: Math.round(size * 0.4) }]}>
 				{accountInitials(account)}
 			</Text>
-			{account.avatarUrl && !broken ? (
+			{account.avatarUrl?.startsWith("data:image/") && !broken ? (
 				<Image source={{ uri: account.avatarUrl }} contentFit="cover" cachePolicy="memory" recyclingKey={account.avatarUrl} style={[StyleSheet.absoluteFill, shape]} onError={() => setBroken(true)} />
 			) : null}
 		</View>

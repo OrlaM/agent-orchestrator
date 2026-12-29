@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { previewDocumentThemeStyle, type ThemePreference, type ThemeStyle } from "../../lib/theme";
 import { THEMES, getThemeDefinition } from "../../lib/theme-palettes";
@@ -7,9 +7,6 @@ import type { AppLocale } from "../../i18n";
 import { useLocaleStore } from "../../stores/locale-store";
 import { useWindowTranslucencyRestartRequired } from "../../lib/window-translucency";
 import { useUiStore, type ChatFollowUpMode, type ChatSendKeyMode } from "../../stores/ui-store";
-import { captureRendererEvent } from "../../lib/telemetry";
-import { useTelemetryPolicyStore } from "../../stores/telemetry-policy-store";
-import { useAnalyticsOptOutStore } from "../../stores/analytics-opt-out-store";
 import { CliLinkSettings } from "./CliLinkSettingsRow";
 import { CliShadowSettingsRow } from "./CliShadowSettingsRow";
 import { openChromeAgentsSettings } from "./BrowserChromeSection";
@@ -17,10 +14,6 @@ import { Button } from "../ui/button";
 import { ArrowRight } from "@/components/app-icons";
 import { useTerminalShellStore } from "../../stores/terminal-shell-store";
 import { checkTerminalShellPath, useTerminalShells } from "../../hooks/useTerminalShells";
-import { ProfileSettingsSection } from "./ProfileSettingsSection";
-import { CloudSkillsPage } from "./CloudSkillsPage";
-import { CloudSkillsPageContext } from "./CloudSkillsSettings";
-import { DefaultCloudSandboxSection } from "./DefaultCloudSandboxRow";
 import { SettingsOptionMenu, type SettingsOption } from "./SettingsOptionMenu";
 import { SettingsInlineInput, SettingsRow } from "./SettingsRow";
 import { SettingsSection } from "./SettingsSection";
@@ -391,8 +384,6 @@ export function GeneralSettingsSection({
 	titleHidden?: boolean;
 }) {
 	const { t } = useTranslation();
-	const [skillsPage, setSkillsPage] = useState<"closed" | "open" | "returning">("closed");
-	const skillsPageContext = useMemo(() => ({ open: () => setSkillsPage("open"), returning: skillsPage === "returning" }), [skillsPage]);
 	const themePreference = useUiStore((state) => state.themePreference);
 	const setThemePreference = useUiStore((state) => state.setThemePreference);
 	const themeStyle = useUiStore((state) => state.themeStyle);
@@ -461,10 +452,8 @@ export function GeneralSettingsSection({
 		{ value: "tr", label: t("settings.language.tr") },
 	] satisfies SettingsOption<AppLocale>[];
 
-	if (skillsPage === "open") return <CloudSkillsPage onBack={() => setSkillsPage("returning")} />;
-
 	return (
-		<CloudSkillsPageContext.Provider value={skillsPageContext}>
+		<>
 			{/* Appearance */}
 			<SettingsSection title={t("settings.appearance")} titleHidden={titleHidden} grouped>
 				<SettingsRow label={t("settings.theme")}>
@@ -518,10 +507,6 @@ export function GeneralSettingsSection({
 						checked={openOrchestratorOnProjectClick}
 						onCheckedChange={(checked) => {
 							setOpenOrchestratorOnProjectClick(checked);
-							void captureRendererEvent("ao.projects.click_target_changed", {
-								opens_orchestrator: checked,
-								source: "settings",
-							});
 						}}
 					/>
 				</SettingsRow>
@@ -582,15 +567,6 @@ export function GeneralSettingsSection({
 				</SettingsRow>
 			</SettingsSection>
 
-			<DefaultCloudSandboxSection />
-
-			<ProfileSettingsSection />
-
-			<SettingsSection title={t("settings.privacy")} grouped>
-				<TelemetryEventsRow />
-				<AnalyticsRow />
-			</SettingsSection>
-
 			{/* Advanced */}
 			<SettingsSection title={t("settings.advanced")} grouped>
 				<SettingsRow label={t("settings.developerMode")}>
@@ -615,74 +591,7 @@ export function GeneralSettingsSection({
 				{IS_DEV && developerMode && <SimulateNewMachineRow />}
 				{IS_DEV && developerMode && <ReplayOnboardingRow />}
 			</SettingsSection>
-		</CloudSkillsPageContext.Provider>
-	);
-}
-
-/**
- * PostHog usage analytics opt-out. Independent of the error-event row above: it
- * switches off the renderer, the daemon and a paired phone together.
- */
-function AnalyticsRow() {
-	const { t } = useTranslation();
-	const optedOut = useAnalyticsOptOutStore((state) => state.optedOut);
-	const loaded = useAnalyticsOptOutStore((state) => state.loaded);
-	const saving = useAnalyticsOptOutStore((state) => state.saving);
-	const loadError = useAnalyticsOptOutStore((state) => state.loadError);
-	const saveError = useAnalyticsOptOutStore((state) => state.saveError);
-	const load = useAnalyticsOptOutStore((state) => state.load);
-	const setOptedOut = useAnalyticsOptOutStore((state) => state.setOptedOut);
-	useEffect(() => {
-		void load();
-	}, [load]);
-	return (
-		<SettingsRow
-			label={t("settings.analytics.label")}
-			description={
-				<span className={cn((loadError || saveError) && "text-error")} role={loadError || saveError ? "alert" : undefined}>
-					{t(loadError ? "settings.analytics.loadFailed" : saveError ? "settings.analytics.saveFailed" : "settings.analytics.description")}
-				</span>
-			}
-		>
-			<Switch
-				aria-label={t("settings.analytics.label")}
-				checked={!optedOut}
-				disabled={saving || !loaded}
-				onCheckedChange={(share) => {
-					void setOptedOut(!share);
-				}}
-			/>
-		</SettingsRow>
-	);
-}
-
-function TelemetryEventsRow() {
-	const { t } = useTranslation();
-	const view = useTelemetryPolicyStore((state) => state.view);
-	const saving = useTelemetryPolicyStore((state) => state.saving);
-	const saveError = useTelemetryPolicyStore((state) => state.saveError);
-	const setEnabled = useTelemetryPolicyStore((state) => state.setEnabled);
-	const checked = view?.eventsEnabled ?? false;
-	const blockedEnable = !checked && (view?.environmentVeto || !view?.durabilitySupported);
-	const status = saveError ? "failed"
-		: !view ? null
-		: !view.durabilitySupported ? "unsupported"
-		: view.state === "cleanup_failed" ? "failed"
-		: view.state === "cleanup_pending" ? "pending"
-		: view.reason === "environment_veto" ? "veto"
-		: view.reason === "release_blocked" ? "releaseBlocked"
-		: null;
-	return (
-		<SettingsRow
-			label={t("settings.telemetryEvents.label")}
-			description={
-				<span className={cn(status === "failed" && "text-error")} role={status === "failed" ? "alert" : undefined}>
-					{t(status ? `settings.telemetryEvents.${status}` : "settings.telemetryEvents.description")}
-				</span>
-			}
-		>
-			<Switch aria-label={t("settings.telemetryEvents.label")} checked={checked} disabled={saving || !view || blockedEnable} onCheckedChange={(enabled) => { void setEnabled(enabled); }} />
-		</SettingsRow>
+		</>
 	);
 }
 

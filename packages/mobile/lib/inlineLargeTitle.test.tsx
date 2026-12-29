@@ -82,10 +82,10 @@ describe("a board title with an action on its line, iOS", () => {
 
 	it("draws the title as the list's first row with the action at its end", () => {
 		const onPress = vi.fn();
-		const hook = renderHook({ action: <TitleActionButton icon="add" accessibilityLabel="New cloud project" onPress={onPress} /> });
+		const hook = renderHook({ action: <TitleActionButton icon="add" accessibilityLabel="New project" onPress={onPress} /> });
 		const row = mount(hook.current.header!);
 		expect(texts(row)).toEqual(["Projects"]);
-		const button = row.root.find((node) => node.props.accessibilityLabel === "New cloud project" && node.props.accessibilityRole === "button");
+		const button = row.root.find((node) => node.props.accessibilityLabel === "New project" && node.props.accessibilityRole === "button");
 		act(() => button.props.onPress());
 		expect(onPress).toHaveBeenCalled();
 		expect(hook.current.edge).toBeNull();
@@ -110,7 +110,7 @@ describe("a board title with an action on its line, iOS", () => {
 describe("a board title with an action on its line, Android", () => {
 	it("is the top app bar's large title as before, and leaves the action to the floating button", () => {
 		fixtures.platform = "android";
-		const hook = renderHook({ action: <TitleActionButton icon="add" accessibilityLabel="New cloud project" onPress={vi.fn()} /> });
+		const hook = renderHook({ action: <TitleActionButton icon="add" accessibilityLabel="New project" onPress={vi.fn()} /> });
 		expect(hook.current).toBe(fixtures.android);
 		expect(fixtures.setOptions).not.toHaveBeenCalled();
 	});
@@ -138,9 +138,9 @@ describe("the Projects board", () => {
 	// its board has no floating button any more: there the "+" is the bar's.
 	it("adds a project from its title line on iOS, and from the bar on Android", () => {
 		expect(page).toContain("useInlineLargeTitle(");
-		expect(page).toContain('const newProjectLabel = canCreateLocalProject ? "New project" : "New cloud project";');
+		expect(page).toContain('const newProjectLabel = "New project";');
 		expect(page).toContain("accessibilityLabel={newProjectLabel}");
-		expect(page).toContain('onAdd={Platform.OS === "android" && (canCreateCloudProject || canCreateLocalProject) ? newProject : undefined} addLabel={newProjectLabel}');
+		expect(page).toContain('onAdd={Platform.OS === "android" && (canCreateLocalProject) ? newProject : undefined} addLabel={newProjectLabel}');
 		expect(page).not.toContain("AddFab");
 	});
 

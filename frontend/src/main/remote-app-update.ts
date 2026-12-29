@@ -1,4 +1,4 @@
-import { AoError } from "../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../packages/shared/ao-error";
 import type { UpdateInstallResult, UpdateStatus } from "./update-settings";
 
 export const REMOTE_APP_UPDATE_ACTION = "__app-update";

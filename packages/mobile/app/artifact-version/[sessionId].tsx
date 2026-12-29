@@ -1,12 +1,13 @@
+import { offlineArtifactHtml } from "../../lib/artifactPageInliner";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Image as ExpoImage } from "expo-image";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 import { artifactFormatLabel, artifactLanguage, artifactViewKind, shownText } from "../../lib/artifacts";
 import { localArtifactPage, localPageFile, useShownPage, type HeldPage } from "../../lib/artifactPageFolder";
-import { formatVersionTime, noteArtifactRestore, versionCompareChoices, versionPageHtml, type ArtifactVersion, type ArtifactVersionSummary } from "../../lib/artifactVersions";
+import { formatVersionTime, versionPageHtml, type ArtifactVersion, type ArtifactVersionSummary } from "../../lib/artifactVersions";
 import { backOr } from "../../lib/backNavigation";
 import { ChatMarkdown } from "../../lib/chat/ChatMarkdown";
 import { HighlightedCodeText } from "../../lib/chat/HighlightedCodeText";
@@ -25,7 +26,6 @@ import { space, type } from "../../lib/tokens";
 import { Button, EmptyState } from "../../lib/ui";
 import { ARTIFACT_MEDIA_PLAYBACK } from "../../lib/artifactMediaPlayback";
 import { ArtifactMedia } from "../../lib/ArtifactMedia";
-import { SegmentedControl } from "../../lib/segmented-control";
 
 // Past this, a version shows as plain text: a full grammar pass would stall the JS thread.
 const MAX_HIGHLIGHTED_CHARS = 100 * 1024;
@@ -43,29 +43,20 @@ export default function ArtifactVersionScreen() {
 
 function ArtifactVersionContent() {
 	const glassInset = useGlassBarInset();
-	const { sessionId: rawId, path: rawPath, version: rawVersion, hostId: routeHostId, from, published: rawPublished, current: rawCurrent } = useLocalSearchParams<{ sessionId: string; path?: string; version?: string; hostId?: string; from?: string; published?: string; current?: string }>();
+	const { sessionId: rawId, path: rawPath, version: rawVersion, hostId: routeHostId } = useLocalSearchParams<{ sessionId: string; path?: string; version?: string; hostId?: string }>();
 	const sessionId = String(rawId ?? "");
 	const path = String(rawPath ?? "");
 	const version = Number(rawVersion);
-	const publishedNumber = Number(rawPublished);
-	// The version the file's share link serves, when opened from the Share page.
-	const published = Number.isInteger(publishedNumber) && publishedNumber > 0 ? publishedNumber : undefined;
-	const currentNumber = Number(rawCurrent);
-	// From Share, the kept version checked to be the file on screen; none when the newest one lags it.
-	const shareCurrent = Number.isInteger(currentNumber) && currentNumber > 0 ? currentNumber : undefined;
 	const navigation = useNavigation();
 	const router = useRouter();
 	const insets = useSafeAreaInsets();
-	const { width } = useWindowDimensions();
 	const { currentHostId, refresh } = useApp();
 	const hostMatches = hostRouteMatches(routeHostId, currentHostId);
 	// The paired machine's daemon, or Orchestrator Cloud for a cloud session.
-	const { backend, unavailable } = useArtifactsBackend(hostMatches ? sessionId : "");
+	const { backend } = useArtifactsBackend();
 	const t = useTheme();
 	const styles = useThemedStyles(makeStyles);
-	// The version on screen: the one opened, or the published one or the current file flipped to.
-	const [shown, setShown] = useState(version);
-	useEffect(() => setShown(version), [version]);
+	const shown = version;
 	const [loaded, setLoaded] = useState<ArtifactVersion>();
 	const [loadError, setLoadError] = useState<string>();
 	const [attempt, setAttempt] = useState(0);
@@ -104,8 +95,7 @@ function ArtifactVersionContent() {
 		return () => controller.abort();
 	}, [attempt, backend, hostMatches, mediaKind, path, sessionId, shown, valid]);
 
-	// Share's current stands until this screen's own read finds a newer version, which it no longer is.
-	const current = from === "share" ? (history && history.versions[0]?.version !== shareCurrent ? undefined : shareCurrent) : history?.versions[0]?.version;
+	const current = history?.versions[0]?.version;
 	const restore = useCallback(async () => {
 		if (!backend) return;
 		setRestoring(true);
@@ -113,7 +103,6 @@ function ArtifactVersionContent() {
 		try {
 			await backend.restore(sessionId, path, shown);
 			haptics.success();
-			noteArtifactRestore();
 			// The file's new modified time reloads the viewer behind this screen.
 			void refresh().catch(() => {});
 			backOr(router);
@@ -127,30 +116,15 @@ function ArtifactVersionContent() {
 
 	if (!hostMatches) return <View style={styles.center}><EmptyState icon={{ ios: "doc.text", android: "description" }} title="This artifact belongs to another machine" message="Open it from that machine's session." /></View>;
 	if (!valid) return <View style={styles.center}><EmptyState icon="history" title="This version can't be opened" message="Open it again from the artifact's history." /></View>;
-	if (unavailable) return <View style={styles.center}><EmptyState icon="cloud" title="This version is unavailable" message={unavailable} /></View>;
+
 	const summary = mediaKind ? history?.versions.find((item) => item.version === shown) : loaded?.version === shown ? loaded : undefined;
-	// From Share: flip between the published version, this one, and the current file to see what changed.
-	const choices = from === "share" ? versionCompareChoices(version, current, published) : [];
-	const compare = choices.length ? (
-		<View style={styles.compare}>
-			<SegmentedControl
-				options={choices.map((choice) => ({ value: String(choice.version), label: choice.label }))}
-				value={String(shown)}
-				onChange={(next) => { haptics.select(); setRestoreError(undefined); setShown(Number(next)); }}
-				label="Version to view"
-				testID="artifact-version-compare"
-				width={width - space.lg * 2}
-			/>
-		</View>
-	) : null;
 	// An older machine serves the live file under a media version's label: nothing to show.
 	if (mediaKind && history && (!history.media || !backend?.savedVersionSource)) return <View style={styles.center}><EmptyState icon="history" title="This version can't be shown here" message="Update Orchestrator on that machine to see earlier versions of media files." /></View>;
 	// A media version is read from the list, which may no longer keep it.
 	const failure = loadError ?? (mediaKind && history && !summary ? "This version is no longer kept on this machine." : undefined);
 	if (!summary && failure) {
 		const failed = <EmptyState icon="alert-triangle" title="Couldn't load this version" message={failure} action={<Button title="Try again" icon="refresh-cw" onPress={() => setAttempt((n) => n + 1)} />} />;
-		// The switcher stays, so another version is one tap away.
-		return compare ? <View style={[styles.screen, { paddingTop: glassInset }]}>{compare}<View style={styles.center}>{failed}</View></View> : <View style={styles.center}>{failed}</View>;
+		return <View style={styles.center}>{failed}</View>;
 	}
 	if (!summary || !backend) return <View style={styles.center}><ActivityIndicator color={t.accent} /></View>;
 
@@ -166,7 +140,6 @@ function ArtifactVersionContent() {
 			<View style={styles.banner}>
 				<Text style={styles.bannerText}>{banner}</Text>
 			</View>
-			{compare}
 			{text?.truncated || visibleText?.truncated ? (
 				<View style={styles.truncated}><Text style={styles.truncatedText}>Showing the start of this version. Restoring it writes the whole file.</Text></View>
 			) : null}
@@ -257,7 +230,7 @@ function VersionPage({ backend, sessionId, path, version }: { backend: Artifacts
 			// origin): it cannot reach the daemon. iOS grants it that folder alone;
 			// on Android an <img> or frame could show another of the app's files,
 			// but its scripts cannot read any file, and it navigates to no other file.
-			source={built.file ? { uri: built.file } : { html: themed }}
+			source={built.file ? { uri: built.file } : { html: offlineArtifactHtml(themed) }}
 			{...(folder ? { allowFileAccess: true, allowingReadAccessToURL: folder, originWhitelist: ["http://*", "https://*", "file://*"] } : undefined)}
 			style={styles.web}
 			setSupportMultipleWindows={false}
@@ -271,7 +244,6 @@ function VersionPage({ backend, sessionId, path, version }: { backend: Artifacts
 const makeStyles = (t: Theme) => StyleSheet.create({
 	screen: { flex: 1, backgroundColor: t.bgBase },
 	center: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: space.xxxl, backgroundColor: t.bgBase },
-	compare: { paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: t.bgSurface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.borderSubtle },
 	banner: { paddingHorizontal: space.lg, paddingVertical: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.borderSubtle, backgroundColor: t.bgSurface },
 	bannerText: { fontFamily: "Geist_500Medium", color: t.textSecondary, fontSize: type.footnote.fontSize, lineHeight: type.footnote.lineHeight, fontWeight: "500" },
 	truncated: { paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: t.tintAmber },

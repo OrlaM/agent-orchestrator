@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { isExpectedSentryError } from "../../../../packages/shared/telemetry/ao-error";
-import { markApiError, reserveException } from "../lib/reported-errors";
+import { markApiError } from "../lib/reported-errors";
 import {
 	WorkspaceRequestError,
 	isMissingWorkspaceError,
@@ -59,17 +58,6 @@ describe("retryWorkspaceRead", () => {
 });
 
 describe("expected workspace answers", () => {
-	it("are not reported as crashes: a worktree not made yet or removed, a moved folder, a refreshed snapshot", () => {
-		expect(isExpectedSentryError(new WorkspaceRequestError("not found", "SESSION_WORKSPACE_NOT_FOUND", 404))).toBe(true);
-		expect(isExpectedSentryError(new WorkspaceRequestError("missing", "PROJECT_FOLDER_MISSING", 404))).toBe(true);
-		expect(isExpectedSentryError(new WorkspaceRequestError("stale", "WORKSPACE_SNAPSHOT_STALE", 409))).toBe(true);
-	});
-
-	it("still reports the same code with another status, other codes, and uncoded failures", () => {
-		expect(isExpectedSentryError(new WorkspaceRequestError("busy", "SESSION_WORKSPACE_NOT_FOUND", 500))).toBe(false);
-		expect(isExpectedSentryError(new WorkspaceRequestError("denied", "SESSION_WORKSPACE_UNREADABLE", 409))).toBe(false);
-		expect(isExpectedSentryError(new WorkspaceRequestError("offline"))).toBe(false);
-	});
 
 	it("names a session with no worktree on disk by exact code and status", () => {
 		expect(isWorkspaceNotFoundError(new WorkspaceRequestError("not found", "SESSION_WORKSPACE_NOT_FOUND", 404))).toBe(true);
@@ -206,10 +194,5 @@ describe("recordWorkspaceResult", () => {
 		markApiError(apiError);
 		const typed = recordWorkspaceResult("session-owned", undefined, apiError, new Response(null, { status: 503 }), "fallback");
 		expect(typed.expected).toBe(false);
-		expect(reserveException(typed)).toBe(false);
-	});
-
-	it("still reports a failure with no API error behind it", () => {
-		expect(reserveException(recordWorkspaceResult("session-unowned", undefined, undefined, undefined, "fallback"))).toBe(true);
 	});
 });

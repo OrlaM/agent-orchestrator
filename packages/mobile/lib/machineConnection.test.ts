@@ -47,10 +47,6 @@ describe("a machine's reach", () => {
 		expect(nextReach(offline, "unanswered")).toBe(offline);
 		expect(nextReach(offline, "suspend")).toBe(offline);
 	});
-
-	it("reads a host without a reach (Orchestrator Cloud) by its own connection", () => {
-		expect(reachStatus({ connection: "open" })).toBe("open");
-	});
 });
 
 describe("connection waiters", () => {

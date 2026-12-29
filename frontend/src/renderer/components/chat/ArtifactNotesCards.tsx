@@ -1,7 +1,7 @@
+import { DAEMON_SEND_MAX_BYTES } from "../artifact-comments/ArtifactChatDock";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { formatArtifactBatchesWithMessage } from "../../../shared/artifact-comment-batch";
-import { CLOUD_CHAT_MESSAGE_BYTES } from "../../../shared/chat-excerpt";
 import { useCommentPlaceLabel } from "../artifact-comments/comment-place-label";
 import {
 	artifactCommentsHost,
@@ -36,7 +36,7 @@ export function useSessionArtifactNotes(sessionId: string, hostId?: string): Ses
 export type CarriedArtifactComments = { ids: readonly string[]; text: string };
 
 /** Notes that do not fit with `typed` in one message wait for the next; `held` notes wait for their retry. */
-export function takeSessionArtifactComments(sessionId: string, hostId: string | undefined, typed: string, maxBytes = CLOUD_CHAT_MESSAGE_BYTES, held: ReadonlySet<string> = new Set(), onlyKey?: string, onlyIds?: ReadonlySet<string>): CarriedArtifactComments | null {
+export function takeSessionArtifactComments(sessionId: string, hostId: string | undefined, typed: string, maxBytes = DAEMON_SEND_MAX_BYTES, held: ReadonlySet<string> = new Set(), onlyKey?: string, onlyIds?: ReadonlySet<string>): CarriedArtifactComments | null {
 	// A slash command must stay first in its message.
 	if (typed.trimStart().startsWith("/")) return null;
 	const state = useArtifactCommentsStore.getState();
@@ -92,7 +92,7 @@ function fitsOneMessage(artifact: PendingArtifact, note: PendingArtifactComment,
 const MIN_PART_BYTES = 200;
 
 /** The messages that carry a note too long for one; null when it fits one, or its file and place leave no room. */
-export function longArtifactNoteMessages(artifact: PendingArtifact, note: PendingArtifactComment, maxBytes = CLOUD_CHAT_MESSAGE_BYTES): string[] | null {
+export function longArtifactNoteMessages(artifact: PendingArtifact, note: PendingArtifactComment, maxBytes = DAEMON_SEND_MAX_BYTES): string[] | null {
 	if (fitsOneMessage(artifact, note, maxBytes)) return null;
 	const room = maxBytes - byteLength(noteMessage(artifact, note, [""], Number.POSITIVE_INFINITY)!.message);
 	if (room < MIN_PART_BYTES) return null;

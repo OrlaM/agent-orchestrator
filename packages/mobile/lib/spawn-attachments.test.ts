@@ -15,16 +15,6 @@ describe("appendSpawnAttachments", () => {
 		expect(result.error).toBe("archive.zip must be under 50 MB.");
 	});
 
-	it("holds files to a smaller limit where Cloud takes less, naming it", () => {
-		const result = appendSpawnAttachments([], [
-			{ name: "small.pdf", mimeType: "application/pdf", data: "YQ==", bytes: 25 * 1024 * 1024 },
-			{ name: "big.pdf", mimeType: "application/pdf", data: "Yg==", bytes: 25 * 1024 * 1024 + 1 },
-		], 25 * 1024 * 1024);
-
-		expect(result.attachments.map((item) => item.name)).toEqual(["small.pdf"]);
-		expect(result.error).toBe("big.pdf must be under 25 MB.");
-	});
-
 	it("rejects SVG files before they reach the daemon", () => {
 		const result = appendSpawnAttachments([], [
 			{ name: "diagram.svg", mimeType: "image/svg+xml", data: "PHN2Zy8+", bytes: 6 },

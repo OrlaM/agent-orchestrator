@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type OrchestratorMode, useOrchestratorMode, useOrchestratorModeSupported, useUpdateOrchestratorMode } from "../../hooks/useOrchestratorMode";
-import { useSwitchMyCloudProjects } from "../../hooks/useCloudOrchestratorMode";
 import { cn } from "../../lib/utils";
 import { useLeaveSettingsForOrchestrator } from "../projectbots/ProjectBotsSidebar";
 import { OrchestratorV2Intro } from "../projectbots/OrchestratorV2Intro";
@@ -19,22 +18,10 @@ export function OrchestratorModeRow() {
 	const supported = useOrchestratorModeSupported();
 	const mode = useOrchestratorMode();
 	const { save: saveMode, saving, error } = useUpdateOrchestratorMode();
-	// The Cloud projects this person made follow the switch, for everyone in them.
-	const switchMine = useSwitchMyCloudProjects();
-	const save = async (next: OrchestratorMode) => {
-		const saved = await saveMode(next);
-		if (saved) switchMine(next);
-		return saved;
-	};
+	const save = saveMode;
 	const update = (next: OrchestratorMode) => void save(next);
-	// Turning V2 on changes only this app until the pop-up is answered: the Cloud
-	// projects this person made, which everyone in them sees, move only once V2
-	// is kept (Got it, or closing the pop-up). Not now never touches them.
 	const turnedOn = useRef<Promise<boolean>>(Promise.resolve(false));
-	const keepV2 = () => turnedOn.current.then((saved) => {
-		if (saved) switchMine("v2");
-		return saved;
-	});
+	const keepV2 = () => turnedOn.current;
 	const toggle = useRef<HTMLButtonElement>(null);
 	// Not now saves V1 while the pop-up closes, and the switch is disabled while it saves, so
 	// focus cannot come back to it then. It comes back once the save is done.

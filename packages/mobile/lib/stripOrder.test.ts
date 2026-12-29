@@ -1,14 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { mergeStripOrder, observeStripKeys, orderStripKeys, reconcileDrop, type StripOrderItem } from "./stripOrder";
 
-const item = (key: string, hostName: string, cloud = false): StripOrderItem => ({ key, hostName, cloud, name: key });
+const item = (key: string, hostName: string, cloud = false): StripOrderItem => ({ key, hostName, name: key });
 
 describe("orderStripKeys", () => {
 	const items = [item("web", "Cloud", true), item("zeta", "Mac"), item("alpha", "Mac"), item("api", "Air")];
-
-	it("defaults to machines before Cloud, by machine then project name", () => {
-		expect(orderStripKeys(null, items)).toEqual(["api", "alpha", "zeta", "web"]);
-	});
 
 	it("keeps the saved order, drops projects gone, and puts new ones at the end", () => {
 		expect(orderStripKeys(["web", "gone", "zeta"], items)).toEqual(["web", "zeta", "api", "alpha"]);

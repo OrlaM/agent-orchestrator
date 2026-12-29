@@ -1,4 +1,4 @@
-import { AoError } from "../../../packages/shared/telemetry/ao-error";
+import { AoError } from "../../../packages/shared/ao-error";
 import { execFile } from "node:child_process";
 import { issueArtifactType, type GitHubIssueArtifact, type GitHubIssueArtifactResult, type GitHubIssueChoice } from "../shared/github-issue-artifact";
 

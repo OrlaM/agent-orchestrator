@@ -6,8 +6,7 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	automationobserver "github.com/aoagents/agent-orchestrator/backend/internal/observe/automations"
-	"github.com/aoagents/agent-orchestrator/backend/internal/observe/sentryobs"
-	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
+	"github.com/aoagents/agent-orchestrator/backend/internal/observe/faults"
 	automationsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/automation"
 	sessionsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/session"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite"
@@ -20,8 +19,8 @@ import (
 // is up, so running it inline deadlocks port binding until the kill times out.
 // Reconciliation is best effort so one malformed legacy row cannot prevent
 // daemon readiness.
-func startAutomations(ctx context.Context, store *sqlite.Store, sessions *sessionsvc.Service, manager sessionLifecycle, telemetry ports.EventSink, logger *slog.Logger) (*automationsvc.Service, <-chan struct{}) {
-	service := automationsvc.New(automationsvc.Deps{Store: store, Spawner: automationSessions{sessions, manager}, Telemetry: telemetry, Logger: logger})
+func startAutomations(ctx context.Context, store *sqlite.Store, sessions *sessionsvc.Service, manager sessionLifecycle, logger *slog.Logger) (*automationsvc.Service, <-chan struct{}) {
+	service := automationsvc.New(automationsvc.Deps{Store: store, Spawner: automationSessions{sessions, manager}, Logger: logger})
 	observer := automationobserver.New(service, automationobserver.Config{Logger: logger, Trigger: service.Kicks()})
 	return service, runAutomations(ctx, service.Reconcile, observer.Start, logger)
 }
@@ -34,7 +33,7 @@ func runAutomations(ctx context.Context, reconcile func(context.Context) error, 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		defer sentryobs.RecoverBackground()
+		defer faults.RecoverBackground()
 		if err := reconcile(ctx); err != nil {
 			logger.Warn("automation startup reconciliation completed with errors", "err", err)
 		}

@@ -15,29 +15,9 @@ import (
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
-	"github.com/aoagents/agent-orchestrator/backend/internal/observe/failuretelemetry"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/shellterm"
 )
-
-type failureSink struct {
-	mu     sync.Mutex
-	events int
-}
-
-func (f *failureSink) Emit(context.Context, ports.TelemetryEvent) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.events++
-}
-
-func (f *failureSink) Close(context.Context) error { return nil }
-
-func (f *failureSink) count() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.events
-}
 
 // memStore guards its fields with mu: listing accounts can save a color, so a
 // List may write while another reads.
@@ -551,8 +531,6 @@ func TestRemovingAnAccountKeepsNewLaunchesOffIt(t *testing.T) {
 // there is none.
 func TestNewTaskOnAKnownBadDefaultStartsOnAnotherAccount(t *testing.T) {
 	ctx := context.Background()
-	failures := &failureSink{}
-	t.Cleanup(failuretelemetry.Install(failures, nil))
 	root := t.TempDir()
 	claude := &fakeClaude{signedInAs: map[string]string{"": "a@example.com"}}
 	store := &memStore{defaults: map[domain.AgentAccountProvider]string{}, bindings: map[domain.SessionID]string{}}
@@ -582,22 +560,15 @@ func TestNewTaskOnAKnownBadDefaultStartsOnAnotherAccount(t *testing.T) {
 			if _, err := svc.List(ctx, true); err != nil {
 				t.Fatal(err)
 			}
-			before := failures.count()
 			if !svc.RunsOnComputerLogin(ctx, domain.HarnessClaudeCode, "") {
 				t.Fatal("a new task on a bad default does not run on the computer's login it starts on")
 			}
 			if _, err := svc.DefaultLaunchEnv(ctx, domain.HarnessClaudeCode); err != nil {
 				t.Fatal(err)
 			}
-			if failures.count() != before {
-				t.Fatal("a lookup that starts no session reported the unusable default")
-			}
 			id := domain.SessionID("bad-" + tc.name)
 			if err := svc.BindSession(ctx, id, domain.HarnessClaudeCode, ""); err != nil || store.bindings[id] != "device-claude" {
 				t.Fatalf("bind on a bad default: %q %v", store.bindings[id], err)
-			}
-			if failures.count() != before+1 {
-				t.Fatal("a session start on an unusable default was not reported")
 			}
 		})
 	}
@@ -2312,6 +2283,18 @@ func (p *displayAccountProvider) ReadAccount(ctx context.Context, _ string) port
 	return ports.AgentAccountProbe{
 		Identity: domain.AgentAccountIdentityCheck{SignedIn: true, LoggedIn: true, Email: fmt.Sprintf("display%d@example.com", call)},
 		Limits:   &domain.AgentAccountLimits{Windows: []domain.AgentAccountLimitWindow{{ID: "5h", UsedPercent: float64(call)}}},
+	}
+}
+
+func TestDeviceAccountNeedsExplicitRefreshInLocalMode(t *testing.T) {
+	p := &displayAccountProvider{fakeClaude: &fakeClaude{}}
+	svc := New(&memStore{}, []ports.AgentAccountProviderCLI{p}, t.TempDir(), nil, nil)
+	svc.SetLocalDisplayOnly(true)
+	if _, err := svc.ListDisplay(t.Context(), false); err != nil || p.calls.Load() != 0 {
+		t.Fatalf("passive display probed device: %v", err)
+	}
+	if _, err := svc.ListDisplay(t.Context(), true); err != nil || p.calls.Load() != 1 {
+		t.Fatalf("explicit refresh did not probe device: %v", err)
 	}
 }
 

@@ -22,7 +22,7 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/observe"
-	"github.com/aoagents/agent-orchestrator/backend/internal/observe/sentryobs"
+	"github.com/aoagents/agent-orchestrator/backend/internal/observe/faults"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
 )
@@ -209,7 +209,6 @@ type Config struct {
 	AfterPoll func()
 	// Telemetry receives aggregated poll and provider request durations and
 	// rate-limit cooldowns. Nil reports nothing.
-	Telemetry ports.EventSink
 }
 
 // BranchStateReconciler reads every live session's branch facts from git.
@@ -334,8 +333,6 @@ type Observer struct {
 	lifecycleTimeout time.Duration
 	// telemetry receives the aggregated poll stats and rate-limit events (see
 	// telemetry.go). Nil reports nothing.
-	telemetry ports.EventSink
-	stats     scmStats
 	afterPoll func()
 }
 
@@ -355,7 +352,6 @@ func New(provider Provider, store Store, lifecycle Lifecycle, cfg Config) *Obser
 		Cache:                    newCache(cfg.CacheMax),
 		rateLimitUntil:           map[string]time.Time{},
 		branchStates:             cfg.BranchStates,
-		telemetry:                cfg.Telemetry,
 		afterPoll:                cfg.AfterPoll,
 		lifecycleTimeout:         DefaultLifecycleTimeout,
 		forcedReviews:            map[string]bool{},
@@ -564,7 +560,7 @@ func (o *Observer) refreshSessionLoop(sessionID domain.SessionID, wake chan stru
 			o.forceMu.Unlock()
 		}
 	}()
-	defer sentryobs.RecoverBackground()
+	defer faults.RecoverBackground()
 	for {
 		parent := o.refreshParentContext()
 		if parent.Err() == nil {
@@ -968,7 +964,6 @@ func (o *Observer) applyObservation(parentCtx, writeCtx, lifecycleCtx context.Co
 	}
 	if err := o.store.WriteSCMObservation(writeCtx, pr, checks, reviews, threads, comments, reviewMode); err != nil {
 		o.logger.Error("scm observer: DB write failed", "session", subj.session.ID, "pr", pr.URL, "err", err)
-		sentryobs.CaptureBackground(writeCtx, err, "scm", "scm_persist", map[string]string{"reason": "db_write"})
 		return dispatchFailed
 	}
 	if o.lifecycle != nil {
@@ -985,7 +980,6 @@ func (o *Observer) applyObservation(parentCtx, writeCtx, lifecycleCtx context.Co
 				o.markPendingLifecycle(firstNonEmpty(finalPR.URL, local.URL, prepared.PR.URL))
 			}
 			o.logger.Error("scm observer: lifecycle notification failed", "session", subj.session.ID, "pr", firstNonEmpty(prepared.PR.URL, prepared.PR.HTMLURL, local.URL), "err", err)
-			sentryobs.CaptureBackground(writeCtx, err, "scm", "scm_persist", map[string]string{"reason": "notify"})
 			return dispatchFailed
 		}
 		if err := o.store.WriteSCMObservation(ackCtx, finalPR, finalChecks, nil, nil, nil, ports.ReviewWritePreserve); err != nil {
@@ -993,7 +987,6 @@ func (o *Observer) applyObservation(parentCtx, writeCtx, lifecycleCtx context.Co
 				o.markPendingLifecycle(firstNonEmpty(finalPR.URL, local.URL, prepared.PR.URL))
 			}
 			o.logger.Error("scm observer: DB lifecycle acknowledgement failed", "session", subj.session.ID, "pr", finalPR.URL, "err", err)
-			sentryobs.CaptureBackground(ackCtx, err, "scm", "scm_persist", map[string]string{"reason": "db_write"})
 			return dispatchFailed
 		}
 	}
@@ -1041,7 +1034,6 @@ func (o *Observer) Poll(ctx context.Context) (pollErr error) {
 	defer func() {
 		completedAt := time.Now()
 		duration := completedAt.Sub(pollStarted)
-		o.recordPoll(pollStarted, completedAt)
 		attrs := []any{
 			"stage", "poll",
 			"started_at", pollStarted.UTC(),
@@ -1685,7 +1677,6 @@ func trackedPRsForSession(sess domain.SessionRecord, prs []domain.PullRequest) [
 func (o *Observer) logProviderRequest(stage, repository string, startedAt time.Time, err error) {
 	completedAt := time.Now()
 	duration := completedAt.Sub(startedAt)
-	o.recordProviderRequest(stage, duration, err != nil && !errors.Is(err, context.Canceled))
 	attrs := []any{
 		"stage", stage,
 		"repository", repository,
@@ -1951,7 +1942,6 @@ func (o *Observer) discoverNewPRs(ctx context.Context, sessionRepos []sessionRep
 			// durable, and the session could terminate while that PR is still open.
 			if err := o.store.WriteSCMObservation(ctx, known, nil, nil, nil, nil, ports.ReviewWritePreserve); err != nil {
 				o.logger.Error("scm observer: persist discovered PR failed", "session", sr.session.ID, "pr", known.URL, "err", err)
-				sentryobs.CaptureBackground(ctx, err, "scm", "scm_persist", map[string]string{"reason": "persist"})
 				if markRepoFailed != nil {
 					markRepoFailed(repo)
 				}
@@ -3046,7 +3036,16 @@ func (o *Observer) setRateLimitCooldown(now time.Time, providerKey string, d tim
 		return
 	}
 	o.rateLimitUntil[providerKey] = until
-	if !ok || !existing.After(now) {
-		o.reportRateLimited(providerKey, d)
+}
+
+func batchFetchError(err error, batch []ports.SCMObservation) error {
+	if err != nil {
+		return err
 	}
+	for _, obs := range batch {
+		if obs.Error != nil && !errors.Is(obs.Error, ports.ErrSCMNotFound) {
+			return obs.Error
+		}
+	}
+	return nil
 }

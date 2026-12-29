@@ -2,7 +2,6 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseArtifactCommentMessage } from "../../../shared/artifact-comment-batch";
-import { CloudCpError } from "../../lib/cloud-cp/errors";
 import { artifactCommentsKey, useArtifactCommentsStore } from "../../stores/artifact-comments-store";
 import { useUiStore } from "../../stores/ui-store";
 import { TooltipProvider } from "../ui/tooltip";
@@ -35,19 +34,6 @@ describe("ArtifactChatDock", () => {
 		await userEvent.click(screen.getByRole("button", { name: "Send message" }));
 		expect(await screen.findByRole("alert")).toHaveTextContent("They may have reached the agent already: check the session's chat before sending them again.");
 		expect(screen.getByTestId("artifact-notes-card")).toHaveTextContent("plan.md");
-	});
-
-	it("warns that a Cloud send with no answer or a server error may have arrived, not one Cloud refused", async () => {
-		const send = vi.fn<(message: string) => Promise<void>>()
-			.mockRejectedValueOnce(new CloudCpError("Network down", { status: 0 }))
-			.mockRejectedValueOnce(new CloudCpError("Bad gateway", { status: 502 }))
-			.mockRejectedValueOnce(new CloudCpError("Session is archived", { status: 409 }));
-		render(<Dock send={send} />);
-		for (const said of ["They may have reached the agent already", "They may have reached the agent already", "Session is archived"]) {
-			await userEvent.click(screen.getByRole("button", { name: "Send message" }));
-			await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(said));
-		}
-		expect(send).toHaveBeenCalledTimes(3);
 	});
 
 	it("sends a note too long for one message as several", async () => {

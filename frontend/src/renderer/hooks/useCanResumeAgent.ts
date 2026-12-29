@@ -68,9 +68,8 @@ export function canResumeAgent(
 	transition?: SessionInterfaceTransition,
 ): boolean {
 	return Boolean(
-		session &&
-			(session.needsResume && sessionIsActive(session) || sessionAgentExited(session)) &&
-			!session.cloud &&
+		(session &&
+			(session.needsResume && sessionIsActive(session) || sessionAgentExited(session))) &&
 			!interfaceTransitionIsActive(transition),
 	);
 }

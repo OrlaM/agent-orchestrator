@@ -57,7 +57,7 @@ export function ConnectorDialog({ connector, preset, onClose, onSaved }: {
 }) {
 	const { t } = useTranslation();
 	const ids = useId();
-	const workspaceQuery = useWorkspaceQuery({ includeCloud: false });
+	const workspaceQuery = useWorkspaceQuery({ });
 	const workspaces = (workspaceQuery.data ?? []).filter((workspace) => !workspace.hostId && workspace.id !== STANDALONE_WORKSPACE_ID);
 	const [mode, setMode] = useState<Mode>(connector?.transport === "stdio" ? "command" : "url");
 	const [presetId, setPresetId] = useState(connector?.presetId ?? preset?.id ?? "");

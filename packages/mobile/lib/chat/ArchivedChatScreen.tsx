@@ -13,7 +13,6 @@ import { openGitHub } from "../openGitHub";
 import { beginRestore, endRestore, useRestoreInFlight } from "../archive/restoreGate";
 import { canRestore } from "../sessionStatus";
 import { useApp } from "../store";
-import { useSessionContentShown } from "../telemetry/useSessionSurface";
 import type { Theme } from "../theme";
 import { useTheme, useThemedStyles } from "../ThemeProvider";
 import { fontScaleCap, iconSize, space, touchTarget, type } from "../tokens";
@@ -54,7 +53,6 @@ export function ArchivedChatScreen({ session }: { session: DashboardSession }) {
 	});
 	const { holdArrivingSnapshot, timelineMounted } = useChatPushTiming(session.id, conversation.snapshot);
 	const snapshot = conversation.snapshot;
-	useSessionContentShown(Boolean(snapshot) && !holdArrivingSnapshot && timelineMounted && !conversation.unavailable);
 
 	const { retry: retryMachine, retrying: retryingMachine } = useRefreshActions(async () => {
 		if (currentHostId) await refreshHost(currentHostId);

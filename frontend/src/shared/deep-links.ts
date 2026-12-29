@@ -40,7 +40,7 @@ export function normalizeSessionDeepLink(raw: string): string | null {
 	return url.toString();
 }
 
-// ao-app://projects/{projectId}, opened by orchestrator.inc/open/project; it grants nothing.
+// ao-app://projects/{projectId}; it grants nothing.
 export function isProjectDeepLink(raw: string): boolean {
 	let url: URL;
 	try {

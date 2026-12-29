@@ -19,7 +19,7 @@ func startLoopbackLAN(t *testing.T) (*LANManager, int) {
 	t.Helper()
 	st := &authState{}
 	st.setHash(mobilebridge.HashPassword("secret12"))
-	m := NewLANManager(http.NotFoundHandler(), st, 0, slog.Default(), nil)
+	m := NewLANManager(http.NotFoundHandler(), st, 0, slog.Default())
 	port, err := m.Start(0)
 	if err != nil {
 		t.Fatalf("start: %v", err)
@@ -138,7 +138,7 @@ func TestLoopbackTunnelClosesWhenThePasswordIsRotated(t *testing.T) {
 }
 
 func TestLoopbackTunnelRefusesAnotherHost(t *testing.T) {
-	m := NewMobileLAN(http.NotFoundHandler(), "h_this", 0, slog.Default(), nil)
+	m := NewMobileLAN(http.NotFoundHandler(), "h_this", 0, slog.Default())
 	m.SetPasswordHash(mobilebridge.HashPassword("secret12"))
 	lanPort, err := m.Start(0)
 	if err != nil {

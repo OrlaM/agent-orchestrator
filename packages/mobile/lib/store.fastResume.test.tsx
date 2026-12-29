@@ -11,7 +11,7 @@ import type { ServerConfig } from "./config";
 // the same machine. The race still runs and can move to a better route.
 const state = vi.hoisted(() => ({
 	onState: undefined as ((value: string) => void) | undefined,
-	resolve: vi.fn(), sessions: vi.fn(), notifications: vi.fn(), stillAnswers: vi.fn(), capture: vi.fn(),
+	resolve: vi.fn(), sessions: vi.fn(), notifications: vi.fn(), stillAnswers: vi.fn(),
 	endpoints: [] as { kind: string; host: string; port: number; secure: boolean }[],
 }));
 vi.mock("@react-native-async-storage/async-storage", () => ({ default: { getItem: async () => null, setItem: async () => {} } }));
@@ -34,10 +34,8 @@ vi.mock("./hosts", () => ({
 	setActiveHost: vi.fn(),
 }));
 vi.mock("./account", () => ({ loadAccount: async () => null }));
-vi.mock("./cloud/CloudProvider", () => ({ useCloud: () => ({ org: null, projects: [], sessions: [], connections: [], chatHarnesses: [], client: {}, upsertSession: () => {}, refreshSessions: async () => {}, refresh: async () => {} }) }));
 vi.mock("./accountHosts", () => ({ syncAccountHosts: vi.fn(), cancelAccountHostSync: vi.fn() }));
 vi.mock("./installId", () => ({ primeInstallId: vi.fn() }));
-vi.mock("./telemetry/runtime", () => ({ mobileTelemetry: () => ({ capture: state.capture }), trackFeature: vi.fn() }));
 vi.mock("./chat/conversationEvents", () => ({ useConversationEventTransport: () => {} }));
 vi.mock("./otherHosts", async (importOriginal) => ({ ...(await importOriginal<typeof import("./otherHosts")>()), useOtherHosts: () => ({ snapshots: {}, refreshHost: vi.fn() }) }));
 
@@ -56,7 +54,6 @@ function deferred<T>() {
 	return { promise, resolve };
 }
 const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
-const resumes = () => state.capture.mock.calls.filter(([event]) => event === "mobile.resumes.timed").map(([, props]) => props);
 
 async function connectThenLeave(route: ServerConfig, awayMs = 30_000) {
 	state.resolve.mockResolvedValue(route);
@@ -100,13 +97,11 @@ it("uses the route from before leaving as soon as it answers as the same machine
 	expect(app.config).toBe(tunnel);
 	expect(ready).toBe(tunnel);
 	expect(state.sessions.mock.calls.length).toBeGreaterThan(polls);
-	expect(resumes()).toEqual([expect.objectContaining({ outcome: "connected", route: "previous", endpoint_kind: "tunnel", away_seconds: 42, had_previous_route: true })]);
 
 	// The race lands on the same route: nothing is torn down, nothing re-sent.
 	await act(async () => { race.resolve({ ...tunnel }); });
 	await flush();
 	expect(app.config).toBe(tunnel);
-	expect(resumes()).toHaveLength(1);
 });
 
 it("waits for the race when the previous route no longer answers as this machine", async () => {
@@ -121,7 +116,6 @@ it("waits for the race when the previous route no longer answers as this machine
 	await act(async () => { race.resolve(tunnel); });
 	await flush();
 	expect(app.config).toBe(tunnel);
-	expect(resumes()).toEqual([expect.objectContaining({ outcome: "connected", route: "raced", endpoint_kind: "tunnel" })]);
 });
 
 it("keeps the race's route when the previous one answers after it", async () => {
@@ -149,16 +143,14 @@ it("ignores an answer that lands after the app left again", async () => {
 	await act(async () => { probe.resolve(true); });
 	await flush();
 	expect(app.config).toBeNull();
-	expect(resumes()).toEqual([expect.objectContaining({ outcome: "backgrounded", had_previous_route: true })]);
 });
 
-it("reports a return whose check found no route", async () => {
+it("keeps the active config empty when no route answers", async () => {
 	await connectThenLeave(lan);
 	state.resolve.mockResolvedValueOnce(null);
 	await act(async () => { state.onState!("active"); });
 	await flush();
 	expect(app.config).toBeNull();
-	expect(resumes()).toEqual([expect.objectContaining({ outcome: "unreachable", had_previous_route: true })]);
 });
 
 it("does not start a second race on resume while the resume's own race is running", async () => {
@@ -198,7 +190,6 @@ it("lets the previous route answer before the race gives up on the machine", asy
 	expect(app.config).toBe(tunnel);
 	expect(app.connection).toBe("open");
 	expect(state.stillAnswers).toHaveBeenCalledTimes(1);
-	expect(resumes()).toEqual([expect.objectContaining({ outcome: "connected", route: "previous" })]);
 });
 
 it("still fails the waiting send when neither the race nor the previous route answers", async () => {
@@ -216,5 +207,4 @@ it("still fails the waiting send when neither the race nor the previous route an
 	await flush();
 	expect(ready).toBeInstanceOf(Error);
 	expect(app.config).toBeNull();
-	expect(resumes()).toEqual([expect.objectContaining({ outcome: "unreachable" })]);
 });

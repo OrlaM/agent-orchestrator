@@ -60,10 +60,6 @@ function appEnv(app) {
 	Object.assign(env, {
 		HOME: app.home,
 		AO_PORT: String(app.port),
-		AO_TELEMETRY_RENDERER: "off",
-		AO_TELEMETRY_REMOTE: "off",
-		AO_TELEMETRY_POSTHOG_KEY: "",
-		AO_SENTRY_DSN: "",
 	});
 	// Windows resolves known folders (Downloads and others) from the real
 	// profile, and the app fails to start under a substitute USERPROFILE, so
