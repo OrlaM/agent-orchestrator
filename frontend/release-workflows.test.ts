@@ -180,7 +180,7 @@ run: |
     expect(host).toContain("github.event.pull_request.number || github.run_id");
   });
 
-  it("builds the macOS and Linux x64 host packages install.sh downloads in every release build", async () => {
+  it("builds the Linux x64 host package in every release build, with the macOS host targets disabled", async () => {
     const builder = await readFile(artifactBuilder, "utf8");
     const host = await readFile(path.join(workflowsDirectory, "host-packages.yml"), "utf8");
     const arm64 = await readFile(path.join(workflowsDirectory, "linux-arm64-host.yml"), "utf8");
@@ -190,8 +190,9 @@ run: |
     expect(host).toMatch(/permissions:\s*\n\s*contents:\s*read/);
     // Unsigned here, like the app: the release conductor signs the macOS ones.
     expect(host).not.toContain("${{ secrets.");
-    for (const [os, target] of [["macos-latest", "darwin-arm64"], ["macos-15-intel", "darwin-x64"], ["ubuntu-22.04", "linux-x64"]]) {
-      expect(host).toContain(`- os: ${os}\n            target: ${target}`);
+    expect(host).toContain("- os: ubuntu-22.04\n            target: linux-x64");
+    for (const [os, target] of [["macos-latest", "darwin-arm64"], ["macos-15-intel", "darwin-x64"]]) {
+      expect(host).toContain(`# - os: ${os}\n          #   target: ${target}`);
     }
     // The conductor stages artifacts/<target>-host/ao-host-<target>.tar.gz and merges digest-* fragments.
     expect(host).toContain("name: ${{ matrix.target }}-host\n          path: frontend/dist-artifact/ao-host-${{ matrix.target }}.tar.gz");
